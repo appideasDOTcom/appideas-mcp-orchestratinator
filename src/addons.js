@@ -29,6 +29,7 @@ import { createAddonList, createDailyRead, LIST_PAGE } from './addon-list.js';
 import { FILE_MOST, FileFault, addonOf, readFolder, readZip } from './addon-file.js';
 import { nameOf } from './relay.js';
 import { SERVER_CHANNEL } from './auth.js';
+import { iso } from './agent-state.js';
 
 /** What /health says a board with these routes has (`addons`), whatever its version reads. */
 /** Where the guests' buildings are kept (settings), while an add-on that keeps off shared floors is added. */
@@ -155,6 +156,38 @@ export function cleanSignInError(e) {
   if (!e || typeof e !== 'object' || !SIGNIN_ERRORS.includes(e.code)) return null;
   const host = hostOfSite(e.host);
   return { code: e.code, ...(host ? { host } : {}) };
+}
+
+/** How long a span of the work record is kept after it ended (contract board.addons, "the work record"). */
+export const WORK_KEEP_DAYS = 400;
+/** How many of its rows one read answers, and how long a stretch one may ask for. */
+export const WORK_PAGE = 1000;
+export const WORK_RANGE_DAYS = 366;
+/** What a view may keep (contract, "storage"): so many keys, each value so large, and so much in all. */
+export const STORE_KEYS = 64;
+export const STORE_KEY = /^[a-z0-9_.-]{1,64}$/;
+export const STORE_VALUE = 64 * 1024;
+export const STORE_ALL = 1024 * 1024;
+
+/**
+ * What an add-on was granted on this board, from its manifest (`can` on its
+ * row and in a view's `init`), so one view file can run on a board from
+ * before 0.20.3, which says none of it, and on this one.
+ */
+export function canOf(manifest) {
+  return [
+    ...(manifest?.view && manifest.reads?.includes('work') ? ['read.work'] : []),
+    ...(manifest?.view && manifest.storage === true ? ['store'] : []),
+    ...(manifest?.view ? ['save'] : []),
+    ...(manifest?.server?.type === 'node' && manifest.events?.length ? ['events'] : []),
+  ];
+}
+
+/** An ISO time off a request as SQLite's own text, UTC to the millisecond, or null. */
+function sqlTime(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(v)) return null;
+  const at = Date.parse(v);
+  return Number.isFinite(at) ? { at, text: new Date(at).toISOString().replace('T', ' ').replace('Z', '') } : null;
 }
 
 /** The source of a row added from a zip or a folder. One from the list has `list:<id>`. */
@@ -476,6 +509,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       ...(row.source === FROM_FILE ? { from_file: true } : {}),
       ...(needsFloor(row, state) ? { needs_floor: true } : {}),
       view: m.view ? { scope: m.view.scope } : null,
+      can: canOf(m),
       // A newer version in the public list, from the board's last read of
       // it, however long ago: a row is never a reason to ask the list
       // anything. Absent until the owner has opened the list on this run
@@ -1032,6 +1066,10 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (!same && ev.same_source === true) ask(hostId, 'forget', { id: manifest.id }, { wait: false });
     // It has moved to another computer: the one it was on gives it up, files and values.
     if (was && was.host_id !== hostId && store.hostAddons(was.host_id) > 0) ask(was.host_id, 'remove', { id: was.id }, { wait: false });
+    // What its view kept is held to the sensitive values' own rule, by the
+    // same word (`same`): kept for the next version of the same program,
+    // and handed to nothing else that claims its id.
+    if (was && !(same && manifest.storage === true)) store.addonStoreClear(manifest.id);
     unsaid(manifest.id);
     // (`where` is null only when the row this replaces went while the host was asked.)
     const place = where ?? floorsIn(body.floors) ?? { all_floors: false, floors: [] };
@@ -1043,6 +1081,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       settings: put.plain,
       secret_keys: kept,
     });
+    workKept();
     keepGuests();
     // The row is made, and the rest is not a reason to refuse the add: a
     // sensitive value the computer never answered for is one it has not
@@ -1122,6 +1161,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const row = rowFor(req.body?.id, res);
     if (!row) return undefined;
     store.removeAddon(row.id);
+    workKept();
     unsaid(row.id);
     keepGuests();
     // The row is what makes it added, so it is gone now whoever is listening.
@@ -1151,7 +1191,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return res.json({
       html: viewHtml(row.view),
       // The theme, colours and fonts are the page's to add: the board does not know them.
-      init: { api: 1, addon: { id: m.id, name: m.name, version: m.version }, floor: floors[0]?.id ?? null, floors, agent: null },
+      init: { api: 1, addon: { id: m.id, name: m.name, version: m.version }, floor: floors[0]?.id ?? null, floors, agent: null, can: canOf(m) },
     });
   }));
 
@@ -1189,6 +1229,137 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (bytes(JSON.stringify([content, structured])) > 1024 * 1024) return no('fault', 'The result is larger than 1 MB.');
     return res.json({ ok: true, content, structured });
   }));
+
+  /* ───────────────────── the work record, and what a view keeps (0.20.3) ───────────────────── */
+
+  /**
+   * The floors whose record an add-on may read: the ones it works on
+   * (worksOn). A view for the whole board that was never asked for floors
+   * (it has no tools) works on the whole board, less the floors a guest can
+   * reach when it keeps off them.
+   */
+  function readFloors(row) {
+    const at = worksOn(row);
+    const every = () => { const all = [...floorNames().keys()]; const shared = keepsOff(row.manifest) ? sharedOf(all) : new Set(); return all.filter((f) => !shared.has(f)); };
+    if (at.all_floors) return every();
+    if (at.floors.length || asksFloors(row.manifest)) return at.floors;
+    return row.manifest.view?.scope === 'board' ? every() : [];
+  }
+
+  /** Whether an add-on is not to run at all here: off, or written for a later board. */
+  const isOff = (row) => !row.on || !!needsBoard(row.manifest, version);
+
+  /**
+   * When agents worked, for a view that was granted it (`reads: ["work"]`).
+   * The page asks, never the frame. Times and names only: no word of a
+   * turn, a message, a task or a prompt is in the table to give.
+   */
+  router.get('/api/addons/read', held((req, res) => {
+    const row = rowFor(req.query?.id, res);
+    if (!row) return undefined;
+    if (nameOf(req.query?.what) !== 'work') return bad(res, 'what');
+    if (!canOf(row.manifest).includes('read.work')) return refuse(res, 403, 'not_granted');
+    if (isOff(row)) return refuse(res, 409, 'off');
+    const from = sqlTime(req.query?.from);
+    const to = sqlTime(req.query?.to);
+    if (!from) return bad(res, 'from');
+    if (!to) return bad(res, 'to');
+    if (to.at < from.at || to.at - from.at > WORK_RANGE_DAYS * 86_400_000) return refuse(res, 400, 'bad_range');
+    const cursor = req.query?.cursor === undefined ? 0 : Number(req.query.cursor);
+    if (!Number.isSafeInteger(cursor) || cursor < 0 || (req.query?.cursor !== undefined && !/^\d{1,15}$/.test(String(req.query.cursor)))) return bad(res, 'cursor');
+    let floors = readFloors(row);
+    if (req.query?.floor !== undefined) {
+      const floor = nameOf(req.query.floor);
+      const at = floor ? store.resolveAlias?.(floor, null)?.channel ?? floor : null;
+      if (!floor) return bad(res, 'floor');
+      // A floor it is not on: the word a call there gets.
+      if (!floors.includes(at)) return refuse(res, 409, 'off');
+      floors = [at];
+    }
+    const found = store.readWork({ channels: floors, from: from.text, to: to.text, cursor, limit: WORK_PAGE + 1 });
+    const page = found.slice(0, WORK_PAGE);
+    const names = floorNames();
+    const hosts = hostRows();
+    const people = store.listProfiles();
+    return res.json({
+      rows: page.map((r) => ({
+        id: r.id, floor: r.channel, floor_name: names.get(r.channel) ?? r.channel,
+        agent: r.agent, agent_name: people[r.agent]?.persona ?? r.agent,
+        computer: hosts.get(r.host_id)?.name ?? r.host_id ?? null, session: r.session_id ?? null,
+        kind: r.kind, ask: r.ask ?? null,
+        // SQLite's own text, UTC with no zone on it: through iso(), or a
+        // board east of Greenwich reads each one hours early.
+        start: iso(r.started_at), end: iso(r.ended_at), cut: r.cut === 1,
+        ...(r.tokens_in !== null ? { tokens_in: r.tokens_in } : {}),
+        ...(r.tokens_out !== null ? { tokens_out: r.tokens_out } : {}),
+        ...(r.cost_usd !== null ? { cost_usd: r.cost_usd } : {}),
+        ...(r.model !== null ? { model: r.model } : {}),
+      })),
+      next: found.length > WORK_PAGE ? page[page.length - 1].id : null,
+    });
+  }));
+
+  /**
+   * What a view keeps for itself (`storage: true`): a few plain values
+   * under its own keys. Past a limit it is refused whole, never cut: a view
+   * that read back less than it wrote would not know.
+   */
+  router.post('/api/addons/store', held((req, res) => {
+    const row = rowFor(req.body?.id, res);
+    if (!row) return undefined;
+    const body = req.body ?? {};
+    const op = nameOf(body.op);
+    if (!['get', 'set', 'delete', 'keys'].includes(op)) return bad(res, 'op');
+    if (!canOf(row.manifest).includes('store')) return refuse(res, 403, 'not_granted');
+    if (isOff(row)) return refuse(res, 409, 'off');
+    if (op === 'keys') return res.json({ keys: store.addonStoreKeys(row.id).map((k) => k.key) });
+    const key = typeof body.key === 'string' && STORE_KEY.test(body.key) ? body.key : null;
+    if (!key) return bad(res, 'key');
+    if (op === 'get') {
+      const text = store.addonStoreGet(row.id, key);
+      return res.json({ value: text === undefined ? null : JSON.parse(text) });
+    }
+    if (op === 'delete') { store.addonStoreDelete(row.id, key); return res.json({ ok: true }); }
+    // A value that is null is a value; one that is not there is not.
+    if (!has(body, 'value') || body.value === undefined) return bad(res, 'value');
+    const text = JSON.stringify(body.value);
+    const others = store.addonStoreKeys(row.id).filter((k) => k.key !== key);
+    if (bytes(text) > STORE_VALUE || others.length >= STORE_KEYS || others.reduce((n, k) => n + k.bytes, 0) + bytes(text) > STORE_ALL) return refuse(res, 413, 'store_full');
+    store.addonStoreSet(row.id, key, text);
+    return res.json({ ok: true });
+  }));
+
+  /**
+   * The record's clock, running only while it is kept (store.onWork says
+   * when that changes): a computer that went away without a word closes its
+   * desks' spans, as cut, and once a day the old rows go. With no reader
+   * added there is no timer. Rows a reader left behind then wait for the
+   * board's next start, or the next reader, to be looked at.
+   */
+  const WORK_SWEEP_MS = Number(env.ORCH_WORK_SWEEP_MS) > 0 ? Number(env.ORCH_WORK_SWEEP_MS) : 30_000;
+  let workTimer = null;
+  let workPruned = Date.now();
+  const workTick = () => {
+    const hosts = hostRows();
+    store.cutWorkGone((hostId) => { const h = hosts.get(hostId); return !h || !hostHere(h); });
+    if (Date.now() - workPruned >= 86_400_000) { workPruned = Date.now(); store.pruneWork(WORK_KEEP_DAYS); }
+  };
+  const workClock = (on) => {
+    if (on && !workTimer) { workTimer = setInterval(workTick, WORK_SWEEP_MS); workTimer.unref(); }
+    if (!on && workTimer) { clearInterval(workTimer); workTimer = null; }
+  };
+  // (A stand-in store in a suite may have none of these: `?.`.)
+  store.onWork?.((on) => {
+    workClock(on);
+    // The first reader added: a desk that is at work now is recorded from
+    // now, not from its next change. (Not at a start: a desk the last run
+    // left working opens its span when its computer registers.)
+    if (on) { const hosts = hostRows(); for (const d of store.listHostedDesks()) { const h = hosts.get(d.host_id); if (h && hostHere(h)) store.noteWork(d.channel, d.agent); } }
+  });
+  store.pruneWork?.(WORK_KEEP_DAYS);
+  workClock(store.workOn?.() === true);
+  /** After a row is written or removed: whether the record is kept is read again, here and never at a desk's change. */
+  function workKept() { store.workRefresh?.(); }
 
   /* ───────────────────── the public list (Stage 2) ───────────────────── */
 

@@ -1,0 +1,160 @@
+---
+name: jira-cards
+description: Write, move and check the Orchestratinator's work cards in Jira (project "OR" on appideas-dev.atlassian.net, through the Jira add-on's tools) — the card shape costmo accepted, which column a new card goes in, the labels, how a card's facts are checked against the repos by a reader who did not write it, the read-back JQL, and the Jira tools' traps. Use when costmo asks for a backlog item, a deferred item, a review finding or a round's leftovers to go into Jira, when a round opens from a card, and before telling him how much is open.
+---
+
+# Work cards in Jira
+
+costmo, 2026-12-26: "We're going to be managing some work through Jira for
+at least a few rounds. Largely to test our add-on." The first copy was that
+evening: `docs/.private/BACKLOG.md`'s 41 open lines and 25 items QA held
+became 74 cards, OR-6 to OR-79 (coordinator-2 and appideas-qa, QA leading).
+OR-5 is costmo's own example of an acceptable card. OR-6 is a short fix,
+OR-7 a card with subtasks, OR-8 a check never run: read one before writing.
+
+`docs/.private/BACKLOG.md` was left as it was. Whether Jira replaces it is
+his to say, and he has not said.
+
+**This rule set has a second copy**, QA's:
+`appideas-qa-agent/.claude/skills/jira-cards/SKILL.md` (its record of the
+copy is `projects/appideas-mcp-orchestratinator/jira-backlog-import-2026-12-26.md`
+there). When costmo changes a card rule, whoever hears it tells the other on
+the board and both files change the same day.
+
+## Where
+
+- Site `appideas-dev.atlassian.net`, cloudId
+  `0ad8dd4a-b759-4abf-ba18-4f8e2d9ac3cc`, project key `OR`.
+- Tools: `mcp__addon-jira__*` (the Jira add-on on the app's board). They are
+  deferred: load them with ToolSearch (`select:mcp__addon-jira__createJiraIssue,…`).
+- Types: Story, Bug, Task, Subtask (and Epic, not used).
+- Columns: To Do, Backlog, Defer, In Progress, Done.
+
+## His rules (each said that evening)
+
+- **The shape.** "I prefer story or issue format with tasks where
+  appropriate. 'Story format,' in this case, means technical writing and
+  terse, not the 'common' user stories that are told as story problems. I
+  want clarity for agents and operators without them needing to decide
+  puzzles." And: "There needs to be enough information present that the
+  appropriate agent team can be given the story or issue and be reasonably
+  expected to succeed."
+- **No guessed versions.** "The cards/issues/stories in Jira do not need to
+  guess or assume version numbers." No target version in a summary or a
+  body, no "next version", no fixVersion. A version stays only as a fact of
+  where something was seen or shipped. (OR-5's "Version 0.20.3:" prefix is
+  not copied.)
+- **Never To Do.** "It looks like you are adding new items into the 'To Do'
+  column. Please add them to either 'Backlog' or 'Defer' as appropriate."
+  A new card is moved right after it is made:
+  `transitionJiraIssue` with `targetStatus: {"name":"Backlog"}` or
+  `{"name":"Defer"}`. Defer is for what he deferred (BACKLOG.md's Deferred
+  section, a line marked DEFER); everything else is Backlog. A subtask takes
+  its parent's column.
+- **Do not make the backlog look bigger than it is.** After the copy he
+  wrote: "What you are proposing makes me feel like we have thousands of
+  backlogged items when 0.19 was supposed to resolve our backlog." What did
+  it: 74 cards from 41 lines, and a question to him about carding the other
+  lanes' lists that nobody had counted. So: say the count by where each item
+  came from (his own deferrals, new since the last round, checks that cannot
+  run yet), never a bare total; count a list before asking him about it; and
+  each lane cards its own leftovers when its next round opens (his answer to
+  that question: "Stop here").
+
+## A card
+
+Type by what the item is: Story a feature, Bug a fault, Task a check, a
+reading, tooling or a chore. Column by where it sits. Priority is left at
+the default; nobody guesses it.
+
+Headings, cut to what the item really has. A one-line fix gets Goal, Seen,
+Work, Done when and no more.
+
+- **Goal**: one or two sentences, the end state.
+- **Seen**: what was measured or read, with its date and where (file,
+  board message, PR finding). "Read from the code, not reproduced" is said.
+- **Rulings it rests on**: his words, quoted exactly, with the date and the
+  file that holds them. A summary of his answer is never put in quotation
+  marks as his.
+- **Rules that bind it**: the notes to read first (`docs/agents/…`), the
+  contract, the standing rules the work will meet.
+- **Work**, by lane, numbered. A measure-first step is step 1.
+- **Not known / Not built**: nothing is guessed. What was not measured is
+  written here and finding out is a step.
+- **Tests**: the suites `docs/agents/which-suites.md` names, the page check
+  and whether it needs the run slot, the new row and its mutant.
+- **Done when**: what a person or a run can observe.
+- Last line: `Source: <file>, <section>, "<first words of the line>"`, and
+  any board message id. A subtask needs none; its parent carries it.
+
+Subtasks only where a line has a measure-first step or steps for different
+lanes. One card per backlog line; lines are not merged.
+
+Labels: `backlog-import` on everything copied from a backlog (so one JQL
+finds them and none is taken for costmo's own cards); the lane or lanes
+(`core`, `desktop`, `phone`, `service`, `website`, `add-ons`, `membership`,
+`qa`, `windows`); `never-run-check`; `tooling`; and `needs-costmo` only
+where the card names a ruling he owes or an act only he can make (a
+sign-in, a press, a store or account step). He uses that label to find what
+waits on him, so "starts on his word" alone does not earn it: the Defer
+column already says that. No `deferred` label, for the same reason.
+
+A card never makes him a step in running a production command, hands him a
+command, or asks for his hands before every lane is done. A step of his is
+one dialog, asked last, with the steps whole.
+
+## Checking a card
+
+A card is believed after a reader who did not write it has read it cold
+with the repos open. That evening such readers found, in cards that read
+well: a command that exits 2 as written, a contract said to name a figure
+it does not, three `file:line` anchors that had drifted (two copied from a
+lane's own follow-ups file, which had the same drift), a note that does not
+exist, a quoted "ruling" no file held, and the word "owner" meaning two
+people. The brief that worked, for a fresh agent, read-only:
+
+1. Could the named team start and finish from this card alone? What is
+   first, and what observable thing is done?
+2. Spot-check up to three anchors a card (path, `file:line`, function,
+   script, note) against the repo and say which did not hold.
+3. Any target version, any card in To Do, a missing Source line or
+   `backlog-import`.
+4. Shorthand a new reader cannot resolve (a rig, "the QA repo", "N3").
+5. A ruling in his name with no file behind it: source it or cut it.
+
+An anchor copied from a lane's notes is opened and checked before it goes
+on a card, and it is named by its comment or function as well as its line,
+so a later edit to the file does not strand the reader.
+
+The writer fixes in place. Two agents split the writing and each has the
+other's cards read; helpers may write cards straight into Jira from a brief
+that carries the rules above, and their cards get the same cold read.
+
+Before creating, search so a rerun makes no duplicate. Other cards, and
+costmo's own (OR-2 to OR-5), are not touched.
+
+## The read-back
+
+```
+project = "OR" AND labels = backlog-import                         (count)
+project = "OR" AND labels = backlog-import AND status = "To Do"    (none)
+project = "OR" AND labels = backlog-import AND fixVersion is not EMPTY   (none)
+```
+
+Plus a line-to-card map for the source file, every line with exactly one
+card, and what was left out and why (the first copy left out the two lines
+he had marked DROP on 12-21 and the won't-do list).
+
+## The tools' traps
+
+- `project = OR` is a JQL syntax error: the key is the word OR. Write
+  `project = "OR"`.
+- A search's compact view returns no description. Read a card with
+  `getJiraIssue`, `fields: ["description"]`, `view: "evidence"`.
+- `editJiraIssue` answers with the whole card every time, so twenty label
+  edits cost twenty cards of reading. Get labels right at create.
+- Labels are set whole: send the full list, not the one to add.
+- Changing one sentence means sending the whole description back.
+- Jira's markdown read-back escapes brackets (`\[Core\]`); write them plain.
+- A new card lands in To Do whatever is asked; the move is a second call.
+- `searchResultMode: "count"` gives the total without the rows.

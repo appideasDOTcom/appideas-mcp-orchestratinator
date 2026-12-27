@@ -28,17 +28,20 @@
  *   call    one tool of its connector, for its view
  *   signin  the person pressed Sign in: the service's page, opened here (opSignIn)
  *
- * Two copies of a connector run, each started the same way (connectorCommand):
+ * Three copies of a connector run, each started the same way (connectorCommand):
  *
  *   a desk's   started by the desk's Claude Code, which the host hands the
  *              command to as the MCP server `addon-<id>` (hand, below);
- *   our own    started here for one check or one call and ended after it.
+ *   our own    started here for one check or one call and ended after it;
+ *   a kept one started here at the first event its manifest asks to be told
+ *              of (`events`), and ended a minute after the last (Kept).
  *
  * With no add-on added nothing here makes a folder, a file or a process: the
  * store is made by the first `add`, and everything else waits for a `sync`
  * that names a row, which the board sends when a run of this host or its
  * rows are new to it and never while it has none. A registration says
- * `addons: 1` and nothing more.
+ * `addons: 1` and nothing more. No kept copy is started and no event is
+ * looked at while no add-on here asks to be told of one (`hears`).
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -47,13 +50,14 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { guarded } from './addon-guard.js';
-import { envOf, everydayOf, hostOfSite, needsOf, runsUnasked, validateManifest } from './addon-manifest.js';
+import { EVENTS, envOf, everydayOf, hostOfSite, needsOf, runsUnasked, validateManifest } from './addon-manifest.js';
 import { ArchiveFault, MOST_FILES, MOST_UNPACKED, unpackTgz } from './addon-tar.js';
 import { Door, talk } from './addon-remote.js';
 import { ADDON_NAME, KEY_NAME, openSecrets, secretsKind } from './addon-secrets.js';
 import { SIGN_IN_KEY, SignIn } from './addon-signin.js';
 import { writeJson } from './mcp.js';
 import { bounded } from './exec.js';
+import { startWords } from './claude.js';
 import { log, warn } from './log.js';
 import { openUrl } from './open-url.js';
 
@@ -82,6 +86,41 @@ const RESULT_MAX = 1024 * 1024;
 /** The longest line a connector may write. Its answer is held to RESULT_MAX once it is read, and says so in its own words; this is what is read at all. */
 const LINE_MOST = 16 * 1024 * 1024;
 const MANIFEST_MAX = 256 * 1024;
+
+/**
+ * The kept copy's numbers (OR-5, item 4; measured as M1 on macOS, Windows
+ * and Linux, 2026-12-26). Each env name is a suite's.
+ *
+ *   IDLE     how long after the last event the copy is ended. A start is
+ *            44 ms and a copy 47 MB, so a minute holds one through a turn's
+ *            events and no longer.
+ *   QUEUE    events held for an add-on whose copy is not taking them; the
+ *            oldest goes, and is counted.
+ *   INIT     how long a new copy has to answer initialize and tools/list:
+ *            a check's own limit, for the same two questions.
+ *   AGAIN    how long after a copy ended by itself, or was ended for what
+ *            it did, before another is started; twice as long each time, to
+ *            AGAIN_MOST. One that exits at its start was started 15 times
+ *            for 31 events without it (core-windows).
+ *   WRITE    how much a copy may write in WRITE_MS. A line has a limit
+ *            (LINE_MOST) and their number had none: one that wrote without
+ *            end took a core of the host and 250 MB in a second. Twice the
+ *            longest line, so an answer of that length and its check's
+ *            after it both fit, and such a copy is ended in a fifth of a
+ *            second.
+ */
+const numOf = (name, or) => { const n = Number(process.env[name]); return n > 0 ? n : or; };
+export const KEPT_IDLE_MS = numOf('ORCH_ADDON_EVENT_IDLE_MS', 60_000);
+export const KEPT_QUEUE = 100;
+const KEPT_INIT_MS = numOf('ORCH_ADDON_EVENT_INIT_MS', 10_000);
+const KEPT_AGAIN_MS = numOf('ORCH_ADDON_EVENT_AGAIN_MS', 5000);
+const KEPT_AGAIN_MOST = 5 * 60_000;
+/** And in one exchange (converse): a copy that wrote short lines without end and answered nothing held a core of the host for the whole of a check's 10 s, or a call's 30 (measured 2026-12-26, 158 MB at its most). */
+const WRITE_MOST = 2 * LINE_MOST;
+const MUCH = `it wrote more than ${WRITE_MOST / (1024 * 1024)} MB`;
+const KEPT_WRITE_MOST = numOf('ORCH_ADDON_EVENT_WRITE_MOST', WRITE_MOST);
+const KEPT_WRITE_MS = 10_000;
+const EVENT_METHOD = 'notifications/orchestratinator/event';
 const PROTOCOL = '2025-11-25';
 const TOOLS_DIFFER = 'its tools differ from its manifest';
 const BLANK = '***';
@@ -302,12 +341,23 @@ class Fault extends Error {
  * string length", which nothing here catches: a connector ended the host in
  * under a second, and again at each start, by its check (QA, 0.20's C1). Past
  * LINE_MOST nothing more is read, and `onLong` says so.
+ *
+ * And no more than TURN_MOST of it is read in one turn of this process's
+ * loop. On Windows a pipe that is never empty is read until it is, in one
+ * turn: one that wrote short lines without end held every desk here for
+ * 0.5 s before its 32 MB were up (core-windows, 2026-12-26). `cut` says the
+ * stream was paused for good, so it is not started again here.
  */
-function linesOf(stream, onLine, onLong) {
+const TURN_MOST = 256 * 1024;
+function linesOf(stream, onLine, onLong, cut = () => false) {
   let rest = '';
   let over = false;
+  let turn = 0;
   stream.setEncoding('utf8');
   stream.on('data', (chunk) => {
+    if (!turn) setImmediate(() => { const much = turn > TURN_MOST; turn = 0; if (much && !over && !cut()) stream.resume(); });
+    turn += chunk.length;
+    if (turn > TURN_MOST) stream.pause();
     let from = 0;
     for (let at = chunk.indexOf('\n'); at !== -1 && !over; at = chunk.indexOf('\n', from)) {
       onLine(rest + chunk.slice(from, at));
@@ -364,12 +414,23 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
       const w = m && typeof m === 'object' && m.id !== undefined && m.method === undefined ? waits.get(m.id) : null;
       if (w) { waits.delete(m.id); w.resolve(m); }
     // Killed first and its pipe closed after, or its last words are of the pipe we closed.
-    }, () => { long = true; child.once('exit', () => child.stdout.destroy()); kill('SIGKILL'); drop(new Fault('protocol', LONG)); });
+    }, () => { long = true; child.once('exit', () => child.stdout.destroy()); kill('SIGKILL'); drop(new Fault('protocol', LONG)); }, () => !!long);
+    // And all it writes has a limit, whatever its lines are (after linesOf, which sets the encoding).
+    let wrote = 0;
+    child.stdout.on('data', (chunk) => {
+      wrote += chunk.length;
+      if (wrote <= WRITE_MOST || long) return;
+      long = MUCH;
+      child.stdout.pause();
+      child.once('exit', () => child.stdout.destroy());
+      kill('SIGKILL');
+      drop(new Fault('protocol', MUCH));
+    });
     const write = (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } };
     const conn = {
       request: (method, params) => new Promise((res, rej) => {
         if (gone) { rej(new Fault('exited', 'it ended before it answered')); return; }
-        if (long) { rej(new Fault('protocol', LONG)); return; }
+        if (long) { rej(new Fault('protocol', long === true ? LONG : long)); return; }
         const id = ++nextId;
         waits.set(id, { resolve: res, reject: rej });
         write({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
@@ -405,6 +466,266 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
       resolve({ ...out, said: said() });
     });
   });
+}
+
+/**
+ * The kept copy of one add-on's connector, and the line of events to it
+ * (OR-5, item 4). One of these an add-on, from its first event to its
+ * Remove; the program itself comes and goes under it.
+ *
+ * `event` is all a desk ever reaches, and it returns at once: the event is
+ * numbered, put in line, and the rest happens off the desk's path. So
+ * nothing a connector does or fails to do can hold a turn:
+ *
+ *   it is started   behind a setImmediate, since spawn itself holds this
+ *                   thread for some milliseconds;
+ *   it is written   only while its pipe takes what is written
+ *                   (writableNeedDrain, then 'drain'). converse's notify
+ *                   writes whatever it is given, and 20,000 lines to a copy
+ *                   that never read left 6 MB held here (core-windows). The
+ *                   line of KEPT_QUEUE holds the rest, the oldest dropped;
+ *   it never reads  the line fills, and the count of what fell off goes as
+ *                   `dropped` on the next one that is delivered;
+ *   it exits        nothing is tried again. What was written to a copy that
+ *                   then died cannot be counted, so `seq` is how a loss is
+ *                   seen: it goes up by one for every event of this add-on,
+ *                   and goes on across copies;
+ *   it never opens  ended at KEPT_INIT_MS;
+ *   it floods       ended at KEPT_WRITE_MOST, or at one line over LINE_MOST;
+ *   EPIPE           its stdin has an 'error' listener, or a write to one
+ *                   that left ends the host.
+ *
+ * Ended by pid: its input closed, SIGTERM a grace later, SIGKILL a grace
+ * after that; at once for one that floods. Never `detached`: on Windows
+ * that takes a child out of the job that ends it with a killed host
+ * (core-windows). And that it was ended here is this object's own word
+ * (`ended`), never read from its exit: ended from outside, Windows reports
+ * code 1 and no signal.
+ *
+ * `spec()` gives the command as it is now, or null when the add-on is no
+ * longer one to be told (Addons.ears). `offers(tools)`: whether its tools
+ * are its manifest's, as every other copy is held to.
+ */
+class Kept {
+  constructor(id, { spec, offers, track, note = null, graceMs = GRACE_MS }) {
+    Object.assign(this, { id, spec, offers, track, note, graceMs, queue: [], dropped: 0, seq: 0, copy: null, wait: 0, notBefore: 0, idle: null, retry: null, pending: false, gone: false, starts: 0, last: null });
+  }
+
+  /** One event for this add-on. Returns at once, whatever its program does. */
+  event(params) {
+    if (this.gone) return;
+    const { ask, ...rest } = params;
+    // (the contract's order: event, seq, at, floor, agent, session, ask, dropped)
+    this.queue.push({ event: rest.event, seq: ++this.seq, at: rest.at, floor: rest.floor, agent: rest.agent, session: rest.session, ...(ask ? { ask } : {}) });
+    if (this.queue.length > KEPT_QUEUE) { this.queue.shift(); this.dropped++; }
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.quiet(), KEPT_IDLE_MS);
+    this.idle.unref?.();
+    if (this.copy) this.pump(); else this.begin();
+  }
+
+  /** Whether a copy is up and has answered: a view's call goes to it (Addons.call). */
+  get open() { return !!this.copy?.open && !this.copy.ended; }
+
+  /** Start a copy, when none is running and the wait after the last one is over. */
+  begin() {
+    if (this.gone || this.copy || this.pending || !this.queue.length) return;
+    const wait = this.notBefore - Date.now();
+    if (wait > 0) {
+      if (!this.retry) { this.retry = setTimeout(() => { this.retry = null; this.begin(); }, wait); this.retry.unref?.(); }
+      return;
+    }
+    this.pending = true;
+    setImmediate(() => {
+      this.pending = false;
+      if (this.gone || this.copy || !this.queue.length) return;
+      let spec = null;
+      try { spec = this.spec(); } catch (err) { warn(`add-on ${this.id}: its connector's command could not be made (${err.message})`); }
+      if (!spec) { this.queue.length = 0; return; }
+      this.run(spec);
+    });
+  }
+
+  run({ command, args, env, cwd }) {
+    let child;
+    try { child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); } catch (err) { warn(`add-on ${this.id}: its connector could not be started for an event (${err.message})`); this.later(); return; }
+    this.starts++;
+    const c = { child, open: false, ended: false, why: null, waits: new Map(), nextId: 0, wrote: 0, since: Date.now(), stderr: '', timers: [] };
+    this.copy = c;
+    this.track?.add(child);
+    const left = () => { if (c.left) return; c.left = true; this.left(c); };
+    // Its pid and when it started, for the host's record of what it runs
+    // (`note`; Host.notePids): a host killed outright runs no stop, and a
+    // copy that goes on with its input closed is ended by the next run, which
+    // knows it by both (W.leftoverKept). Asked of `ps` and not awaited: for
+    // those few milliseconds it is in no record.
+    startWords(child.pid).then((started) => { if (c.left || !started) return; c.started = started; this.note?.(); }, () => {});
+    child.once('error', (err) => { c.stderr = String(err.message); left(); });
+    child.once('exit', left);
+    child.stdin.on('error', () => { /* written to after it left (EPIPE): its exit says so */ });
+    child.stdin.on('drain', () => this.pump());
+    child.stderr.on('data', (d) => { c.stderr = (c.stderr + d).slice(-2000); });
+    linesOf(child.stdout, (line) => {
+      let m;
+      try { m = JSON.parse(line); } catch { return; }
+      const w = m && typeof m === 'object' && m.id !== undefined && m.method === undefined ? c.waits.get(m.id) : null;
+      if (w) { c.waits.delete(m.id); w.resolve(m); }
+    }, () => this.end(c, LONG, { fault: true }), () => c.cut);
+    // After linesOf, which sets the encoding: what it wrote in all, whatever its lines are.
+    child.stdout.on('data', (chunk) => {
+      const now = Date.now();
+      if (now - c.since > KEPT_WRITE_MS) { c.since = now; c.wrote = 0; }
+      c.wrote += chunk.length;
+      if (c.wrote > KEPT_WRITE_MOST && !c.ended) this.end(c, `it wrote more than ${Math.round(KEPT_WRITE_MOST / (1024 * 1024))} MB in ${KEPT_WRITE_MS / 1000}s`, { fault: true });
+    });
+    const conn = this.conn(c);
+    const limit = setTimeout(() => this.end(c, `it did not answer initialize within ${Math.round(KEPT_INIT_MS / 1000)}s`, { fault: true, kill: false }), KEPT_INIT_MS);
+    limit.unref?.();
+    opened(conn).then((tools) => {
+      clearTimeout(limit);
+      if (c.ended) return;
+      if (!this.offers(tools)) { this.end(c, TOOLS_DIFFER, { fault: true, kill: false }); return; }
+      c.open = true;
+      this.pump();
+    }, (err) => { clearTimeout(limit); if (!c.ended && !c.left) this.end(c, String(err?.message ?? err), { fault: true, kill: false }); /* else it left, or was ended: said there */ });
+  }
+
+  /** `{ request, notify }` on a copy, as converse gives them. A request is written whole, whatever the pipe says: there are four of a view's at most. */
+  conn(c, mine = null) {
+    const write = (o) => { try { return c.child.stdin.write(`${JSON.stringify(o)}\n`); } catch { return false; } };
+    return {
+      kept: true,
+      request: (method, params) => new Promise((res, rej) => {
+        if (c.ended || c.left) { rej(new Fault('exited', 'it ended before it answered')); return; }
+        const id = ++c.nextId;
+        c.waits.set(id, { resolve: res, reject: rej });
+        mine?.add(id);
+        write({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
+      }),
+      notify: (method, params) => write({ jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }) }),
+    };
+  }
+
+  /** Write what is in line, for as long as the pipe takes it. */
+  pump() {
+    const c = this.copy;
+    if (!c?.open || c.ended) return;
+    const stdin = c.child.stdin;
+    while (this.queue.length && stdin.writable && !stdin.writableNeedDrain) {
+      const p = this.queue.shift();
+      if (this.dropped) { p.dropped = this.dropped; this.dropped = 0; }
+      try { stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: EVENT_METHOD, params: p })}\n`); } catch { return; }
+    }
+  }
+
+  /**
+   * One exchange with the copy that is up, for a view's call: what `talk`
+   * returned, or converse's `{ ok: false, why, error, said }`. A copy that
+   * did not answer in time is ended; the next event starts another.
+   */
+  talk(limitMs, talk) {
+    const c = this.copy;
+    const mine = new Set();
+    let late = false;
+    const limit = setTimeout(() => {
+      late = true;
+      for (const id of mine) { const w = c.waits.get(id); c.waits.delete(id); w?.reject(new Fault('timeout', `it did not answer within ${Math.round(limitMs / 1000)}s`)); }
+    }, limitMs);
+    return Promise.resolve().then(() => talk(this.conn(c, mine))).then((out) => out, (err) => ({ ok: false, why: err?.why ?? 'protocol', error: String(err?.message ?? err) })).then((out) => {
+      clearTimeout(limit);
+      for (const id of mine) c.waits.delete(id);
+      if (late) this.end(c, 'it did not answer a call', { fault: true, kill: false });
+      return out?.ok ? out : { ...out, said: c.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1) ?? null };
+    });
+  }
+
+  /** A minute with no event: the copy is ended, and what nobody took is counted as dropped. */
+  quiet() {
+    const c = this.copy;
+    // (a view's call in hand is let finish: it has a limit of its own. Not the
+    // two questions of a copy that has not opened: one that never answers was
+    // waited for, and what was in line then started another, with no event since)
+    if (c?.open && !c.ended && c.waits.size) { this.idle = setTimeout(() => this.quiet(), 1000); this.idle.unref?.(); return; }
+    clearTimeout(this.retry);
+    this.retry = null;
+    this.dropped += this.queue.length;
+    this.queue.length = 0;
+    if (c) this.end(c, 'idle');
+  }
+
+  /**
+   * End a copy, by pid. `fault`: for something it did, so the next waits
+   * (later); and killed outright unless `kill` is false, since one that
+   * floods is not asked.
+   */
+  end(c, why, { fault = false, kill = fault } = {}) {
+    if (c.ended) return;
+    c.ended = true;
+    c.why = why;
+    c.fault = fault;
+    for (const w of c.waits.values()) w.reject(new Fault(fault ? 'protocol' : 'exited', why));
+    c.waits.clear();
+    if (c.left) return;
+    const send = (sig) => { try { c.child.kill(sig); } catch { /* gone */ } };
+    if (kill) {
+      // Killed first and its pipe closed after, or its last words are of the pipe we closed (converse).
+      c.cut = true;
+      c.child.stdout.pause();
+      c.child.once('exit', () => { try { c.child.stdout.destroy(); } catch { /* closed */ } });
+      send('SIGKILL');
+      return;
+    }
+    try { c.child.stdin.end(); } catch { /* gone */ }
+    c.timers.push(setTimeout(() => send('SIGTERM'), this.graceMs), setTimeout(() => send('SIGKILL'), this.graceMs * 2));
+  }
+
+  /** A copy has gone. One that went by itself, or for what it did, is not started again at once. */
+  left(c) {
+    for (const t of c.timers) clearTimeout(t);
+    this.track?.delete(c.child);
+    for (const w of c.waits.values()) w.reject(new Fault('exited', 'it ended before it answered'));
+    c.waits.clear();
+    if (this.copy === c) this.copy = null;
+    if (!c.ended) { c.ended = true; c.fault = true; c.why = 'it ended by itself'; c.own = true; }
+    this.last = { pid: c.child.pid, why: c.why };   // (for whoever reads why none is running)
+    if (c.started) this.note?.();
+    if (this.gone) return;
+    if (!c.fault) { if (c.open) this.wait = 0; this.begin(); return; }
+    const said = c.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+    this.later();
+    log(`add-on ${this.id}: its kept connector (pid ${c.child.pid}) ended: ${c.why}${said && c.own ? ` ("${blanked(said, this.secrets?.() ?? [])}")` : ''}; the next is started no sooner than ${Math.round(this.wait / 1000)}s from now`);
+  }
+
+  /** The wait before the next copy: twice the last, to KEPT_AGAIN_MOST. */
+  later() {
+    this.wait = Math.min(this.wait ? this.wait * 2 : KEPT_AGAIN_MS, KEPT_AGAIN_MOST);
+    this.notBefore = Date.now() + this.wait;
+    this.begin();
+  }
+
+  /** Its settings or its files changed, or it is off: the copy goes, and what was in line with it. `seq` goes on. */
+  reset() {
+    clearTimeout(this.idle);
+    clearTimeout(this.retry);
+    this.retry = null;
+    // (what was in line is lost, and said so on the next that is delivered)
+    this.dropped += this.queue.length;
+    this.queue.length = 0;
+    this.wait = 0;
+    this.notBefore = 0;
+    if (this.copy) this.end(this.copy, 'its add-on changed');
+  }
+
+  /** The add-on is removed, or the host stops: nothing is started again. `now`: no grace. */
+  close({ now = false } = {}) {
+    this.reset();
+    this.gone = true;
+    const c = this.copy;
+    if (c && now && !c.left) { try { c.child.kill('SIGTERM'); } catch { /* gone */ } }
+  }
+
+  /** Whatever is still running is killed (Addons.ended). */
+  kill() { const c = this.copy; if (c && !c.left) { try { c.child.kill('SIGKILL'); } catch { /* gone */ } } }
 }
 
 /** The start of every exchange: initialize, and the tools tools/list gives, each as { name, takes }: `takes` is the arguments its schema names. */
@@ -606,6 +927,10 @@ export class Addons {
     this.signingIn = new Map();   // id -> the end of the sign-in that stands (opSignIn), so two presses of one are followed once
     this.again = new Map();       // id -> { at, wait }: a service that could not be reached, and when it is asked again (beat)
     this.quietly = new Set();     // ids whose running check was asked for by nobody: its row does not say `checking`
+    this.ears = new Map();        // id -> { events: Set, r, net, as }: the add-ons to be told of events now, as say() last found them
+    this.copies = new Map();      // id -> its kept copy and the line of events to it (Kept), from its first event to its Remove
+    this.hears = false;           // whether `ears` holds any: all a desk looks at (Desk.tell)
+    this.reads = false;           // whether an add-on added here reads the work record: a turn's usage goes to the board only then (Desk, 'result')
     this.stopping = false;
     this.sweepStarts();
     this.sweepFetchedAtStart();
@@ -935,6 +1260,7 @@ export class Addons {
   async say(id) {
     if (!this.rows.has(id)) return null;
     const r = await this.resolve(id);
+    await this.noteEars(id, r);
     const state = this.withSign(id, r, this.stateOf(id, r));
     const text = JSON.stringify(state);
     if (this.said.get(id) !== text) {
@@ -942,6 +1268,90 @@ export class Addons {
       this.host.emit({ type: 'addon-state', id, state }, true);
     }
     return state;
+  }
+
+  /**
+   * Whether an add-on is to be told of events now, looked at wherever its
+   * state is (say): `ears` is what a desk's event goes by, so that nothing
+   * is found out on a desk's path.
+   *
+   * Told: one that is on, with a program of its own that can be started
+   * and whose manifest names events, checked in this run of the host and
+   * found answering with the tools it names, as a desk is handed it
+   * (setFor). Not while it is off, needs a setting, is refused, or has not
+   * been found answering. Which floors is the row's own word (isOn), and
+   * the board leaves a floor a guest can reach out of it for an add-on
+   * kept off those. A host that came through the service has no rows.
+   *
+   * Its kept copy is ended when it is no longer told, and when what it was
+   * started with has changed (its settings, its files, a sensitive value).
+   */
+  async noteEars(id, r = null) {
+    const row = this.rows.get(id);
+    const inst = row ? this.installed(id) : null;
+    const events = !isRemote(inst?.manifest) && inst?.manifest?.server ? (inst.manifest.events ?? []).filter((e) => EVENTS.includes(e)) : [];
+    const found = this.checked.get(id);
+    let ear = null;
+    if (row?.on && events.length && !this.stopping) {
+      r ??= await this.resolve(id);
+      if (this.startable(r) && found && found.code !== 'not_answering' && found.code !== 'refused' && !this.differs.has(id)) {
+        ear = { events: new Set(events), r, net: await netFlagOf(this.seams.node), as: JSON.stringify([row.settings, this.rev.get(id) ?? 0]) };
+      }
+    }
+    const had = this.ears.get(id);
+    if (ear) this.ears.set(id, ear); else this.ears.delete(id);
+    if (had && (!ear || had.as !== ear.as)) this.copies.get(id)?.reset();
+    this.noteFlags();
+  }
+
+  /** The two flags a desk goes by, from what is added here now. `reads` counts one that is off too: the board keeps the record for it all the same. */
+  noteFlags() {
+    this.hears = this.ears.size > 0;
+    this.reads = [...this.rows.keys()].some((id) => this.installed(id)?.manifest?.reads?.includes('work'));
+  }
+
+  /**
+   * A desk's turn began or ended, or something it asks was opened or closed
+   * (Desk.tell, reached only while `hears`). Each add-on that is told of it
+   * on that floor has it put in its own line, and this returns: nothing of
+   * a connector is waited for here, and no request goes to the board.
+   * Nothing of what was said or asked is in it, only which kind of ask.
+   */
+  event(event, desk, ask = null) {
+    if (this.stopping) return;
+    let params = null;
+    for (const [id, ear] of this.ears) {
+      if (!ear.events.has(event) || !this.isOn(this.rows.get(id), desk)) continue;
+      params ??= { event, at: new Date().toISOString(), floor: desk.channel, agent: desk.agent, session: desk.sessionId ?? desk.lastSessionId ?? null, ask: ask?.kind === 'permission' || ask?.kind === 'question' ? ask.kind : null };
+      let kept = this.copies.get(id);
+      if (!kept) {
+        kept = new Kept(id, {
+          track: this.children,
+          note: () => this.host.notePids?.(),
+          // As it is when the copy is started, never as it was when the event came.
+          spec: () => { const e = this.ears.get(id); return e ? this.spec(e.r, e.net) : null; },
+          offers: (tools) => { const m = this.installs.get(id)?.manifest; return !!m && offers(m, tools); },
+        });
+        kept.secrets = () => this.secretsOf(id);
+        this.copies.set(id, kept);
+      }
+      kept.event(params);
+    }
+  }
+
+  /** The kept copies running now, as rows of the host's record of its processes (Host.notePids): `{ pid, addon, started }`. */
+  keptRows() {
+    const rows = [];
+    for (const [id, kept] of this.copies) if (kept.copy?.started && !kept.copy.left) rows.push({ pid: kept.copy.child.pid, addon: id, started: kept.copy.started });
+    return rows;
+  }
+
+  /** An add-on is gone from here: its kept copy with it, and its count. */
+  dropKept(id) {
+    this.ears.delete(id);
+    this.copies.get(id)?.close();
+    this.copies.delete(id);
+    this.noteFlags();
   }
 
   /**
@@ -1111,11 +1521,17 @@ export class Addons {
     const m = r.inst.manifest;
     if (this.differs.has(id)) return fault(TOOLS_DIFFER);
     if (typeof tool !== 'string' || !m.server.tools.includes(tool)) return fault('It has no tool of that name.');
-    const out = await this.exchange(id, r, CALL_MS, async (conn) => {
+    // While its kept copy is up, that is the one asked (OR-5, the Lead's
+    // decision 6): what a view shows of the events is what the copy that
+    // heard them holds. An agent's call still goes to its desk's own copy,
+    // which is told of none.
+    const kept = this.copies.get(id);
+    const out = await (kept?.open ? (fn) => kept.talk(CALL_MS, fn) : (fn) => this.exchange(id, r, CALL_MS, fn))(async (conn) => {
       // A connector is another run of a program each time, and is looked at
-      // each time. A service is not asked for its whole list before every
-      // call: the one tool asked for is one the manifest names, above.
-      if (!isRemote(m) && !offers(m, await opened(conn))) return { ok: true, differs: true };
+      // each time (the kept copy was, at its start). A service is not asked
+      // for its whole list before every call: the one tool asked for is one
+      // the manifest names, above.
+      if (!conn.kept && !isRemote(m) && !offers(m, await opened(conn))) return { ok: true, differs: true };
       const res = await conn.request('tools/call', { name: tool, arguments: isObj(args) ? args : {} });
       if (res.error) return { ok: true, refused: String(res.error.message ?? 'the connector refused the call') };
       // The tool said it failed: its check says why, in the same process
@@ -1716,6 +2132,10 @@ export class Addons {
     }
     if (moved) try { rmSync(aside, { recursive: true, force: true }); } catch { /* a `.` name: the next sync sweeps it */ }
     this.installs.delete(m.id);
+    // Another version's program is not told of events as the last one was: its kept copy ends, and it is looked at again at the sync that ends the add.
+    this.ears.delete(m.id);
+    this.copies.get(m.id)?.reset();
+    this.noteFlags();
     this.kept.delete(m.id);
     this.checked.delete(m.id);
     this.everyday.delete(m.id);
@@ -1764,8 +2184,9 @@ export class Addons {
       if (!isObj(a) || typeof a.id !== 'string' || !ADDON_NAME.test(a.id)) continue;
       rows.set(a.id, { id: a.id, on: a.on === true, all_floors: a.all_floors === true, floors: new Set((Array.isArray(a.floors) ? a.floors : []).filter((f) => typeof f === 'string')), settings: isObj(a.settings) ? a.settings : {} });
     }
-    for (const id of this.rows.keys()) if (!rows.has(id)) { this.said.delete(id); this.checkedAs.delete(id); this.waiting.delete(id); }
+    for (const id of this.rows.keys()) if (!rows.has(id)) { this.said.delete(id); this.checkedAs.delete(id); this.waiting.delete(id); this.ears.delete(id); this.copies.get(id)?.reset(); }
     this.rows = rows;
+    this.noteFlags();
     this.unsynced.clear();
     for (const [id, row] of rows) if (!row.on) await this.shutFor(id);
     const store = this.storeDir();
@@ -1909,6 +2330,7 @@ export class Addons {
     this.differs.delete(id);
     this.waiting.delete(id);
     this.unsynced.delete(id);
+    this.dropKept(id);
     log(`add-on ${id}: removed`);
     await this.handAll();
     return f.ok ? { ok: true } : { ok: false, error: 'store', detail: String(f.error).slice(0, 200) };
@@ -1943,7 +2365,11 @@ export class Addons {
    */
   stop() {
     this.stopping = true;
+    this.hears = false;
+    this.ears.clear();
     this.signer?.close();
+    // (a kept copy is among the children: closed first, so its exit starts no other)
+    for (const kept of this.copies.values()) kept.close({ now: true });
     for (const child of this.children) { try { child.kill('SIGTERM'); } catch { /* gone */ } }
   }
 
@@ -1959,5 +2385,8 @@ export class Addons {
       new Promise((done) => { timer = setTimeout(done, 2000); }),
     ]);
     clearTimeout(timer);
+    // A kept copy that did not go when asked is killed, by pid: it has no
+    // desk's Claude Code over it to end it, and would outlive this host.
+    for (const kept of this.copies.values()) kept.kill();
   }
 }

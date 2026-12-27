@@ -42,6 +42,13 @@ const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REF = /\$\{user_config\.([^}]*)\}/g;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 
+/** What a view may read of the board's (`reads`). The list is the board's and only grows. */
+export const READS = ['work'];
+/** What a connector may be told of (`events`). The list is the board's and only grows; an add-on cannot add to it. */
+export const EVENTS = ['work.started', 'work.ended', 'ask.opened', 'ask.closed'];
+/** The first version that knows `reads`, `storage` and `events`. */
+const NEEDS_FROM = [0, 20, 3];
+
 /**
  * Names a connector's environment may not set. The host starts a connector
  * with Node's permission flags and nothing of the person's environment, and
@@ -63,7 +70,7 @@ const GPL_COMPATIBLE = [
 ];
 
 const KNOWN = {
-  '': ['manifest_version', 'id', 'name', 'version', 'description', 'author', 'license', 'icon', 'compatibility', 'sites', 'shared_floors', 'user_config', 'server', 'view'],
+  '': ['manifest_version', 'id', 'name', 'version', 'description', 'author', 'license', 'icon', 'compatibility', 'sites', 'shared_floors', 'user_config', 'server', 'view', 'reads', 'storage', 'events'],
   author: ['name', 'url'],
   compatibility: ['orchestratinator'],
   setting: ['type', 'title', 'description', 'required', 'default', 'options', 'sensitive', 'help_url', 'help_label'],
@@ -415,6 +422,47 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
 
   if (!m.server && !m.view) return bad('The add-on has neither a server nor a view.');
 
+  // What 0.20.3 added (contract board.addons, "reads", "storage" and
+  // "events"). Refused where it could do nothing, and not dropped: a view
+  // is what reads and stores, and a program of the add-on's own is what is
+  // told. A service's server is not ours to tell anything.
+  const listOf = (v, what, known, one) => {
+    if (!Array.isArray(v) || !v.length) return { fault: `${what} is not a list of ${one}s.` };
+    const out = [];
+    for (const e of v) {
+      if (typeof e !== 'string' || !known.includes(e)) return { fault: `${one === 'event' ? 'An' : 'A'} ${one} in ${what}, ${JSON.stringify(typeof e === 'string' ? e.slice(0, 80) : e ?? null)}, is not ${known.map((k) => `"${k}"`).join(', ').replace(/, ([^,]*)$/, ' or $1')}.` };
+      if (out.includes(e)) return { fault: `${what} has "${e}" twice.` };
+      out.push(e);
+    }
+    return { value: out };
+  };
+  if (obj.reads !== undefined) {
+    const reads = listOf(obj.reads, 'reads', READS, 'record');
+    if (reads.fault) return bad(reads.fault);
+    if (!m.view) return bad('reads goes only with a view.');
+    m.reads = reads.value;
+  }
+  // Kept only when it says so, as shared_floors is: left out and false are the same.
+  if (obj.storage !== undefined) {
+    if (typeof obj.storage !== 'boolean') return bad('storage is not true or false.');
+    if (obj.storage && !m.view) return bad('storage goes only with a view.');
+    if (obj.storage) m.storage = true;
+  }
+  if (obj.events !== undefined) {
+    const events = listOf(obj.events, 'events', EVENTS, 'event');
+    if (events.fault) return bad(events.fault);
+    if (m.server?.type !== 'node') return bad('events goes only with a "node" server.');
+    m.events = events.value;
+  }
+  // An older board refuses a later need in words; with none written it would
+  // add this one and give it nothing, and its view would wait on no answer.
+  for (const k of ['reads', 'storage', 'events']) {
+    if (m[k] === undefined) continue;
+    const need = (m.compatibility?.orchestratinator ?? '>=0.0.0').slice(2).split('.').map(Number);
+    const at = need.findIndex((n, i) => n !== NEEDS_FROM[i]);
+    if (at !== -1 && need[at] < NEEDS_FROM[at]) return bad(`${k} needs compatibility.orchestratinator to be ">=${NEEDS_FROM.join('.')}" or later.`);
+  }
+
   if (sizes !== undefined && sizes !== null) {
     const size = (k) => (typeof sizes[k] === 'number' && sizes[k] >= 0 ? sizes[k] : null);
     const each = [
@@ -456,7 +504,10 @@ export function runsUnasked(everyday, tool, input) {
  * What the Add screen says about a manifest, as kinds for the board to put
  * its own words to, in the contract's order: a server runs a program and
  * adds tools; each site is one line, and a server that names none is one
- * line with host null; a view adds a window.
+ * line with host null; a view adds a window; what it reads of the board's is
+ * one line, and so is being told of events. Each of those two is a kind of
+ * its own, since the page takes an update at once unless a kind it shows is
+ * new. Storage says nothing.
  *
  * A remote server is the service's own, so no program runs here. Its sites
  * are `sure`: this computer goes to no address outside them on the add-on's
@@ -477,6 +528,8 @@ export function saysOf(manifest, { listed = false } = {}) {
   for (const host of sites) says.push({ kind: 'site', host, ...(remote ? { sure: true } : {}) });
   if (manifest?.server && !sites.length) says.push({ kind: 'site', host: null });
   if (manifest?.view) says.push({ kind: 'window' });
+  if (manifest?.reads?.length) says.push({ kind: 'reads' });
+  if (manifest?.events?.length) says.push({ kind: 'events' });
   return says;
 }
 

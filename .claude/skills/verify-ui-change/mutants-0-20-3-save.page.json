@@ -1,0 +1,122 @@
+[
+  [
+    "`save` is not heard at all",
+    "src/ui/addon.js",
+    "    else if (m.type === 'save') onSave(m);\n",
+    ""
+  ],
+  [
+    "no press is needed",
+    "src/ui/addon.js",
+    "if (coverOf() || !navigator.userActivation?.isActive) return;",
+    "if (coverOf()) return;"
+  ],
+  [
+    "a covered view may save",
+    "src/ui/addon.js",
+    "if (coverOf() || !navigator.userActivation?.isActive) return;",
+    "if (!navigator.userActivation?.isActive) return;"
+  ],
+  [
+    "a type off the list is saved as text",
+    "src/ui/addon.js",
+    "const ending = SAVE_AS.get(m.mime);",
+    "const ending = SAVE_AS.get(m.mime) ?? 'txt';"
+  ],
+  [
+    "what is not text is saved",
+    "src/ui/addon.js",
+    "if (!ending || typeof m.text !== 'string') return;",
+    "if (!ending) return;"
+  ],
+  [
+    "more than 4 MB is saved",
+    "src/ui/addon.js",
+    "    if (file.size > SAVE_MOST) return;\n",
+    ""
+  ],
+  [
+    "under 4 MB is the most, and 4 MB is not saved",
+    "src/ui/addon.js",
+    "if (file.size > SAVE_MOST) return;",
+    "if (file.size >= SAVE_MOST) return;"
+  ],
+  [
+    "there is no one a second",
+    "src/ui/addon.js",
+    "    if (performance.now() - savedAt < SAVE_EVERY_MS) return;\n",
+    ""
+  ],
+  [
+    "one that is refused uses up the second",
+    "src/ui/addon.js",
+    "    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n    savedAt = performance.now();\n",
+    "    savedAt = performance.now();\n    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n"
+  ],
+  [
+    "one file for good, not one a second",
+    "src/ui/addon.js",
+    "const SAVE_EVERY_MS = 1000;",
+    "const SAVE_EVERY_MS = 60_000;"
+  ],
+  [
+    "the text is changed on its way",
+    "src/ui/addon.js",
+    "new Blob([m.text], { type: m.mime })",
+    "new Blob([m.text.trim()], { type: m.mime })"
+  ],
+  [
+    "the name keeps the ending it came with",
+    "src/ui/addon.js",
+    "a.download = fileName(m.name, ending);",
+    "a.download = /\\.\\w+$/.test(m.name) ? fileName(m.name, ending).replace(/\\.\\w+$/, '') : fileName(m.name, ending);"
+  ],
+  [
+    "a slash stays in the name",
+    "src/ui/addon.js",
+    ".replace(/[\\s/\\\\]+/g, ' ')",
+    ".replace(/\\s+/g, ' ')"
+  ],
+  [
+    "control and direction characters stay",
+    "src/ui/addon.js",
+    ".replace(/[\\p{Cc}\\p{Cs}\\p{Bidi_Control}]/gu, '')",
+    ""
+  ],
+  [
+    "dots at the start stay",
+    "src/ui/addon.js",
+    "own.replace(/^[.\\s]+/, '')",
+    "own"
+  ],
+  [
+    "the name is cut by letters, not bytes",
+    "src/ui/addon.js",
+    "new TextEncoder().encode(c).length",
+    "c.length"
+  ],
+  [
+    "a name Windows keeps for itself goes as it is",
+    "src/ui/addon.js",
+    ".replace(NOT_A_NAME, '_$1')",
+    ""
+  ],
+  [
+    "the name is not cut",
+    "src/ui/addon.js",
+    "        if (size > NAME_MOST) break;\n",
+    ""
+  ],
+  [
+    "nothing left is no name",
+    "src/ui/addon.js",
+    "tidy(name) || tidy(st.row?.name) || 'file'",
+    "tidy(name)"
+  ],
+  [
+    "the window goes to the file and is not where it was",
+    "src/ui/addon.js",
+    "a.click();\n    URL.revokeObjectURL(url);",
+    "a.removeAttribute('download'); a.click();"
+  ]
+]

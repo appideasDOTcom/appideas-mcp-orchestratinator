@@ -244,6 +244,60 @@ The page: the designer's SPEC 2e, checked by `run-check-addons-shared.sh`. A
 page nobody touches reads its add-ons every 10 s, so a mark comes or goes
 within that.
 
+## The work record, storage and `can` (0.20.3, Jira OR-5)
+
+So that a time log can be written wholly outside APP(ideas). The card is
+`docs/.private/OR-5.md`, the round's rulings `docs/.private/0.20.3.md`.
+
+- **The record is kept only while an add-on that reads it is added, on or
+  off** (costmo, 2026-12-26). `work.on` in `makeStore` is one flag in memory,
+  read from the rows when the board starts, at an add, a replace, a remove
+  and a restore, and tested once in each store call that changes a desk's
+  state. With it off that test is all that happens: the "with none added"
+  rows hold it, with a turn's figures reported too.
+- **A span is opened and closed in the store, under the calls that write
+  `hosted_desks.state` and `awaiting_kind`**, and not at each place in
+  `src/floor.js` that makes one. There are a dozen, and the next one written
+  would be missed. `noteWork` reads the desk's row as it now stands and makes
+  its open span agree, so the order of two calls does not matter.
+- **`awaiting` is waiting only while something is asked.** An answer clears
+  `awaiting_kind` and leaves the state as it was until the turn says more
+  (the answer route), and the agent is working on by then. Read by the state
+  alone, a time log would have counted every answered prompt's work as the
+  person's delay. And another thing asked with nothing between (a prompt,
+  then an error) ends the span and begins the next at one reading of the
+  clock, each with its own `ask` (the add-ons agent read the first cut
+  keeping the first `ask` for both).
+- **Times are to the millisecond** (`strftime('%Y-%m-%d %H:%M:%f')`), since a
+  turn of under a second is common. Still SQLite's text with no zone: through
+  `iso()`, and the rows run under `TZ=Europe/Berlin` and `TZ=UTC`.
+- **`cut`** is a span nobody saw end: a board that restarts, a computer not
+  heard from (`hostHere`, looked at every 30 s while the record is kept, and
+  by no timer otherwise), the last reader removed, a restore. Its end is the
+  computer's `last_seen`, never before its start. A registration that keeps a
+  desk's `working` opens the next one (`hostDesk`).
+- **A turn's figures** (`usage` on the host's `state: idle` event at a
+  turn's `result`) go on the working span that word closes, each held to
+  what it can be. A turn that stopped for a
+  person has several working spans and only the last has them. A computer
+  sends them only while it holds a reading add-on itself: a desk on another
+  of the owner's computers has spans and no figures.
+- **Old rows go at a start, and daily while a reader is added.** With none
+  added there is no timer, so rows a reader left behind wait for the next
+  start. A floor deleted takes its rows; a floor or an agent renamed keeps
+  them (`src/rename.js`).
+- **A guest's desk on the owner's floor is recorded** (costmo: "Record
+  them"), and a read gives its agent's and its computer's name.
+- **Whose floors a read answers**: `worksOn`. A view for the whole board
+  with no tools is never asked for floors, so it has none; it reads every
+  floor, less the shared ones when it keeps off them (`readFloors`).
+- **Storage follows the sensitive values' rule by the same word**: `same` in
+  `POST /api/addons/add`. From another source, or from a host whose own note
+  does not agree, it is forgotten. In a backup, so plain values only.
+- **`can`** is from the manifest (`canOf`), on a row and in `init`.
+- **`reads` and `events` are each a kind in `says`**: the page takes an
+  update at once unless a kind it shows is new (`aoAsked`).
+
 ## A zip or a folder of the person's
 
 The board reads it itself (`src/addon-file.js`), keeps it in memory for an

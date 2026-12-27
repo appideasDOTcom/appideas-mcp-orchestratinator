@@ -34,12 +34,12 @@
 // and nothing opens on a screen.
 //
 //   npm run test:addon-both        ADDON_BOTH_TEST_PORT, when 8909 is taken
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, normalize, resolve, sep } from 'node:path';
+import { basename, join, normalize, resolve, sep } from 'node:path';
 
 process.env.ORCH_TMUX = '/nonexistent/orch-suite-has-no-tmux';
 process.env.ORCH_CANARY = 'off';
@@ -212,7 +212,25 @@ const procs = [];
 const start = (args, env) => { const p = spawn(process.execPath, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); p.log = ''; p.stdout.on('data', (d) => { p.log += d; }); p.stderr.on('data', (d) => { p.log += d; }); procs.push(p); return p; };
 const stop = async (p) => { if (p.exitCode !== null || p.signalCode !== null) return; const done = new Promise((ok) => p.once('exit', ok)); p.kill('SIGTERM'); await Promise.race([done, sleep(10000)]); if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); };
 const hostEnv = { HOME, ORCH_CLAUDE_HOME: CLAUDE_HOME, ORCH_URL: B, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ROOTS: `${FIX}/desks`, ORCH_HOST_ID: 'both-mac', ORCH_HOST_NAME: 'Both Mac', ORCH_HOST_CLAUDE: `${FIX}/claude`, ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: `${DATA}/host.json`, ORCH_HOST_SEATS: `${FIX}/seats`, ORCH_DESK_PIDS_DIR: `${FIX}/pids`, ORCH_HOST_HEARTBEAT_MS: '2000', ORCH_STOP_GRACE_MS: '2000', ORCH_ADDONS_LIST: LIST.base, ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${FIX}/opened.txt` };
-const tidy = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } for (const s of lines(STARTS)) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* gone */ } } try { for (const s of [listSrv, SVC.srv]) { s.closeAllConnections(); s.close(); } } catch { /* not listening */ } rmSync(FIX, { recursive: true, force: true }); };
+/**
+ * Of these pids, the ones that are still a program of this run: its command
+ * line names this run's own folder. A pid written down is not enough to end a
+ * program by: most of these have exited, and Windows gives a pid out again
+ * within seconds, so the clean-up could end another program of the person's
+ * (core-windows, 2026-12-26: a stranger's pid put in that file was ended).
+ */
+const oursOf = (pids) => {
+  if (!pids.length) return [];
+  let said = '';
+  try {
+    said = process.platform === 'win32'
+      ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+      : execFileSync('ps', ['-ww', '-o', 'pid=,command=', '-p', pids.join(',')], { encoding: 'utf8' });
+  } catch (err) { said = String(err.stdout ?? ''); } // (ps answers 1 when none is left)
+  const mine = new Set(said.split(/\r?\n/).filter((l) => l.includes(basename(FIX))).map((l) => Number.parseInt(l, 10)));
+  return [...new Set(pids)].filter((pid) => mine.has(pid));
+};
+const tidy = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } for (const pid of oursOf(lines(STARTS).map((s) => s.pid))) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } try { for (const s of [listSrv, SVC.srv]) { s.closeAllConnections(); s.close(); } } catch { /* not listening */ } rmSync(FIX, { recursive: true, force: true }); };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { tidy(); process.exit(130); });
 
 let server; let host;
@@ -301,6 +319,29 @@ try {
   r = await give(src);
   r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file, floors: ['alpha'] });
   assert(r.status === 200 && await until(() => !existsSync(`${DATA}/addons/differs`)), 'files the board has no row for go at the next sync it sends', existsSync(`${DATA}/addons`) ? readdirSync(`${DATA}/addons`) : null);
+
+  console.log('\nevents: an add-on that is told of a desk\'s turns (0.20.3)');
+  {
+    r = await give(`${FIXTURES}/events`);
+    assert(r.status === 200 && r.body.id === 'events' && r.body.says?.some((x) => x.kind === 'events'), 'POST /api/addons/file: the board reads a manifest that names events, and says so on the Add screen', r.body);
+    r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file, floors: ['alpha'], settings: { name: 'n' } });
+    eq([r.status, await stateIs('ok', 'events')], [200, { code: 'ok' }], 'added through the board, the host has it on and answering');
+    const said = lines(REPLIES).length;
+    const taken = (await api('GET', '/api/activity?limit=1')).body;
+    await post('/api/floor/chat', { channel: 'alpha', agent: 'dev', text: 'a turn to be told of' });
+    await until(() => lines(REPLIES).length > said);
+    const heard = await until(async () => { const c = await post('/api/addons/call', { id: 'events', tool: 'heard', arguments: {} }); return c.body?.structured?.count >= 2 ? c.body.structured : null; }, 10000);
+    eq(heard?.events.map((e) => [e.event, e.seq, e.floor, e.agent]), [['work.started', 1, 'alpha', 'dev'], ['work.ended', 2, 'alpha', 'dev']], 'the desk\'s turn is told to its connector, and a view\'s call through the board is answered by the copy that heard it');
+    // Nothing of an event is the board's: it is in no row of its work line.
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(`${FIX}/board.db`, { readOnly: true });
+    const rows = db.prepare("SELECT payload FROM host_outbox WHERE payload LIKE '%work.started%' OR payload LIKE '%work.ended%' OR payload LIKE '%orchestratinator/event%'").all().map((x) => JSON.parse(x.payload).op);
+    db.close();
+    eq([rows, JSON.stringify(taken).includes('work.started')], [['add'], false], 'and no row of the board\'s work line carries an event: the only one that names any is the add, whose manifest lists them');
+    const kept = heard?.pid;
+    r = await post('/api/addons/remove', { id: 'events' });
+    assert(r.status === 200 && await until(() => { try { process.kill(kept, 0); return false; } catch { return true; } }, 8000), 'removed on the board, its kept copy is ended on the host', kept);
+  }
 
   console.log('\nSign in: an add-on whose service hosts its own tools');
   {

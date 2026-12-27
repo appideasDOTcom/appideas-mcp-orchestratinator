@@ -4134,8 +4134,11 @@ function applyHostEvent(store, live, hostId, ev) {
     live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: now } });
     return id;
   };
-  const state = (s) => {
-    store.setHostedState(channel, agent, s);
+  // `usage`: a turn's figures, from the host's word that the turn ended
+  // (0.20.3). The store puts them on the working span that word closes,
+  // while the work record is kept, and reads nothing of them otherwise.
+  const state = (s, usage = null) => {
+    store.setHostedState(channel, agent, s, usage);
     live.publish(key, { type: 'state', state: s });
   };
   /**
@@ -4727,7 +4730,7 @@ function applyHostEvent(store, live, hostId, ev) {
         const at = Date.parse(str(ev.at) ?? '');
         if (Number.isFinite(at)) live.noteWorked(key, at, live.hostNow(hostId));
       }
-      state(s);
+      state(s, s === 'idle' ? ev.usage ?? null : null);
       break;
     }
 

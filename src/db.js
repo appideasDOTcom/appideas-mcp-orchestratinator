@@ -357,6 +357,52 @@ export function openDb(path) {
       added_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- When agents worked (0.20.3; contract board.addons, "the work record"):
+    -- one row a stretch of a hosted desk's time in which it was working, or
+    -- waiting on a person. Written only while an add-on that reads it is
+    -- added (makeStore, "the work record"), so a board with none has the
+    -- table and never a row. Times and names only: no word of a turn, a
+    -- message, a task or a prompt is in any column. In BACKUP_TABLES: it
+    -- cannot be made again from anything else the board keeps.
+    --
+    -- Times are UTC to the millisecond (a turn of under a second is common,
+    -- and to the second it would be no time at all). ended_at is NULL while
+    -- the span is open. cut = 1: the board closed it itself, at the last
+    -- time it heard the desk's computer, since nobody said when it ended.
+    -- The last four are the turn's, as its computer reported them when the
+    -- turn ended, on the working span that report closed and no other.
+    CREATE TABLE IF NOT EXISTS work_spans (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel    TEXT NOT NULL,
+      agent      TEXT NOT NULL,
+      host_id    TEXT,
+      session_id TEXT,
+      kind       TEXT NOT NULL,              -- working | waiting
+      ask        TEXT,                       -- for waiting: agent_sessions.awaiting_kind as it stood
+      started_at TEXT NOT NULL,
+      ended_at   TEXT,
+      cut        INTEGER NOT NULL DEFAULT 0,
+      tokens_in  INTEGER,
+      tokens_out INTEGER,
+      cost_usd   REAL,
+      model      TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_work_spans_open ON work_spans(channel, agent) WHERE ended_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_work_spans_floor ON work_spans(channel, id);
+
+    -- What an add-on's view keeps for itself (0.20.3; contract board.addons,
+    -- "storage"): a few plain values under its own keys, each JSON. In
+    -- BACKUP_TABLES, so it is for plain values only, as addons.settings is:
+    -- nothing in code can tell a secret from any other text, so the public
+    -- reference says not to put one here and a listed add-on is read for it.
+    CREATE TABLE IF NOT EXISTS addon_store (
+      addon_id   TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,              -- JSON
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (addon_id, key)
+    );
+
     -- ─── Board settings ───────────────────────────────────────────────────────
     -- What an operator chooses for the whole board rather than for one browser
     -- (issue #40: "Settings are per board, not per browser", so the daily
@@ -1287,6 +1333,11 @@ export const BACKUP_TABLES = [
   // A file from before add-ons has no such table and leaves this one as it
   // is (applyBackup's "left untouched").
   'addons',
+  // 0.20.3. Times and names, and an add-on's own plain values: neither
+  // holds a word anybody typed, nor a sensitive value. A file from 0.20.2
+  // has neither table and leaves both as they are.
+  'work_spans',
+  'addon_store',
 ];
 
 /**
@@ -1302,6 +1353,115 @@ export function makeStore(db) {
 
   // What every agent has not read, kept between reads (src/unread.js).
   const unread = unreadOf(db);
+
+  /* ───────── the work record (0.20.3; contract board.addons) ─────────
+   *
+   * Kept only while an add-on that reads it is added, on or off (costmo,
+   * 2026-12-26: "The work record is kept only while an add-on that reads it
+   * is added"). `work.on` is that, in memory: set when the board starts,
+   * when an add-on is added or removed, and when a backup is restored, and
+   * never asked of the database at a desk's change of state. With it off,
+   * each of the store's calls below that changes a desk's state does one
+   * test of it and nothing else, which is what "with none added, nothing is
+   * different" asks.
+   *
+   * A span is opened and closed here, under the calls that write
+   * hosted_desks.state, and not at each place in src/floor.js that makes
+   * one: there are a dozen, and the next one written would be missed. What
+   * is read is the row as it now stands, so the order of two calls does not
+   * matter, and a call that changed nothing changes nothing here.
+   */
+  const NOW_MS = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
+  const work = {
+    on: false,
+    heard: new Set(),
+    desk: db.prepare(
+      `SELECT d.state, d.host_id, d.sdk_session_id,
+              (SELECT s.session_id || char(10) || COALESCE(s.awaiting_kind, '') FROM agent_sessions s
+                WHERE s.channel = d.channel AND s.agent = d.agent
+                ORDER BY (s.ended_at IS NULL) DESC, s.updated_at DESC LIMIT 1) AS newest
+         FROM hosted_desks d WHERE d.channel = ? AND d.agent = ?`
+    ),
+    open: db.prepare('SELECT id, kind, ask FROM work_spans WHERE channel = ? AND agent = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1'),
+    begin: db.prepare(
+      `INSERT INTO work_spans (channel, agent, host_id, session_id, kind, ask, started_at)
+       VALUES (@channel, @agent, @host_id, @session_id, @kind, @ask, @at)`
+    ),
+    // One reading of the clock for a span's end and the next one's start: they touch.
+    now: db.prepare(`SELECT ${NOW_MS} AS at`),
+    // Every open one of the desk, should there ever be two: one desk has one open span.
+    end: db.prepare('UPDATE work_spans SET ended_at = ? WHERE channel = ? AND agent = ? AND ended_at IS NULL'),
+    usage: db.prepare('UPDATE work_spans SET tokens_in = @tokens_in, tokens_out = @tokens_out, cost_usd = @cost_usd, model = @model WHERE id = @id'),
+    desksOf: db.prepare('SELECT channel, agent FROM hosted_desks WHERE host_id = ?'),
+    sessionDesk: db.prepare('SELECT channel, agent FROM agent_sessions WHERE session_id = ?'),
+    // Closed by the board itself: at the last time the desk's computer was
+    // heard, and never before the span began (a computer's clock is not in
+    // this: both times are the board's own).
+    cut: db.prepare(
+      `UPDATE work_spans SET cut = 1,
+              ended_at = MAX(started_at, COALESCE((SELECT h.last_seen FROM hosts h WHERE h.host_id = work_spans.host_id), started_at))
+        WHERE ended_at IS NULL AND (@host_id IS NULL OR host_id = @host_id)`
+    ),
+    openHosts: db.prepare('SELECT DISTINCT host_id FROM work_spans WHERE ended_at IS NULL AND host_id IS NOT NULL'),
+  };
+  /** A turn's figures as its computer said them, each held to what it can be: anything else is not kept. */
+  const usageOf = (u) => {
+    const whole = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+    const some = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+    const said = u !== null && typeof u === 'object' && !Array.isArray(u) ? u : {};
+    const model = typeof said.model === 'string' && said.model.trim() ? said.model.trim().slice(0, 200) : null;
+    return { tokens_in: whole(said.tokens_in), tokens_out: whole(said.tokens_out), cost_usd: some(said.cost_usd), model };
+  };
+  /**
+   * A desk's row may have changed: its open span is made to agree with it.
+   * `usage` is the turn's figures, when the call that got here was a turn's
+   * end; they go on the working span this closes, and nowhere when it
+   * closes none.
+   */
+  function noteWork(channel, agent, usage = null) {
+    const d = work.desk.get(channel, agent);
+    const [session, ask] = String(d?.newest ?? '').split('\n');
+    // `awaiting` is waiting only while something is asked. An answer ends
+    // the ask and leaves the state as it was until the turn says more
+    // (src/floor.js, the answer route), and the agent is working on by then.
+    const kind = d?.state === 'working' || (d?.state === 'awaiting' && !ask) ? 'working' : d?.state === 'awaiting' ? 'waiting' : null;
+    const open = work.open.get(channel, agent);
+    // Another thing asked, with nothing between (a prompt, then an error),
+    // is another wait: the first span ends and the next begins at the same
+    // instant, each with its own `ask`. A prompt said again under its second
+    // name is the same one (setAwaiting keeps its clock for the same reason).
+    const asked = (a) => (a === 'permission_prompt' ? 'permission_request' : a || null);
+    if ((open?.kind ?? null) === kind && (kind !== 'waiting' || asked(open.ask) === asked(ask))) return;
+    const { at } = work.now.get();
+    if (open) {
+      work.end.run(at, channel, agent);
+      if (open.kind === 'working' && usage) {
+        const u = usageOf(usage);
+        if (Object.values(u).some((v) => v !== null)) work.usage.run({ id: open.id, ...u });
+      }
+    }
+    if (!kind) return;
+    work.begin.run({ channel, agent, host_id: d.host_id, session_id: session || d.sdk_session_id || null, kind, ask: kind === 'waiting' ? ask || null : null, at });
+  }
+  /** The same, for a call that names a conversation and not its desk. */
+  function noteSession(sessionId) {
+    const s = work.sessionDesk.get(sessionId);
+    if (s) noteWork(s.channel, s.agent);
+  }
+  /** Whether an add-on that reads the record is added, on or off: read from the rows, at the few times they change. */
+  function workRefresh() {
+    const on = db.prepare('SELECT manifest FROM addons').all().some((r) => {
+      try { const reads = JSON.parse(r.manifest)?.reads; return Array.isArray(reads) && reads.includes('work'); } catch { return false; }
+    });
+    if (on === work.on) return;
+    // The last reader has gone: nothing more is written, so nothing may stay open.
+    if (!on) work.cut.run({ host_id: null });
+    work.on = on;
+    for (const fn of work.heard) fn(on);
+  }
+  // A board that starts finds the spans the last run left open: nobody saw them end.
+  work.cut.run({ host_id: null });
+  workRefresh();
 
   const q = {
     insertMessage: db.prepare(
@@ -2548,6 +2708,10 @@ export function makeStore(db) {
       'channel_flags', 'desk_flags', 'agent_sessions', 'turns', 'personas', 'hosted_desks', 'host_outbox', 'meeting_rooms', 'desk_twins', 'room_told', 'session_told', 'desk_operators', 'desk_autopilot']) {
       counts[table] = db.prepare(`DELETE FROM ${table} WHERE channel = ?`).run(channel).changes;
     }
+    // The floor's work record goes with it. Not in the list above: its
+    // count would be a new word in the audit row of every floor deleted,
+    // on a board that has never had a reader too.
+    db.prepare('DELETE FROM work_spans WHERE channel = ?').run(channel);
     q.insertAdminEvent.run({
       channel,
       action: 'channel.delete',
@@ -2644,6 +2808,12 @@ export function makeStore(db) {
     // floorBuildings makes one too at its next read, so this is the second
     // guard: a mutant dropping it survives test:service by design.
     ensureDefaultBuilding(db);
+    // The add-ons are the file's now. What a view kept goes with an add-on
+    // the file does not have; a span the file left open is closed, since
+    // nobody saw it end; and whether the record is kept is read again.
+    db.prepare('DELETE FROM addon_store WHERE addon_id NOT IN (SELECT id FROM addons)').run();
+    work.cut.run({ host_id: null });
+    workRefresh();
     return report;
   });
 
@@ -3072,7 +3242,7 @@ export function makeStore(db) {
     /** A desk moved to another floor leaves its old seat and its old hosted
      *  row behind; both go, in one step, so the old floor does not keep an
      *  empty desk for a folder that now sits somewhere else. */
-    unseat: (channel, agent) => unseat(channel, agent),
+    unseat: (channel, agent) => { const r = unseat(channel, agent); if (work.on) noteWork(channel, agent); return r; },
     unretireAgent: (channel, agent) => q.unretireAgent.run({ channel, agent }).changes,
     reassignTask: (channel, id, assignee) => q.reassignTask.run({ channel, id, assignee }).changes,
     setChannelArchived: (channel, archived, by) =>
@@ -3399,7 +3569,7 @@ export function makeStore(db) {
     /** A second session of `base` on `channel`: its name, or null when none is free. */
     createTwin: (channel, base, opts) => createTwin(channel, base, opts),
     dropTwin: (channel, agent) => q.deleteTwin.run(channel, agent).changes,
-    endDeskSessions: (channel, agent) => q.endDeskSessions.run(channel, agent).changes,
+    endDeskSessions: (channel, agent) => { const n = q.endDeskSessions.run(channel, agent).changes; if (work.on) noteWork(channel, agent); return n; },
     nameFree,
     familyOf,
     /** The window says the room is still open; false when the board has it ended (a reload's end landed after its open). */
@@ -3512,16 +3682,24 @@ export function makeStore(db) {
       q.turnsInSessions.get(channel, agent, JSON.stringify(sessions ?? [])),
     sessionsWithTurns: (channel, agent) => q.sessionsWithTurns.all(channel, agent).map((r) => r.session_id),
     /** `until`: when the usage limit this error is resets (ISO), or null. */
-    setAwaiting: (sessionId, kind, message = null, code = null, until = null) =>
-      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null, until: kind === 'error' ? until : null }).changes,
-    clearAwaiting: (sessionId, { keepLimit = false } = {}) => q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes,
-    clearDeskAwaiting: (channel, agent) => q.clearDeskAwaiting.run({ channel, agent }).changes,
-    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; },
-    setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
-      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes,
+    setAwaiting: (sessionId, kind, message = null, code = null, until = null) => {
+      const n = q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null, until: kind === 'error' ? until : null }).changes;
+      if (work.on) noteSession(sessionId);
+      return n;
+    },
+    // Each of these changes what a desk waits on, which the work record
+    // reads beside its state (noteWork): one test while it is not kept.
+    clearAwaiting: (sessionId, { keepLimit = false } = {}) => { const n = q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes; if (work.on) noteSession(sessionId); return n; },
+    clearDeskAwaiting: (channel, agent) => { const n = q.clearDeskAwaiting.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
+    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
+    setDeskAwaiting: (channel, agent, kind, message = null, code = null) => {
+      const n = q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes;
+      if (work.on) noteWork(channel, agent);
+      return n;
+    },
     deskLimits: () => q.deskLimits.all(),
     clearDeskLimit: (channel, agent) => q.clearDeskLimit.run({ channel, agent }).changes,
-    endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
+    endSession: (sessionId) => { const n = q.endSession.run({ session_id: sessionId }).changes; if (work.on) noteSession(sessionId); return n; },
     insertTurn: (t) =>
       n(q.insertTurn.run({
         channel: t.channel,
@@ -3648,7 +3826,58 @@ export function makeStore(db) {
       if (secret_keys !== undefined) { set.push('secret_keys = ?'); args.push(JSON.stringify(secret_keys)); }
       return set.length ? db.prepare(`UPDATE addons SET ${set.join(', ')} WHERE id = ?`).run(...args, id).changes : 0;
     },
-    removeAddon: (id) => db.prepare('DELETE FROM addons WHERE id = ?').run(id).changes,
+    /** Its row, and what its view kept. The work record stays until it is old: added again, a reader finds it. */
+    removeAddon: (id) => {
+      const n = db.prepare('DELETE FROM addons WHERE id = ?').run(id).changes;
+      db.prepare('DELETE FROM addon_store WHERE addon_id = ?').run(id);
+      return n;
+    },
+
+    // --- what a view keeps (contract board.addons, "storage") -------------------
+    /** One value as it was stored (JSON text), or undefined. */
+    addonStoreGet: (id, key) => db.prepare('SELECT value FROM addon_store WHERE addon_id = ? AND key = ?').get(id, key)?.value,
+    /** Every key an add-on has, in order, each with the bytes of its value. */
+    addonStoreKeys: (id) => db.prepare('SELECT key, LENGTH(CAST(value AS BLOB)) AS bytes FROM addon_store WHERE addon_id = ? ORDER BY key').all(id),
+    addonStoreSet: (id, key, value) => db.prepare(
+      `INSERT INTO addon_store (addon_id, key, value) VALUES (?, ?, ?)
+       ON CONFLICT(addon_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+    ).run(id, key, value).changes,
+    addonStoreDelete: (id, key) => db.prepare('DELETE FROM addon_store WHERE addon_id = ? AND key = ?').run(id, key).changes,
+    /** All of it: an add-on replaced from another source is another program, and is handed nothing the last one kept. */
+    addonStoreClear: (id) => db.prepare('DELETE FROM addon_store WHERE addon_id = ?').run(id).changes,
+
+    // --- the work record (contract board.addons, "the work record") -------------
+    /** Whether it is being kept: an add-on that reads it is added. */
+    workOn: () => work.on,
+    /** Read that again from the rows: after an add-on is added, replaced or removed (src/addons.js). */
+    workRefresh: () => { workRefresh(); return work.on; },
+    /** A desk's open span made to agree with its row as it stands (src/addons.js, at the first reader's add). Nothing while the record is not kept. */
+    noteWork: (channel, agent) => { if (work.on) noteWork(channel, agent); },
+    /** Told when that changes, with the new word. */
+    onWork: (fn) => { work.heard.add(fn); },
+    /**
+     * Spans of these floors that touch [from, to), oldest first by id, past
+     * `cursor`. One that crosses either end is given whole. The times are
+     * SQLite's text, UTC: read them through iso().
+     */
+    readWork: ({ channels, from, to, cursor = 0, limit = 1000 }) => (channels.length ? db.prepare(
+      `SELECT id, channel, agent, host_id, session_id, kind, ask, started_at, ended_at, cut, tokens_in, tokens_out, cost_usd, model
+         FROM work_spans
+        WHERE channel IN (${channels.map(() => '?').join(', ')}) AND id > ? AND started_at < ? AND (ended_at IS NULL OR ended_at > ?)
+        ORDER BY id LIMIT ?`
+    ).all(...channels, cursor, to, from, limit) : []),
+    /**
+     * Close, as cut, every open span whose computer `gone` says is away: at
+     * the last time it was heard. A desk still working when it comes back
+     * opens another at its registration (hostDesk).
+     */
+    cutWorkGone: (gone) => {
+      let n = 0;
+      for (const { host_id: hostId } of work.openHosts.all()) if (gone(hostId)) n += work.cut.run({ host_id: hostId }).changes;
+      return n;
+    },
+    /** Rows that ended more than `days` ago go. An open one never does. */
+    pruneWork: (days = 400) => db.prepare(`DELETE FROM work_spans WHERE ended_at IS NOT NULL AND ended_at < datetime('now', ?)`).run(`-${Math.max(1, Math.floor(days))} days`).changes,
     /** Whether the host takes `rename` work (0.18.4), from its last registration. */
     hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
     setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,
@@ -3658,15 +3887,29 @@ export function makeStore(db) {
     listHosts: () => q.listHosts.all(),
     setHostedHolder: (channel, agent, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, clients = 0 } = {}) =>
       q.setHostedHolder.run({ channel, agent, window_id: windowId, outside_pid: outsidePid, window_open: windowOpen, holders, clients }).changes,
-    hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null, keepState = false } = {}) =>
-      q.upsertHostedDesk.run({
+    hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null, keepState = false } = {}) => {
+      const n = q.upsertHostedDesk.run({
         channel, agent, host_id: hostId, cwd, window_id: windowId, outside_pid: outsidePid,
         window_open: windowOpen, holders, scope, keep_state: keepState ? 1 : 0,
-      }).changes,
+      }).changes;
+      // A desk whose state a registration keeps (working, through a board
+      // that restarted) has no open span after the cut: this opens it.
+      if (work.on) noteWork(channel, agent);
+      return n;
+    },
     setHostedSession: (channel, agent, sdkSessionId) =>
       q.setHostedSession.run({ channel, agent, sdk_session_id: sdkSessionId }).changes,
-    setHostedState: (channel, agent, state) => q.setHostedState.run({ channel, agent, state }).changes,
-    setHostState: (hostId, state) => q.setHostState.run({ host_id: hostId, state }).changes,
+    // `usage`: a turn's figures, from the report that ended it (noteWork).
+    setHostedState: (channel, agent, state, usage = null) => {
+      const n = q.setHostedState.run({ channel, agent, state }).changes;
+      if (work.on) noteWork(channel, agent, usage);
+      return n;
+    },
+    setHostState: (hostId, state) => {
+      const n = q.setHostState.run({ host_id: hostId, state }).changes;
+      if (work.on) for (const d of work.desksOf.all(hostId)) noteWork(d.channel, d.agent);
+      return n;
+    },
     listHostedDesks: () => q.listHostedDesks.all(),
     hostedDesk: (channel, agent) => q.hostedDesk.get(channel, agent) ?? null,
     enqueueHostWork: (hostId, channel, agent, kind, payload) =>

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "events",
+  "name": "Events",
+  "version": "1.0.0",
+  "description": "Is told of the four events and says what it heard, for test/addon-host.mjs.",
+  "author": { "name": "APPideas" },
+  "compatibility": { "orchestratinator": ">=0.20.3" },
+  "user_config": {
+    "name": { "type": "string", "title": "Name", "required": true },
+    "mode": { "type": "string", "title": "Mode" },
+    "after": { "type": "number", "title": "After" }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "connector.js",
+    "mcp_config": {
+      "env": {
+        "EVENTS_NAME": "${user_config.name}",
+        "EVENTS_MODE": "${user_config.mode}",
+        "EVENTS_AFTER": "${user_config.after}"
+      }
+    },
+    "tools": ["heard"]
+  },
+  "events": ["work.started", "work.ended", "ask.opened", "ask.closed"]
+}

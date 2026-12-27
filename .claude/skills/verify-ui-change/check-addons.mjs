@@ -66,7 +66,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -1161,7 +1161,7 @@ eq([await J(w, `window.orchAttention.get()`), JSON.parse(await w.evalJs(`window.
 
 console.log('\nthe message API: init');
 const init = (await waitFor(() => studio.reported('init').length > initsBefore && studio.reported('init').at(-1), 'the view reports the init it was given'));
-eq(Object.keys(init.init).sort(), ['addon', 'agent', 'api', 'colors', 'floor', 'floors', 'fonts', 'orch', 'theme', 'type'], 'init carries every name the contract freezes');
+eq(Object.keys(init.init).sort(), ['addon', 'agent', 'api', 'can', 'colors', 'floor', 'floors', 'fonts', 'orch', 'theme', 'type'], 'init carries every name the contract freezes');
 eq([init.init.api, init.init.addon, init.init.theme, init.init.floor, init.init.floors, init.init.agent], [1, { id: 'jira', name: 'Jira', version: '0.3.1' }, 'light', 'site-rebuild', [{ id: 'site-rebuild', name: 'site-rebuild' }], null],
   'api 1, the add-on, the theme, its floor, the floors it was added to, agent null');
 eq(Object.keys(init.init.colors), ['bg', 'surface', 'surface_2', 'border', 'text', 'muted', 'accent', 'good', 'caution', 'bad'], 'the ten colours under the contract\'s names');
@@ -4137,6 +4137,226 @@ if (PART('feet')) {
   }
   eq(got, got.map(([n]) => [n, false, true, true, true, true]), `closed, beside another, each holds its line and its buttons whole: ${got.map(([n]) => n).join(', ')}`);
   await b.close();
+}
+
+/* =====================================================================
+ * A file a view saves (message API, `save`). Read off the disk, as the
+ * browser wrote it. The same rows in WebKit and Firefox, with more names:
+ * check-addon-browsers.mjs.
+ * ===================================================================== */
+
+if (PART('save')) {
+  console.log('\na view\'s file: `save`');
+  const h = await fresh();
+  // The whole window is one button. The view sends what the check gave it: at once, on a press, or over and over.
+  const SAVER = `<meta charset="utf-8"><body style="margin:0"><button id="b" style="width:100vw;height:100vh">save</button><script>
+const say = (m) => parent.postMessage({ orch: 1, ...m }, '*');
+const send = (l) => l.forEach((m) => setTimeout(() => say({ type: 'save', mime: 'text/csv', text: 'a', ...m, ...(m.big ? { text: 'x'.repeat(m.big) } : {}) }), m.at || 0));
+let next = []; b.onclick = () => { send(next); next = []; };
+addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.now) send(m.now); if (m.press) next = m.press; if (m.every) self.t = setInterval(() => send(m.every), 200); if (m.stop) clearInterval(self.t); });
+say({ type: 'ready', api: 1 });
+</script>`;
+  await addFile({ manifest: { manifest_version: 1, id: 'saver', name: 'Hours: all', version: '1.0.0', description: 'Saves a file.', author: { name: 'APPideas' }, view: { entry_point: 'view.html', scope: 'board' } }, view: SAVER });
+  const w = await hooked({ base: `${base}/addon?id=saver` });
+  await w.resize(900, 700);
+  const dir = mkdtempSync(`${tmpdir()}/check-addons-saved.`);
+  const set = await w.cmd('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
+  if (set.error) throw new Error(`the browser takes no downloads: ${set.error.message}`);
+  await until(w, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the view is shown');
+  const tell = (m) => w.evalJs(`document.querySelector('#vw-frame').contentWindow.postMessage(${JSON.stringify({ orch: 1, ...m })}, '*'); 'ok'`);
+  // Not `downloads.html`: Chrome fetches parts of itself in a new profile, and they land in this folder too (a 33 MB language model, 2026-12-26).
+  const files = () => readdirSync(dir).filter((n) => !/\.crdownload$|^\.|\.tmp$|^downloads( \(\d+\))?\.html/.test(n)).sort();
+  /** What a press brings: the files there once `ms` have gone by, waited for up to 8 s more while fewer than `n` came; the folder is empty again after. */
+  const onPress = async (press, ms = 700, n = 0) => {
+    await tell({ press });
+    await sleep(60);
+    await w.press({ x: 450, y: 400 });
+    await sleep(ms);
+    for (const end = Date.now() + 8000; files().length < n && Date.now() < end;) await sleep(60);
+    const got = files().map((f) => [f, readFileSync(`${dir}/${f}`)]);
+    for (const [f] of got) rmSync(`${dir}/${f}`);
+    return got;
+  };
+  const names = (got) => got.map(([n]) => n);
+
+  const CSV = '\ufeffagent,note\r\nZoë,"a, ""b"" 😀"\r\n';
+  eq(await w.evalJs('navigator.userActivation.isActive'), false, '(no press is fresh in the window)');
+  await tell({ now: [{ name: 'no-press.csv' }] });
+  await sleep(900);
+  eq(files(), [], 'with no press nothing is saved');
+  const one = await onPress([{ name: 'Time log.csv', text: CSV }], 700, 1);
+  eq([names(one), one[0]?.[1].equals(Buffer.from(CSV))], [['Time log.csv'], true], 'on a press, one file, byte for byte what the view sent');
+  eq([await w.evalJs('location.pathname + location.search'), await has(w, '#vw-cover'), await has(w, '#vw-frame')], ['/addon?id=saver', false, true], 'and the window and its view are as they were');
+
+  await sleep(600);
+  eq(names(await onPress([{ name: 'page.html', mime: 'text/html' }, { name: 'list.csv', mime: ['text/csv'] }, { name: 'no-type.csv', mime: null }])), [], 'a type that is not one of the three is not saved');
+  eq(names(await onPress([{ name: 'number.csv', text: 7 }, { name: 'big.csv', big: 4 * 1024 * 1024 + 1 }], 1000)), [], 'nor is what is not text, nor more than 4 MB');
+  const full = await onPress([{ name: 'page.html', mime: 'text/html' }, { name: 'big.csv', big: 4 * 1024 * 1024 + 1 }, { name: 'full.csv', big: 4 * 1024 * 1024 }], 1500, 1);
+  eq(full.map(([n, b]) => [n, b.length]), [['full.csv', 4 * 1024 * 1024]], '4 MB is, and one that was refused before it does not use up its second');
+
+  await sleep(400);
+  eq(names(await onPress([{ name: 'a.csv' }, { name: 'b.csv' }, { name: 'c.csv', at: 300 }, { name: 'd.csv', at: 1600 }], 2400, 2)), ['a.csv', 'd.csv'], 'one a second: of four on one press, the first and the one a second later');
+
+  const NAMED_AS = [
+    [{ name: '../../up.csv' }, 'up.csv'], [{ name: 'a/b\\c.csv' }, 'a b c.csv'], [{ name: 'run.command' }, 'run.command.csv'], [{ name: 'gpj\u202Egnp\u0007.csv' }, 'gpjgnp.csv'],
+    [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: ' . ' }, 'Hours_ all.csv'], [{ name: 'CON.json', mime: 'application/json' }, '_CON.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
+  ];
+  const as = [];
+  // A press each, and its second after it.
+  for (const [m] of NAMED_AS) { await sleep(700); as.push(...names(await onPress([m], 400, 1))); }
+  // The colon in the add-on's own name is the browser's to turn into what a file may be called.
+  eq(as.sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending: no path, no control or direction characters, no dot in front, 120 bytes, none that Windows keeps for itself, the add-on\'s name when nothing is left');
+
+  await h.says('saver', { code: 'not_answering' });
+  await forward(w);
+  await coverIs(w, 'Hours: all isn\'t answering.');
+  await tell({ every: [{ name: 'covered.csv' }] });
+  await w.press('#vw-bar');
+  await sleep(900);
+  eq([await w.evalJs('navigator.userActivation.isActive'), files()], [true, []], 'under a cover nothing is saved, though a press on the board\'s own bar is fresh');
+  await tell({ stop: true });
+  await h.says('saver', null);
+  await w.close();
+  rmSync(dir, { recursive: true, force: true });
+}
+
+/* =====================================================================
+ * What a view reads and keeps (message API, `read`, `store`, and `can` in
+ * init). The page is what is read here: what it asks of the board, and what
+ * the view is told. First by a stand-in for the board's two routes, in the
+ * page (BOARD_HALF), by the word each request carries: it can be slow, away
+ * and silent. Then by the board itself.
+ * ===================================================================== */
+
+if (PART('reads')) {
+  console.log('\nwhat a view reads and keeps: `can`, `read`, `store`');
+  const h = await fresh();
+  const KEEPER = `<meta charset="utf-8"><script>
+const say = (m) => parent.postMessage({ orch: 1, ...m }, '*');
+addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.ask) for (const a of m.ask) say(a.key === 'no-json' ? { ...a, value: 10n } : a.big ? { ...a, value: 'x'.repeat(a.big) } : a); else say({ type: 'told', told: m }); });
+say({ type: 'ready', api: 1 });
+</script>`;
+  const ROWS = [{ id: 4, floor: 'site-rebuild', floor_name: 'site-rebuild', agent: 'dev', kind: 'working', start: '2026-12-20T09:00:00.000Z', end: null, cut: false }];
+  const CODES = ['not_granted', 'off', 'bad_range', 'store_full', 'bad_request'];
+  const TOLD = `window.__told = []; window.__toldAt = {}; addEventListener('message', (e) => { if (e.data?.type === 'told') { window.__told.push(e.data.told); window.__toldAt[e.data.told.id] = performance.now(); } })`;
+  const BOARD_HALF = `${TOLD};(() => { const f = window.fetch; window.__half = []; window.__halfAt = []; window.__go = [];
+  const answer = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  window.fetch = async function (u, o) { const s = String(u && u.url ? u.url : u);
+    if (/api\\/addons$/.test(s)) { const r = await f.call(this, u, o); const j = await r.json(); for (const a of j.addons ?? []) { if (window.__can) a.can = window.__can; else delete a.can; } return answer(r.status, j); }
+    if (!/api\\/addons\\/(read|store)\\b/.test(s)) return f.call(this, u, o);
+    const body = o?.body ? JSON.parse(o.body) : null; window.__half.push([o?.method ?? 'GET', s, body]); window.__halfAt.push(performance.now());
+    const word = body ? body.key : new URLSearchParams(s.split('?')[1]).get('from');
+    if (${JSON.stringify(CODES)}.includes(word)) return answer(409, { error: word, code: word });
+    if (word === 'other') return answer(500, { error: 'Something of the board.', code: 'of_its_own' });
+    if (word === 'large') return new Response('<html>too large</html>', { status: 413 });
+    if (word === 'away') throw new TypeError('Failed to fetch');
+    if (word === 'never') return new Promise((_, no) => o.signal?.addEventListener('abort', () => no(new DOMException('stopped', 'AbortError'))));
+    if (word === 'hold') await new Promise((go) => window.__go.push(go));
+    if (!body) return answer(200, { rows: ${JSON.stringify(ROWS)}, next: 4 });
+    return answer(200, body.op === 'get' ? (word === 'none' ? { value: null } : { value: { days: 7 } }) : body.op === 'keys' ? { keys: ['days'] } : { ok: true }); }; })()`;
+  await addFile({ manifest: { manifest_version: 1, id: 'keeper', name: 'Keeper', version: '1.0.0', description: 'Reads and keeps.', author: { name: 'APPideas' }, server: { type: 'node', entry_point: 'connector.js', tools: ['hold'] }, view: { entry_point: 'view.html', scope: 'floor' } }, view: KEEPER }, { floors: ['docs-site', 'site-rebuild'] });
+  const CAN = ['read.work', 'store', 'save'];
+  const w = await hooked({ base: `${base}/addon?id=keeper` }, BOARD_HALF, `window.__can = ${JSON.stringify(CAN)}`);
+  const w2 = await hooked({ base: `${base}/addon?id=keeper` }, BOARD_HALF);
+  const toldInit = async (p) => { await until(p, `window.__told.some((m) => m.type === 'init')`, 'the view is told init'); return J(p, `window.__told.find((m) => m.type === 'init').can ?? null`); };
+  eq(await toldInit(w), CAN, 'init carries `can`, as the add-on\'s row has it');
+  eq(await toldInit(w2), [], 'and an empty one from a board whose row has none');
+  /** The view sends these; what the board was asked meanwhile, and what the view was answered, by id. */
+  const give = (p, ask) => p.evalJs(`document.querySelector('#vw-frame').contentWindow.postMessage(${JSON.stringify({ orch: 1, ask })}, '*'); 'ok'`);
+  const answered = async (p, ids) => { await until(p, `${JSON.stringify(ids)}.every((id) => window.__told.some((m) => m.id === id))`, `the view is answered: ${ids}`, 25000); return J(p, `${JSON.stringify(ids)}.map((id) => window.__told.filter((m) => m.id === id))`).then((l) => l.map((x) => (x.length === 1 ? x[0] : x))); };
+  const halfFrom = (p, n) => J(p, `window.__half.slice(${n})`);
+  // Never answered, in the second window, while the rows below go on: read at the end.
+  await give(w2, [{ type: 'read', id: 'slow', what: 'work', from: 'never', to: 'x' }, { type: 'store', id: 'slow-too', op: 'get', key: 'never' }]);
+
+  const good = (id, structured) => ({ orch: 1, type: 'result', id, ok: true, content: [], structured });
+  const bad = (id, code, message = null) => ({ orch: 1, type: 'result', id, ok: false, code, message });
+  const FROM = '2026-12-20T00:00:00.000Z'; const TO = '2026-12-27T00:00:00+01:00';
+  await give(w, [{ type: 'read', id: 'r1', addon: 'jira', what: 'work', from: FROM, to: TO, floor: 'site-rebuild', cursor: 12 }]);
+  eq(await answered(w, ['r1']), [good('r1', { rows: ROWS, next: 4 })], 'a `read` is answered by `result`, with the board\'s rows and where the next page starts');
+  const [[method, to]] = await halfFrom(w, 0);
+  eq([method, to.split('?')[0], [...new URLSearchParams(to.split('?')[1])]], ['GET', './api/addons/read', [['id', 'keeper'], ['what', 'work'], ['from', FROM], ['to', TO], ['floor', 'site-rebuild'], ['cursor', '12']]], 'the page asks for it: this window\'s add-on whatever the view called itself, and each field as it was given');
+  await give(w, [{ type: 'read', id: 'r2', what: 'work', from: FROM, to: TO, cursor: null }]);
+  await answered(w, ['r2']);
+  eq([...new URLSearchParams((await halfFrom(w, 1))[0][1].split('?')[1]).keys()], ['id', 'what', 'from', 'to'], 'with no floor none is asked for, though the picker is on one, and a first page has no cursor');
+
+  let n = (await halfFrom(w, 0)).length;
+  await give(w, [{ type: 'store', id: 's1', addon: 'jira', op: 'set', key: 'days', value: { days: 7 } }]);
+  await answered(w, ['s1']);
+  await give(w, [{ type: 'store', id: 's2', op: 'get', key: 'days' }]);
+  await answered(w, ['s2']);
+  await give(w, [{ type: 'store', id: 's3', op: 'get', key: 'none' }]);
+  await answered(w, ['s3']);
+  await give(w, [{ type: 'store', id: 's4', op: 'keys' }]);
+  await answered(w, ['s4']);
+  await give(w, [{ type: 'store', id: 's5', op: 'delete', key: 'days' }]);
+  eq(await answered(w, ['s1', 's2', 's3', 's4', 's5']), [good('s1', null), good('s2', { value: { days: 7 } }), good('s3', { value: null }), good('s4', { keys: ['days'] }), good('s5', null)], 'a `store` is answered by `result`: null for set and delete, { value } for get (null when there is none), { keys } for keys');
+  eq(await halfFrom(w, n), [['set', 'days', { days: 7 }], ['get', 'days'], ['get', 'none'], ['keys'], ['delete', 'days']].map(([op, key, value]) => ['POST', './api/addons/store', { id: 'keeper', op, ...(key ? { key } : {}), ...(value ? { value } : {}) }]), 'each asked of the board once, for this window\'s add-on whatever the view called itself');
+
+  const rowReads = () => asked(w, '/GET \\.\\/api\\/addons$/');
+  let reads0 = await rowReads();
+  const REFUSED = CODES.filter((c) => c !== 'off');
+  await give(w, REFUSED.flatMap((c) => [{ type: 'read', id: `r-${c}`, what: 'work', from: c, to: TO }, { type: 'store', id: `s-${c}`, op: 'get', key: c }]));
+  eq(await answered(w, REFUSED.flatMap((c) => [`r-${c}`, `s-${c}`])), REFUSED.flatMap((c) => [bad(`r-${c}`, c), bad(`s-${c}`, c)]), `what the board refuses is told by its own code: ${REFUSED.join(', ')}`);
+  await sleep(300);
+  eq(await rowReads() - reads0, 0, 'and none of those is a reason to read the add-on\'s state again');
+  await give(w, [{ type: 'read', id: 'r-off', what: 'work', from: 'off', to: TO }]);
+  eq(await answered(w, ['r-off']), [bad('r-off', 'off')], '"off" is told too');
+  await sleep(300);
+  ok(await rowReads() > reads0, 'and is: another window may have turned it off');
+  await give(w, [{ type: 'read', id: 'r-other', what: 'work', from: 'other', to: TO }, { type: 'store', id: 's-away', op: 'get', key: 'away' }, { type: 'store', id: 's-large', op: 'set', key: 'large', value: 'x' }]);
+  eq(await answered(w, ['r-other', 's-away', 's-large']), [bad('r-other', 'fault', 'Something of the board.'), bad('s-away', 'fault'), bad('s-large', 'store_full')], 'a code no view was promised is "fault" with the board\'s words, a board that is away is "fault", and a value too large for any request is "store_full"');
+  n = (await halfFrom(w, 0)).length;
+  await give(w, [{ type: 'read', id: 'r-odd', what: 'work', from: { a: 1 }, to: TO }, { type: 'store', id: 's-odd', op: 'set', key: 'no-json' }, { type: 'read', what: 'work', from: FROM, to: TO }]);
+  eq([await answered(w, ['r-odd', 's-odd']), await halfFrom(w, n)], [[bad('r-odd', 'bad_request'), bad('s-odd', 'bad_request')], []], 'a time that is no word, a value JSON does not have: "bad_request", and with no id nothing; the board is asked none of them');
+
+  h.holds.length = 0;   // `board` leaves some behind
+  await give(w, [{ type: 'call', id: 'q1', tool: 'hold', arguments: { k: 1 } }, { type: 'read', id: 'q2', what: 'work', from: 'hold', to: TO }, { type: 'store', id: 'q3', op: 'get', key: 'hold' }, { type: 'call', id: 'q4', tool: 'hold', arguments: { k: 4 } }, { type: 'read', id: 'q5', what: 'work', from: FROM, to: TO }, { type: 'store', id: 'q6', op: 'keys' }]);
+  await waitFor(async () => h.holds.length === 2 && (await halfFrom(w, n)).length >= 2, 'two calls, a read and a store are under way');
+  await sleep(500);
+  eq((await halfFrom(w, n)).length, 2, 'a `call`, a `read` and a `store` share the four at once: the fifth and the sixth wait');
+  h.holds.splice(0).forEach((x) => x.go());
+  await w.evalJs(`window.__go.splice(0).forEach((go) => go()); 'ok'`);
+  eq((await answered(w, ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'])).map((r) => [r.id, r.ok]), [1, 2, 3, 4, 5, 6].map((k) => [`q${k}`, true]), 'and each is answered, once');
+
+  console.log('\nthe same, from the board itself');
+  const NEW = { compatibility: { orchestratinator: '>=0.20.3' }, reads: ['work'], storage: true };
+  const viewer = (id, name, more) => addFile({ manifest: { manifest_version: 1, id, name, version: '1.0.0', description: 'Reads and keeps.', author: { name: 'APPideas' }, view: { entry_point: 'view.html', scope: 'floor' }, ...more }, view: KEEPER }, { floors: ['docs-site', 'site-rebuild'] });
+  await viewer('diary', 'Diary', NEW);
+  await viewer('bare', 'Bare', {});
+  const span = db.prepare(`INSERT INTO work_spans (channel, agent, host_id, session_id, kind, ask, started_at, ended_at) VALUES (?, ?, 'studio', 's-1', ?, ?, ?, ?)`);
+  span.run('site-rebuild', 'dev', 'working', null, '2026-12-20 09:00:00.250', '2026-12-20 09:30:00.000');
+  span.run('docs-site', 'ana', 'waiting', 'permission_request', '2026-12-20 10:00:00.000', '2026-12-20 10:05:00.000');
+  span.run('mobile-app', 'eve', 'working', null, '2026-12-20 11:00:00.000', '2026-12-20 11:05:00.000');
+  const d = await hooked({ base: `${base}/addon?id=diary` }, TOLD);
+  const e = await hooked({ base: `${base}/addon?id=bare` }, TOLD);
+  eq([await toldInit(d), await toldInit(e)], [CAN, ['save']], '`can` says what each manifest was granted');
+  await give(d, [{ type: 'read', id: 'w1', what: 'work', from: FROM, to: TO }, { type: 'read', id: 'w2', what: 'work', from: FROM, to: TO, floor: 'docs-site', cursor: null }]);
+  const [all, docs] = await answered(d, ['w1', 'w2']);
+  const said = (r) => r.structured?.rows.map((x) => [x.floor, x.floor_name, x.agent, x.computer, x.kind, x.ask, new Date(x.start).toISOString(), new Date(x.end).toISOString(), x.cut]);
+  const DEV = ['site-rebuild', 'site-rebuild', 'dev', 'Studio Mac', 'working', null, '2026-12-20T09:00:00.250Z', '2026-12-20T09:30:00.000Z', false];
+  const ANA = ['docs-site', 'docs-site', 'ana', 'Studio Mac', 'waiting', 'permission_request', '2026-12-20T10:00:00.000Z', '2026-12-20T10:05:00.000Z', false];
+  eq([said(all), all.structured?.next, said(docs)], [[DEV, ANA], null, [ANA]], 'the record: both of its floors with none named, one when it is, never a third; the times are the ones that were');
+  await give(d, [{ type: 'store', id: 'k1', op: 'set', key: 'days', value: { days: 7, of: ['a'] } }]);
+  eq(await answered(d, ['k1']), [good('k1', null)], 'a setting is kept');
+  await d.goto(`${base}/addon?id=diary`);
+  await toldInit(d);
+  await give(d, [{ type: 'store', id: 'k2', op: 'get', key: 'days' }, { type: 'store', id: 'k3', op: 'keys' }]);
+  eq(await answered(d, ['k2', 'k3']), [good('k2', { value: { days: 7, of: ['a'] } }), good('k3', { keys: ['days'] })], 'and is there when the window is opened again');
+  await give(d, [{ type: 'store', id: 'k4', op: 'delete', key: 'days' }]);
+  await answered(d, ['k4']);
+  await give(d, [{ type: 'store', id: 'k5', op: 'get', key: 'days' }]);
+  eq(await answered(d, ['k4', 'k5']), [good('k4', null), good('k5', { value: null })], 'until it is deleted');
+  await give(d, [{ type: 'read', id: 'x1', what: 'work', from: TO, to: FROM }, { type: 'read', id: 'x2', what: 'tasks', from: FROM, to: TO }, { type: 'store', id: 'x3', op: 'set', key: 'Not A Key', value: 1 }, { type: 'store', id: 'x4', op: 'set', key: 'days' }, { type: 'store', id: 'x5', op: 'set', key: 'days', big: 70_000 }, { type: 'store', id: 'x6', op: 'set', key: 'days', big: 5_000_000 }, { type: 'read', id: 'x7', what: 'work', from: FROM, to: TO, floor: 'mobile-app' }]);
+  await give(e, [{ type: 'read', id: 'y1', what: 'work', from: FROM, to: TO }, { type: 'store', id: 'y2', op: 'keys' }]);
+  eq([await answered(d, ['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7']), await answered(e, ['y1', 'y2'])],
+    [[bad('x1', 'bad_range'), bad('x2', 'bad_request'), bad('x3', 'bad_request'), bad('x4', 'bad_request'), bad('x5', 'store_full'), bad('x6', 'store_full'), bad('x7', 'off')], [bad('y1', 'not_granted'), bad('y2', 'not_granted')]],
+    'and its refusals come through by their codes: an end before its start, no such record, a bad key, no value, over 64 KB, over any request, a floor it is not on; and to one that was granted neither, not_granted');
+  await d.close(); await e.close();
+
+  await until(w2, `window.__told.filter((m) => /^slow/.test(m.id)).length === 2`, 'the two the board never answered are answered', 40000);
+  const took = await w2.evalJs(`window.__toldAt.slow - window.__halfAt[0]`);   // on the page's own clock
+  ok(took >= 29000 && took < 36000 && JSON.stringify(await answered(w2, ['slow', 'slow-too'])) === JSON.stringify([bad('slow', 'timeout'), bad('slow-too', 'timeout')]), `one the board never answers is "timeout" after 30 s (${(took / 1000).toFixed(1)} s)`, JSON.stringify(await answered(w2, ['slow', 'slow-too'])));
+  await w.close(); await w2.close();
 }
 
 for (const h of hosts) h.running = false;

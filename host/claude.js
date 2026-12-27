@@ -680,6 +680,48 @@ export async function leftoverDesks(file) {
   return { live, read };
 }
 
+/**
+ * When a process started, as `ps` words it (`lstart`, a second coarse and
+ * the same words however long after it is asked), or null: no `ps` on
+ * Windows, a pid that is gone. Asked in one locale, so two runs of a host
+ * started in different ones read the same words.
+ */
+export async function startWords(pid) {
+  if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return null;
+  const said = await bounded('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }).then((r) => String(r.stdout).trim(), () => '');
+  return said || null;
+}
+
+/**
+ * The kept copies of add-ons' connectors an earlier run of this host left
+ * running (OR-5, 0.20.3): rows of the same record as its desks, `{ pid,
+ * addon, started }` (Host.notePids).
+ *
+ * A desk's Claude Code ends by itself when a killed host's pipes close,
+ * and one in a turn is let finish. A kept copy has no turn, and one that
+ * goes on though its input has closed would run for good with nobody to
+ * end it: a host killed outright never ran its stop. So the next run ends
+ * it, at once.
+ *
+ * By its pid and when it started, both, and by nothing of its command
+ * line: a pid the system has since given to another program started at
+ * another time, and is left alone. Where no start time was kept (Windows,
+ * which has no `ps`; there a child goes with the job its host was in)
+ * nothing is ended.
+ */
+export async function leftoverKept(file) {
+  let rows = [];
+  try { rows = JSON.parse(readFileSync(file, 'utf8')); } catch { return []; }
+  const out = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const pid = Number(r?.pid);
+    if (typeof r?.addon !== 'string' || typeof r?.started !== 'string' || !r.started || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || !alive(pid)) continue;
+    if (await startWords(pid) !== r.started) continue;
+    out.push({ pid, addon: r.addon });
+  }
+  return out;
+}
+
 /** End one leftover: SIGTERM ends Claude Code at once, tool and all (0.5 s, measured); SIGKILL after `graceMs`. */
 // `job` is the pid the earlier run spawned (leftoverDesks' `spawned`), still
 // passed by the desktop's uninstall; no run puts a desk in a job since

@@ -3013,6 +3013,8 @@ function aoDoes(says, computer, hostId = null) {
     else if (s.kind === 'site' && !s.host) out.push("Doesn't say which sites it connects to");
     else if (s.kind === 'site' && !sited) { sited = true; out.push(`${aoConnects(s)} ${sites.join(', ')}`); }
     else if (s.kind === 'window') out.push('Adds a window');
+    else if (s.kind === 'reads') out.push('Reads when your agents worked');
+    else if (s.kind === 'events') out.push('Is told when your agents start and stop working');
   }
   return out;
 }
@@ -3046,6 +3048,8 @@ function aoDoesHtml(says, computer, hostId = null, was = null) {
       const hosts = [...named.filter((y) => !isNew(y)).map((y) => esc(y.host)), ...fresh.map((y, i) => `<b class="al-fresh">${i === fresh.length - 1 ? withNew(y.host) : esc(y.host)}</b>`)];
       out.push(`${aoConnects(x)} ${hosts.join(', ')}`);
     } else if (x.kind === 'window') out.push(line(x, 'Adds a window'));
+    else if (x.kind === 'reads') out.push(line(x, 'Reads when your agents worked'));
+    else if (x.kind === 'events') out.push(line(x, 'Is told when your agents start and stop working'));
   }
   return `<ul class="ao-does">${out.map((l) => `<li>${l}</li>`).join('')}</ul>`;
 }

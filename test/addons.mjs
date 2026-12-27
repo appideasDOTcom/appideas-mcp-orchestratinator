@@ -15,7 +15,7 @@ import express from 'express';
 import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, everydayOf, runsUnasked, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
-import { createAddons, addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
+import { createAddons, canOf, addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
 import { FILE_MOST, FILE_MOST_ENTRIES, readZip, addonOf, sumOf } from '../src/addon-file.js';
 import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
 
@@ -28,6 +28,8 @@ const PORT = Number(process.env.ADDONS_TEST_PORT ?? 8907);
 const KEY = 'addons-suite-key';
 const RELAY = 'd'.repeat(64);
 const DB = `./data/addons-${process.pid}.db`;
+// The work record's rows have a board of their own, on a database no row above has written to.
+const DB2 = `./data/addons-work-${process.pid}.db`;
 const B = `http://127.0.0.1:${PORT}`;
 const PKG = JSON.parse(readFileSync('package.json', 'utf8'));
 // How long the board waits on a host here (35 s when it ships): a row about
@@ -59,6 +61,8 @@ const x = (n, c = 'a') => c.repeat(n);
 const REMOTE = { sites: ['example.com'], server: { type: 'remote', url: 'https://mcp.example.com/v2/mcp?tools=all', scopes: ['offline_access'], tools: ['getJiraIssue', 'discover'] }, user_config: undefined, view: undefined };
 const setting = (over) => ({ user_config: { k: { type: 'string', title: 'K', ...over } }, server: { type: 'node', entry_point: 'c.js', tools: ['t'] } });
 const server = (over) => ({ server: { type: 'node', entry_point: 'c.js', tools: ['t'], ...over } });
+/** What a manifest that reads, stores or is told of events has to say it needs (0.20.3). */
+const NEW = { compatibility: { orchestratinator: '>=0.20.3' } };
 
 console.log('the manifest: what is taken');
 {
@@ -137,6 +141,22 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['a view that is .html', { view: { entry_point: 'panel.html', scope: 'board' } }, { view: { entry_point: 'view.js', scope: 'board' } }, /^view\.entry_point does not end in \.html\.$/],
     ['a view\'s scope', { view: { entry_point: 'view.html', scope: 'board' } }, { view: { entry_point: 'view.html', scope: 'desk' } }, /^view\.scope is not "board" or "floor"\.$/],
     ['a connector or a view', { server: undefined, user_config: undefined }, { server: undefined, view: undefined, user_config: undefined }, /^The add-on has neither a server nor a view\.$/],
+    // 0.20.3: what a view reads and keeps, and what a connector is told of.
+    ['reads as a list with something in it', { ...NEW, reads: ['work'] }, { ...NEW, reads: [] }, /^reads is not a list of records\.$/],
+    ['reads in a list', { ...NEW, reads: ['work'] }, { ...NEW, reads: 'work' }, /^reads is not a list of records\.$/],
+    ['a record the board has', { ...NEW, reads: ['work'] }, { ...NEW, reads: ['desks'] }, /^A record in reads, "desks", is not "work"\.$/],
+    ['each record once', { ...NEW, reads: ['work'] }, { ...NEW, reads: ['work', 'work'] }, /^reads has "work" twice\.$/],
+    ['reads with a view', { ...NEW, reads: ['work'] }, { ...NEW, reads: ['work'], view: undefined }, /^reads goes only with a view\.$/],
+    ['storage as true or false', { ...NEW, storage: true }, { ...NEW, storage: 'yes' }, /^storage is not true or false\.$/],
+    ['storage with a view', { ...NEW, storage: true }, { ...NEW, storage: true, view: undefined }, /^storage goes only with a view\.$/],
+    ['events as a list with something in it', { ...NEW, events: ['work.started'] }, { ...NEW, events: [] }, /^events is not a list of events\.$/],
+    ['an event the board has', { ...NEW, events: ['work.started', 'work.ended', 'ask.opened', 'ask.closed'] }, { ...NEW, events: ['work.started', 'task.opened'] }, /^An event in events, "task\.opened", is not "work\.started", "work\.ended", "ask\.opened" or "ask\.closed"\.$/],
+    ['each event once', { ...NEW, events: ['ask.opened'] }, { ...NEW, events: ['ask.opened', 'ask.opened'] }, /^events has "ask\.opened" twice\.$/],
+    ['events with a connector', { ...NEW, events: ['work.ended'] }, { ...NEW, events: ['work.ended'], server: undefined, user_config: undefined }, /^events goes only with a "node" server\.$/],
+    ['events with a connector of its own, not a service\'s', { ...NEW, events: ['work.ended'] }, { ...NEW, ...REMOTE, view: { entry_point: 'view.html', scope: 'board' }, events: ['work.ended'] }, /^events goes only with a "node" server\.$/],
+    ['reads on a board that knows it', { ...NEW, reads: ['work'] }, { reads: ['work'] }, /^reads needs compatibility\.orchestratinator to be ">=0\.20\.3" or later\.$/],
+    ['storage on a board that knows it', { compatibility: { orchestratinator: '>=0.21.0' }, storage: true }, { compatibility: { orchestratinator: '>=0.20.2' }, storage: true }, /^storage needs compatibility\.orchestratinator to be ">=0\.20\.3" or later\.$/],
+    ['events on a board that knows it', { compatibility: { orchestratinator: '>=1.0.0' }, events: ['work.started'] }, { compatibility: { orchestratinator: '>=0.19.99' }, events: ['work.started'] }, /^events needs compatibility\.orchestratinator to be ">=0\.20\.3" or later\.$/],
   ];
   for (const [what, good, bad, words] of rows) {
     const a = validateManifest(MAN(good), SIZES);
@@ -172,6 +192,19 @@ console.log('\nthe manifest: what the board and the host read out of it');
   }
   eq(saysOf(validateManifest(MAN({ sites: undefined }), SIZES).manifest).filter((s) => s.kind === 'site'), [{ kind: 'site', host: null }], 'a connector that names no site is one line with no host');
   eq(saysOf(validateManifest(MAN({ sites: undefined, server: undefined, user_config: undefined }), SIZES).manifest), [{ kind: 'window' }], 'a view alone says a window and nothing about sites');
+  {
+    // 0.20.3. Each is a kind of its own: the page takes an update at once
+    // unless a kind it shows is new (aoAsksMore), so one that begins to read
+    // or to be told waits for the person's yes.
+    const all = validateManifest(MAN({ ...NEW, reads: ['work'], storage: true, events: ['work.started', 'ask.closed'] }), SIZES);
+    eq([all.manifest?.reads, all.manifest?.storage, all.manifest?.events, Object.keys(all.manifest ?? {}).slice(-3)], [['work'], true, ['work.started', 'ask.closed'], ['reads', 'storage', 'events']], 'reads, storage and events are kept as written, after the rest');
+    eq(saysOf(all.manifest).slice(-3), [{ kind: 'window' }, { kind: 'reads' }, { kind: 'events' }], 'what it reads and what it is told of are each one line, after the window');
+    const kept = validateManifest(MAN({ ...NEW, storage: true }), SIZES).manifest;
+    eq([kept.storage, saysOf(kept).map((s) => s.kind)], [true, ['program', 'tools', 'site', 'window']], 'storage says nothing on the Add screen');
+    const off = validateManifest(MAN({ storage: false }), SIZES);
+    eq([off.ok, 'storage' in (off.manifest ?? {}), saysOf(validateManifest(MAN(), SIZES).manifest).some((s) => s.kind === 'reads' || s.kind === 'events')], [true, false, false], 'storage: false is left out and needs nothing, and a manifest with none of the three says neither line');
+    eq([strictFaults(MAN({ license: 'MIT', ...NEW, reads: ['work'], storage: true, events: ['work.ended'] })), strictFaults(MAN({ license: 'MIT', writes: ['work'] }))], [[], ['writes is not a field of manifest_version 1.']], 'the list\'s validator knows the three, and still names a field nobody has');
+  }
   eq(envOf(m, { site: 'northwind.atlassian.net', token: 'tk', limit: 25 }), { SITE: 'https://northwind.atlassian.net', TOKEN: 'tk', LIMIT: '25' }, 'a setting is put into a variable, inside other text too, a number in decimal');
   eq(envOf(m, { site: 'x.example.com' }), { SITE: 'https://x.example.com', LIMIT: '10' }, 'a variable whose whole value comes out empty is not set; a setting not saved takes the manifest\'s default');
   const b = validateManifest(MAN({ user_config: { on: { type: 'boolean', title: 'On' }, n: { type: 'number', title: 'N' } }, server: { type: 'node', entry_point: 'c.js', tools: ['t'], mcp_config: { env: { ON: '${user_config.on}', N: '${user_config.n}', BOTH: '${user_config.on}/${user_config.n}' } } } }), SIZES).manifest;
@@ -450,7 +483,7 @@ console.log('\nthe public list: the index, read');
 const LS = await listServer();
 
 mkdirSync('./data', { recursive: true });
-const rmDb = () => { for (const e of ['', '-wal', '-shm']) rmSync(DB + e, { force: true }); };
+const rmDb = () => { for (const d of [DB, DB2]) for (const e of ['', '-wal', '-shm']) rmSync(d + e, { force: true }); };
 rmDb();
 const snapshotsBefore = new Set(readdirSync('./data').filter((f) => f.startsWith('pre-restore-')));
 
@@ -925,7 +958,7 @@ try {
     await sleep(200);
     H.on.secret = H.on.secret0; H.on.sync = H.on.sync0;
     eq([r.status, r.body.id, r.body.settings?.map((s) => [s.key, s.set, s.value]), r.body.state, 'unsaved' in r.body], [200, 'sample', [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], { code: 'ok' }, false], 'a file, its floors and its settings in one request: the row, every setting in it, and working');
-    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'from_file', 'view'], 'the row has the contract\'s fields, and says it came from a file');
+    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'from_file', 'view', 'can'], 'the row has the contract\'s fields, and says it came from a file');
     eq([r.body.on, r.body.all_floors, r.body.floors, r.body.computer, r.body.host_id, r.body.view, r.body.from_file], [true, false, ['alpha', 'beta'], 'Studio Mac', 'studio', { scope: 'floor' }, true], 'on, on its floors, on its computer');
     const ops = H.ops().slice(from);
     eq(ops.map((p) => p.op), ['add', 'secret', 'sync'], 'the computer is asked three things in order: the files, the sensitive value, and one sync, last');
@@ -1138,7 +1171,7 @@ try {
     const v = await get('/api/addons/view?id=sample');
     eq([v.status, v.cache, Object.keys(v.body)], [200, 'no-store', ['html', 'init']], 'GET /api/addons/view: html and init, no-store');
     assert(v.body.html === `<!doctype html>${VIEW_CSP}${VIEW}` && v.body.html.indexOf('<meta') === v.body.html.indexOf(VIEW_CSP) && v.body.html.indexOf(VIEW_CSP) < v.body.html.indexOf('default-src *') && v.body.html.indexOf(VIEW_CSP) < v.body.html.indexOf('<script>'), 'the html is the author\'s file whole, with the board\'s policy ahead of the author\'s own policy and script');
-    eq(v.body.init, { api: 1, addon: { id: 'sample', name: 'Sample', version: '1.0.0' }, floor: 'beta', floors: [{ id: 'beta', name: 'beta' }, { id: 'alpha', name: 'alpha' }], agent: null }, 'init names the add-on and only the floors it was added to');
+    eq(v.body.init, { api: 1, addon: { id: 'sample', name: 'Sample', version: '1.0.0' }, floor: 'beta', floors: [{ id: 'beta', name: 'beta' }, { id: 'alpha', name: 'alpha' }], agent: null, can: ['save'] }, 'init names the add-on and only the floors it was added to, and what it can do here');
     eq([code(await get('/api/addons/view?id=ghost')), code(await get('/api/addons/view'))], [[404, 'addon_unknown'], [400, 'bad_request']], 'an id that is not added, and none: refused');
   }
 
@@ -1983,6 +2016,335 @@ try {
     eq([code(pressed), 'update' in (await jiraNow()), saved()], [[409, 'list_gone'], false, null], 'an update pressed after its add-on left the list: list_gone, the row offers nothing, and nothing of that read is kept');
     eq(log.split('\n').filter((l) => /add-ons (GET|POST) .* failed/.test(l)), [], 'through the whole suite no add-on route has failed of the board\'s own fault');
     await post('/api/addons/remove', { id: 'jira' });
+  }
+
+  console.log('\nthe work record: with no add-on that reads it, nothing is written (0.20.3)');
+  {
+    await H.stop();
+    await down(srv);
+    // A board of its own, on a database nothing above has touched.
+    const WENV = { DB_PATH: DB2, ORCH_WORK_SWEEP_MS: '150' };
+    srv = start(WENV);
+    assert(await up(), '(a board with no add-on, on a new database)');
+    for (const [c, a] of [['alpha', 'dev'], ['beta', 'dev']]) await say(c, a, `hello from ${a}`);
+    const sql = (text, ...args) => { const d = new Database(DB2, { readonly: true }); try { return d.prepare(text).all(...args); } finally { d.close(); } };
+    const spans = (where = '1 = 1') => sql(`SELECT * FROM work_spans WHERE ${where} ORDER BY id`);
+    const kept = () => sql('SELECT addon_id, key, value FROM addon_store ORDER BY addon_id, key');
+    const brief = (r) => [r.channel, r.agent, r.kind, r.ask, r.ended_at === null ? 'open' : 'closed', r.cut];
+    const W = makeHost('bench', { name: 'Bench Mac' });
+    hosts.push(W);
+    W.desks = [{ channel: 'alpha', agent: 'dev', cwd: '/w/alpha' }, { channel: 'beta', agent: 'dev', cwd: '/w/beta' }];
+    const TURNS = { turns: true };
+    eq((await W.register(TURNS)).status, 200, '(a host with a desk on each of two floors)');
+    const state = (channel, s, more = {}) => W.send([{ type: 'state', channel, agent: 'dev', state: s, ...more }]);
+    const asks = (rid, more = {}) => W.send([{ type: 'ask', channel: 'alpha', agent: 'dev', session_id: 's-w1', request_id: rid, kind: 'permission', tool: 'Bash', summary: 'ls', options: [{ n: 1, text: 'Yes' }], ...more }]);
+    const USAGE = { tokens_in: 53096, tokens_out: 153, cost_usd: 0.0032626900000000004, model: 'claude-work-record-model' };
+    await state('alpha', 'working');
+    await asks('w-0');
+    await asks('w-0', { gone: true });
+    await state('alpha', 'idle', { usage: USAGE });
+    await W.poll();
+    const dbText = () => Buffer.concat(['', '-wal'].filter((e) => existsSync(DB2 + e)).map((e) => readFileSync(DB2 + e)));
+    eq([spans(), kept(), W.ops(), dbText().includes(USAGE.model)], [[], [], [], false], 'a desk that worked, waited on a person and stopped, its turn\'s figures reported: no work_spans row, no addon_store row, no `addon` work for its host, and the figures in no byte of the database');
+    // An add-on that reads nothing changes none of that.
+    const addTo = async (over, add = {}, again) => { const f = await sendZip(over, { again }); return post('/api/addons/add', { host_id: 'bench', file: f.body.file, ...(again ? { again: true } : {}), ...add }); };
+    W.run();
+    const VIEWONLY = { sites: undefined, user_config: undefined, server: undefined, icon: undefined };
+    const plain = await addTo({ ...VIEWONLY, id: 'plain', name: 'Plain', view: { entry_point: 'view.html', scope: 'board' } });
+    eq([plain.status, plain.body.can], [200, ['save']], 'an add-on with a view and none of the three is added, and can save a file and nothing else');
+    await state('alpha', 'working'); await state('alpha', 'idle', { usage: USAGE });
+    eq([spans(), dbText().includes(USAGE.model)], [[], false], 'and with only that one added, a turn still writes nothing');
+    eq([code(await get(`/api/addons/read?id=plain&what=work&from=${new Date(Date.now() - 3600_000).toISOString()}&to=${new Date().toISOString()}`)), code(await post('/api/addons/store', { id: 'plain', op: 'keys' })), code(await post('/api/addons/store', { id: 'plain', op: 'set', key: 'a', value: 1 })), kept()], [[403, 'not_granted'], [403, 'not_granted'], [403, 'not_granted'], []], 'it is refused the record and the store, not_granted, and nothing is kept for it');
+
+    console.log('\nthe work record: a reader added, and a desk\'s spans');
+    const CLOCK = { ...VIEWONLY, ...NEW, id: 'clock', name: 'Clock', reads: ['work'], storage: true, view: { entry_point: 'view.html', scope: 'floor' } };
+    const clock = await addTo(CLOCK, { floors: ['alpha'] });
+    eq([clock.status, clock.body.can, clock.body.says], [200, ['read.work', 'store', 'save'], [{ kind: 'window' }, { kind: 'reads' }]], 'an add-on that reads the record and keeps values is added: its row says what it can do, and what it says it does has the line for reading');
+    eq([(await get('/api/addons/view?id=clock')).body.init.can, canOf(validateManifest(MAN({ ...NEW, events: ['work.started'] })).manifest), canOf(validateManifest(MAN({ ...NEW, ...REMOTE, view: { entry_point: 'view.html', scope: 'board' }, user_config: undefined })).manifest), canOf(validateManifest(MAN({ view: undefined })).manifest)], [['read.work', 'store', 'save'], ['save', 'events'], ['save'], []], 'a view\'s init says the same; events is for one with a connector that asks for them, save for any with a view, and one with neither a view nor events can do none');
+    const read = (q = {}) => get(`/api/addons/read?${new URLSearchParams({ id: 'clock', what: 'work', from: new Date(Date.now() - 3600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), ...q })}`);
+    eq([(await read()).body, spans()], [{ rows: [], next: null }, []], 'added, the record is empty: nothing from before it is there');
+    const t0 = Date.now();
+    await state('alpha', 'working');
+    await state('beta', 'working');
+    eq(spans().map(brief), [['alpha', 'dev', 'working', null, 'open', 0], ['beta', 'dev', 'working', null, 'open', 0]], 'a desk that starts working opens a span, on every floor and not only the add-on\'s');
+    const first = await read();
+    const r0 = first.body.rows?.[0] ?? {};
+    eq([first.status, first.cache, first.body.rows?.length, first.body.next, Object.keys(r0), [r0.floor, r0.floor_name, r0.agent, r0.agent_name, r0.computer, r0.kind, r0.ask, r0.end, r0.cut]], [200, 'no-store', 1, null, ['id', 'floor', 'floor_name', 'agent', 'agent_name', 'computer', 'session', 'kind', 'ask', 'start', 'end', 'cut'], ['alpha', 'alpha', 'dev', 'dev', 'Bench Mac', 'working', null, null, false]], 'a read answers the add-on\'s own floor alone, no-store: the span, open, with its floor, agent and computer by id and by name, and no figures while it has none');
+    // The time, whatever zone the board is in (run under TZ=Europe/Berlin and TZ=UTC too).
+    assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r0.start ?? '') && Math.abs(Date.parse(r0.start) - t0) < 30_000, 'its start is the time it started, in UTC, to the millisecond', `start ${r0.start}, sent at ${new Date(t0).toISOString()}, TZ ${process.env.TZ ?? '(none)'}`);
+    await asks('w-1');
+    eq(spans("channel = 'alpha'").map(brief), [['alpha', 'dev', 'working', null, 'closed', 0], ['alpha', 'dev', 'waiting', 'permission_request', 'open', 0]], 'a prompt closes the working span and opens a waiting one, with what is asked as the board files it');
+    await asks('w-1', { gone: true });
+    eq(spans("channel = 'alpha'").map(brief).slice(1), [['alpha', 'dev', 'waiting', 'permission_request', 'closed', 0], ['alpha', 'dev', 'working', null, 'open', 0]], 'the prompt over, it is working again: one desk has one open span, and they do not overlap');
+    await state('alpha', 'idle', { usage: USAGE });
+    const turn = spans("channel = 'alpha'");
+    eq([turn.map(brief).at(-1), turn.map((r) => [r.tokens_in, r.tokens_out, r.cost_usd, r.model]), turn.every((r, i) => i === 0 || r.started_at >= turn[i - 1].ended_at)], [['alpha', 'dev', 'working', null, 'closed', 0], [[null, null, null, null], [null, null, null, null], [53096, 153, 0.0032626900000000004, 'claude-work-record-model']], true], 'the turn ending closes it, and the turn\'s figures are on that last working span alone');
+    const figures = (await read()).body.rows.map((r) => [r.kind, r.tokens_in ?? null, r.tokens_out ?? null, r.cost_usd ?? null, r.model ?? null, 'tokens_in' in r]);
+    eq(figures, [['working', null, null, null, null, false], ['waiting', null, null, null, null, false], ['working', 53096, 153, 0.0032626900000000004, 'claude-work-record-model', true]], 'and a read carries them on that row, and no such field on a row that has none');
+    assert(Date.parse((await read()).body.rows[0].end) >= Date.parse((await read()).body.rows[0].start), 'a closed span\'s end is a time, at or after its start');
+    // Another thing asked with nothing between is another wait.
+    await state('alpha', 'working');
+    await asks('w-1b');
+    await sleep(5);   // the first wait is asserted longer than nothing, and a send can come back inside a millisecond
+    await W.send([{ type: 'error', channel: 'alpha', agent: 'dev', code: 'some_fault', message: 'it broke while it asked' }]);
+    const two = spans("channel = 'alpha'").slice(-2);
+    eq([two.map(brief), two[1].started_at === two[0].ended_at, two[0].ended_at > two[0].started_at], [[['alpha', 'dev', 'waiting', 'permission_request', 'closed', 0], ['alpha', 'dev', 'waiting', 'error', 'closed', 0]], true, true], 'a prompt and then an error with nothing between are two waiting spans, each with what was asked, the second starting at the instant the first ends, and neither cut');
+    await asks('w-1b', { gone: true });
+    await state('alpha', 'idle');
+    // What is not a figure is not kept.
+    await state('alpha', 'working');
+    await state('alpha', 'idle', { usage: { tokens_in: -5, tokens_out: '153', cost_usd: 'free', model: 7 } });
+    await state('alpha', 'working');
+    await state('alpha', 'idle', { usage: { tokens_in: 12.5, tokens_out: 9, cost_usd: -1, model: `m${x(300)}` } });
+    await state('alpha', 'working');
+    await state('alpha', 'idle', { usage: 'lots' });
+    eq(spans("channel = 'alpha'").slice(-3).map((r) => [r.tokens_in, r.tokens_out, r.cost_usd, r.model?.length ?? null]), [[null, null, null, null], [null, 9, null, 200], [null, null, null, null]], 'figures that are not whole numbers, an amount or a name are kept as nothing, each by itself, and a name is cut at 200');
+    // Offline, said by the host.
+    await state('alpha', 'working');
+    await W.stop();
+    await fetch(`${B}/api/host/unregister`, { method: 'POST', headers: HOSTKEY, body: JSON.stringify({ host_id: 'bench' }) });
+    eq(spans().filter((r) => r.ended_at === null), [], 'a host that says it is going closes its desks\' spans, both floors\'');
+    eq(spans().slice(-1).map(brief), [['alpha', 'dev', 'working', null, 'closed', 0]], 'and that is no cut: the host said when');
+
+    console.log('\nthe work record: a computer that goes without a word, and a board that restarts');
+    await W.register(TURNS);
+    await state('alpha', 'working');
+    const openId = spans().at(-1).id;
+    // Not heard for ten minutes: what a computer that lost its power looks like to the board.
+    { const d = new Database(DB2); d.prepare("UPDATE hosts SET last_seen = datetime('now', '-10 minutes') WHERE host_id = 'bench'").run(); d.close(); }
+    const gone = await waitFor(() => { const r = spans(`id = ${openId}`)[0]; return r.ended_at ? r : null; }, 4000);
+    eq([gone?.cut, gone?.ended_at === gone?.started_at], [1, true], 'a computer not heard from closes its desk\'s span as cut, at the last time it was heard and never before the span began');
+    await W.register(TURNS);
+    eq(spans().at(-1) && [spans().at(-1).id > openId, ...brief(spans().at(-1))], [true, 'alpha', 'dev', 'working', null, 'open', 0], 'back, with the desk still working, it opens a new span');
+    W.run();
+    await sleep(1200);
+    const before = spans().at(-1);
+    await W.stop();
+    await down(srv);
+    srv = start(WENV);
+    assert(await up(), '(the board restarted)');
+    const cut = spans(`id = ${before.id}`)[0];
+    eq([cut.cut, cut.ended_at !== null, cut.ended_at >= cut.started_at, spans().filter((r) => r.ended_at === null)], [1, true, true, []], 'a board that restarts closes the span it left open as cut, at the last time it heard that computer');
+    const viaApi = (await read()).body.rows.find((r) => r.id === before.id);
+    eq([viaApi?.cut, Date.parse(viaApi?.end) >= Date.parse(viaApi?.start), Math.abs(Date.parse(viaApi?.end) - Date.now()) < 60_000], [true, true, true], 'and a read says so, its end a time of this hour whatever zone the board is in');
+    await W.register(TURNS);
+    eq(spans().slice(-1).map(brief), [['alpha', 'dev', 'working', null, 'open', 0]], 'its host registering with the desk still working opens a new one');
+    W.run();
+    await state('alpha', 'idle');
+
+    console.log('\nthe work record: what a read is given, and who is given it');
+    {
+      const now = new Date().toISOString();
+      eq([(await read({ floor: 'alpha' })).body.rows.length > 0, (await read()).body.rows.every((r) => r.floor === 'alpha'), spans("channel = 'beta'").length > 0, code(await read({ floor: 'beta' })), code(await read({ floor: 'nowhere' }))], [true, true, true, [409, 'off'], [409, 'off']], 'only its own floor\'s rows, named or not; a floor it is not on is refused, off, though that floor is recorded');
+      // A view for the whole board, with no tools, is never asked for floors: it reads every floor.
+      const wide = await addTo({ ...VIEWONLY, ...NEW, id: 'wide', name: 'Wide', reads: ['work'], view: { entry_point: 'view.html', scope: 'board' } });
+      const every = (await get(`/api/addons/read?${new URLSearchParams({ id: 'wide', what: 'work', from: new Date(Date.now() - 3600_000).toISOString(), to: now })}`)).body.rows ?? [];
+      eq([wide.status, wide.body.floors, [...new Set(every.map((r) => r.floor))].sort(), every.find((r) => r.floor === 'beta')?.floor_name], [200, [], ['alpha', 'beta'], 'beta'], 'a view for the whole board that was asked for no floors reads every floor, each row with its floor\'s id and name');
+      await post('/api/addons/remove', { id: 'wide' });
+      const bad = async (q, field) => { const r = await read(q); return [code(r), r.body?.field ?? null].join() === [400, 'bad_request', field].join(); };
+      assert(await bad({ what: 'desks' }, 'what') && await bad({ from: 'yesterday' }, 'from') && await bad({ to: '1766800000' }, 'to') && await bad({ cursor: '-1' }, 'cursor') && await bad({ cursor: 'x' }, 'cursor'), 'a record there is none of, a time that is not one and a cursor that is no number: bad_request, with the field');
+      eq([code(await read({ from: now, to: new Date(Date.now() - 1000).toISOString() })), code(await read({ from: new Date(Date.now() - 367 * 86_400_000).toISOString(), to: now })), code(await read({ from: new Date(Date.now() - 366 * 86_400_000).toISOString(), to: new Date(Date.now() - 1000).toISOString() })), code(await get('/api/addons/read?id=ghost&what=work')), code(await get('/api/addons/read?what=work'))], [[400, 'bad_range'], [400, 'bad_range'], [200, null], [404, 'addon_unknown'], [400, 'bad_request']], 'to before from, and more than 366 days: bad_range; 366 days is answered; an id that is not added, and none, are refused as on every route');
+      // A span that crosses an end of what was asked for is given whole.
+      await state('alpha', 'working');
+      await sleep(30);
+      const mid = new Date().toISOString();
+      await sleep(30);
+      const open = (await read({ from: mid })).body.rows;
+      eq([open.length, open[0]?.end, Date.parse(open[0]?.start) < Date.parse(mid)], [1, null, true], 'asked from a moment inside an open span: that span, whole, from its own start');
+      await state('alpha', 'idle');
+      const closed = (await read({ from: new Date(Date.now() - 3600_000).toISOString(), to: mid })).body.rows.at(-1);
+      eq([Date.parse(closed.start) < Date.parse(mid), Date.parse(closed.end) > Date.parse(mid), (await read({ from: new Date(Date.now() + 5000).toISOString(), to: new Date(Date.now() + 9000).toISOString() })).body.rows], [true, true, []], 'asked up to a moment inside one: it too, whole, to its own end; and a stretch nothing touches is empty');
+      // A page is 1,000 rows.
+      { const d = new Database(DB2); const put = d.prepare("INSERT INTO work_spans (channel, agent, host_id, session_id, kind, started_at, ended_at) VALUES ('alpha', 'dev', 'bench', 's', 'working', strftime('%Y-%m-%d %H:%M:%f', 'now', '-2 seconds'), strftime('%Y-%m-%d %H:%M:%f', 'now', '-1 seconds'))"); d.transaction(() => { for (let i = 0; i < 1100; i++) put.run(); })(); d.close(); }
+      const all = spans("channel = 'alpha'").map((r) => r.id);
+      const p1 = (await read()).body;
+      const p2 = (await read({ cursor: String(p1.next) })).body;
+      eq([p1.rows.length, p1.next, p1.rows.map((r) => r.id).join() === all.slice(0, 1000).join(), p2.rows?.map((r) => r.id).join() === all.slice(1000).join(), p2.next], [1000, all[999], true, true, null], 'a read is 1,000 rows at most, in order, with where to go on from; the next one has the rest and no more to come');
+      // Who.
+      const [hq] = (await get('/api/buildings')).body.buildings;
+      const gail = sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq.id] });
+      const cross = { origin: 'https://elsewhere.example' };
+      const path = `/api/addons/read?${new URLSearchParams({ id: 'clock', what: 'work', from: new Date(Date.now() - 3600_000).toISOString(), to: now })}`;
+      for (const [method, p, body] of [['GET', path], ['POST', '/api/addons/store', { id: 'clock', op: 'keys' }]]) {
+        const g = await api(method, p, body, gail);
+        const o = await api(method, p, body, sign());
+        const c = await api(method, p, body, cross);
+        eq([g.status, g.body?.code, o.status, c.status], [403, 'relay_guest_scope', 200, 403], `a guest's ${method} ${p.split('?')[0]}: 403 relay_guest_scope; the owner relayed is answered; a page from another site is refused`);
+      }
+      eq(kept(), [], 'and nothing a guest or another site sent was kept');
+    }
+
+    console.log('\nthe work record: a guest\'s desk on the owner\'s floor is recorded');
+    {
+      const [hq] = (await get('/api/buildings')).body.buildings;
+      const GW = makeHost('op_gail~bench', { addons: 0, name: 'Gail Bench', headers: sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq.id] }) });
+      hosts.push(GW);
+      GW.desks = [{ channel: 'alpha', agent: 'gail-dev', cwd: '/g/alpha' }];
+      const reg = await GW.register(TURNS);
+      const last = spans().at(-1).id;
+      await GW.send([{ type: 'state', channel: 'alpha', agent: 'gail-dev', state: 'working' }]);
+      await GW.send([{ type: 'state', channel: 'alpha', agent: 'gail-dev', state: 'idle' }]);
+      const mine = (await read({ cursor: String(last) })).body.rows;
+      eq([reg.status, mine.map((r) => [r.floor, r.agent, r.computer, r.kind, r.end !== null])], [200, [['alpha', 'gail-dev', 'Gail Bench', 'working', true]]], 'a guest\'s agent working at a desk on the owner\'s floor is in the record, by its agent\'s and its computer\'s name (costmo: "Record them")');
+    }
+
+    console.log('\nwhat a view keeps: values, limits, and who');
+    {
+      const st = (body) => post('/api/addons/store', { id: 'clock', ...body });
+      eq([(await st({ op: 'keys' })).body, (await st({ op: 'get', key: 'theme' })).body], [{ keys: [] }, { value: null }], 'nothing kept: no keys, and a key that is not there is null');
+      eq([(await st({ op: 'set', key: 'theme', value: { dark: true, rows: [1, 2] } })).status, (await st({ op: 'get', key: 'theme' })).body, (await st({ op: 'set', key: 'a.b_c-9', value: null })).status, (await st({ op: 'get', key: 'a.b_c-9' })).body, (await st({ op: 'keys' })).body], [200, { value: { dark: true, rows: [1, 2] } }, 200, { value: null }, { keys: ['a.b_c-9', 'theme'] }], 'a value is kept as the JSON it was, null is a value, and the keys are listed');
+      const no = async (body, field) => { const r = await st(body); return [code(r), r.body?.field].join() === [400, 'bad_request', field].join(); };
+      assert(await no({ op: 'set', key: 'theme' }, 'value') && await no({ op: 'get', key: 'Theme' }, 'key') && await no({ op: 'set', key: x(65), value: 1 }, 'key') && await no({ op: 'get' }, 'key') && await no({ op: 'set', key: 'a b', value: 1 }, 'key') && await no({ op: 'drop', key: 'theme' }, 'op') && await no({ key: 'theme' }, 'op'), 'a set with no value, a key that is not lower case letters, digits, dots, underscores and hyphens of 64 at most, and an op there is none of: bad_request, with the field');
+      eq([(await st({ op: 'get', key: 'theme' })).body.value.dark, (await st({ op: 'delete', key: 'a.b_c-9' })).status, (await st({ op: 'delete', key: 'never' })).status, (await st({ op: 'keys' })).body], [true, 200, 200, { keys: ['theme'] }], 'a refused set changed nothing; a delete takes the key away, and one of a key that is not there is no fault');
+      // One value: 64 KB of JSON.
+      const KB64 = 64 * 1024;
+      eq([(await st({ op: 'set', key: 'big', value: x(KB64 - 2) })).status, code(await st({ op: 'set', key: 'big', value: x(KB64 - 1) })), (await st({ op: 'get', key: 'big' })).body.value.length], [200, [413, 'store_full'], KB64 - 2], 'a value of 64 KB is kept; one byte more is refused, store_full, and the one before it stands whole');
+      // 1 MB an add-on.
+      await st({ op: 'delete', key: 'theme' });
+      for (let i = 1; i < 16; i++) await st({ op: 'set', key: `big${i}`, value: x(KB64 - 2) });
+      eq([kept().reduce((n, r) => n + Buffer.byteLength(r.value), 0), code(await st({ op: 'set', key: 'one-more', value: 1 })), (await st({ op: 'set', key: 'big', value: x(10) })).status, (await st({ op: 'set', key: 'one-more', value: 1 })).status], [1024 * 1024, [413, 'store_full'], 200, 200], '1 MB in all is kept; one byte more is refused; a value made smaller makes room');
+      for (let i = 1; i < 16; i++) await st({ op: 'delete', key: `big${i}` });
+      // 64 keys.
+      for (let i = 0; i < 62; i++) await st({ op: 'set', key: `k${i}`, value: i });
+      eq([(await st({ op: 'keys' })).body.keys.length, code(await st({ op: 'set', key: 'k-over', value: 1 })), (await st({ op: 'set', key: 'k0', value: 'again' })).status, (await st({ op: 'get', key: 'k0' })).body], [64, [413, 'store_full'], 200, { value: 'again' }], '64 keys are kept; a 65th is refused; one of the 64 can still be set again');
+      for (let i = 0; i < 62; i++) await st({ op: 'delete', key: `k${i}` });
+      await st({ op: 'delete', key: 'big' }); await st({ op: 'delete', key: 'one-more' });
+      await st({ op: 'set', key: 'theme', value: 'dark' });
+      eq(kept(), [{ addon_id: 'clock', key: 'theme', value: '"dark"' }], '(one value is left)');
+    }
+
+    console.log('\nwhat a view keeps, and the record: off, replaced, restarted, removed');
+    {
+      const st = (body) => post('/api/addons/store', { id: 'clock', ...body });
+      const theme = async () => (await st({ op: 'get', key: 'theme' })).body.value;
+      // Off: nothing is answered, and the record goes on.
+      await post('/api/addons/set', { id: 'clock', on: false });
+      const n = spans().length;
+      await state('alpha', 'working'); await state('alpha', 'idle');
+      eq([code(await read()), code(await st({ op: 'get', key: 'theme' })), spans().length - n, kept().length], [[409, 'off'], [409, 'off'], 1, 1], 'switched off, it is answered off for a read and for the store; the record is still kept, since it is still added, and so is what it stored');
+      // And a board that starts with it off still keeps the record: off is not removed.
+      await W.stop(); await down(srv); srv = start(WENV);
+      assert(await up(), '(the board restarted, the add-on off)');
+      await W.register(TURNS); W.run();
+      const n2 = spans().length;
+      await state('alpha', 'working'); await state('alpha', 'idle');
+      eq(spans().length - n2, 1, 'a board that starts while it is off keeps the record too');
+      await post('/api/addons/set', { id: 'clock', on: true });
+      eq([await theme(), (await read({ from: new Date(Date.now() - 5000).toISOString() })).body.rows.length >= 1], ['dark', true], 'on again, the value is there, and so is the span from while it was off');
+      // A board that restarts.
+      await W.stop(); await down(srv); srv = start(WENV);
+      assert(await up(), '(the board restarted)');
+      await W.register(TURNS); W.run();
+      eq(await theme(), 'dark', 'a board that restarts still has the value');
+      // "Add again…" on its own row: the same source.
+      const next = await addTo({ ...CLOCK, version: '1.1.0' }, {}, 'clock');
+      eq([next.status, next.body.version, W.ops('add').at(-1).keep, await theme()], [200, '1.1.0', true, 'dark'], 'replaced from the same source ("Add again…" on its row): what it kept is kept');
+      // The same id in a file dropped on the page: another source.
+      const other = await addTo({ ...CLOCK, version: '2.0.0' });
+      eq([other.status, other.body.version, W.ops('add').at(-1).keep, await theme(), kept()], [200, '2.0.0', false, null, []], 'replaced from another source: it is another program, and is handed nothing the last one kept');
+      await st({ op: 'set', key: 'theme', value: 'light' });
+      // A host whose own note does not agree is believed, as for a sensitive value.
+      W.sources.clock = 'elsewhere';
+      const lost = await addTo({ ...CLOCK, version: '2.1.0' }, {}, 'clock');
+      eq([lost.status, W.ops('add').at(-1).keep, await theme()], [200, true, null], 'a host that does not agree it is the same source is believed: forgotten, by the rule its sensitive values go by');
+      await st({ op: 'set', key: 'theme', value: 'light' });
+      // A version that no longer keeps anything.
+      const bare = await addTo({ ...CLOCK, version: '2.2.0', storage: undefined }, {}, 'clock');
+      eq([bare.status, bare.body.can, kept()], [200, ['read.work', 'save'], []], 'a next version that keeps nothing: what the last one kept is gone');
+      await addTo({ ...CLOCK, version: '2.3.0' }, {}, 'clock');
+      await st({ op: 'set', key: 'theme', value: 'light' });
+
+      // A backup: one from 0.20.2 has neither table; one from this version carries both.
+      await state('alpha', 'working');
+      const doc = (await get('/api/admin/backup')).body;
+      await state('alpha', 'idle');
+      const rowsThen = spans().length;
+      eq([doc.tables.work_spans?.length, doc.tables.addon_store], [rowsThen, [{ addon_id: 'clock', key: 'theme', value: '"light"', updated_at: doc.tables.addon_store?.[0]?.updated_at }]], 'a backup carries the record and what a view kept');
+      const old = JSON.parse(JSON.stringify(doc));
+      delete old.tables.work_spans; delete old.tables.addon_store;
+      const ro = await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: old });
+      eq([ro.status, ro.body.ok, 'work_spans' in (ro.body.tables ?? {}), 'addon_store' in (ro.body.tables ?? {}), spans().length, await theme()], [200, true, false, false, rowsThen, 'light'], 'a backup from 0.20.2, with neither table, restores, and leaves both as they were');
+      await st({ op: 'set', key: 'theme', value: 'changed-since' });
+      const rs = await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      eq([doc.tables.work_spans.filter((r) => r.ended_at === null).length, rs.status, rs.body.tables?.work_spans?.inserted, rs.body.tables?.addon_store, spans().length, spans().filter((r) => r.ended_at === null).length, spans().at(-1).cut, await theme()], [1, 200, rowsThen, { removed: 1, inserted: 1 }, rowsThen, 0, 1, 'light'], 'a backup from this version puts both back as the file has them, and the span the file left open is closed as cut');
+      // A file with no reader in it: the record stops.
+      const none = JSON.parse(JSON.stringify(doc));
+      none.tables.addons = none.tables.addons.filter((a) => a.id !== 'clock');
+      await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: none });
+      await state('alpha', 'working'); await state('alpha', 'idle');
+      eq([spans().length, kept()], [rowsThen, []], 'restored from a file that has no add-on reading it: nothing more is recorded, and what a view of an add-on that is gone kept is gone');
+      await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      await sleep(400);
+
+      // Removed: what it kept goes; the record stops and stays.
+      await state('alpha', 'working');
+      const had = spans().length;
+      const rm = await post('/api/addons/remove', { id: 'clock' });
+      const after = spans();
+      eq([rm.status, kept(), after.length, after.filter((r) => r.ended_at === null), after.at(-1).cut], [200, [], had, [], 1], 'removed: what it kept is deleted; the rows of the record stay, and the span that was open is closed as cut');
+      await state('alpha', 'idle'); await state('alpha', 'working'); await asks('w-2'); await asks('w-2', { gone: true }); await state('alpha', 'idle', { usage: USAGE });
+      eq(spans().length, had, 'and with the last reader gone, nothing more is written');
+      // Added again: the rows from before are there to read.
+      const back = await addTo(CLOCK, { floors: ['alpha'] });
+      eq([back.status, (await read()).body.rows.length > 0, (await post('/api/addons/store', { id: 'clock', op: 'keys' })).body], [200, true, { keys: [] }], 'added again, it reads what was recorded before, and starts with nothing kept');
+      // A desk at work when the first reader is added is recorded from then.
+      await post('/api/addons/remove', { id: 'clock' });
+      await state('beta', 'working');
+      const m = spans().length;
+      await addTo(CLOCK, { floors: ['alpha'] });
+      eq(spans().slice(m).map(brief), [['beta', 'dev', 'working', null, 'open', 0]], 'a desk already working when a reader is added is recorded from that moment');
+      await state('beta', 'idle');
+      // A floor renamed takes its record with it.
+      for (const h of hosts.filter((y) => y.desks.some((d) => d.channel === 'alpha') && y.id !== 'studio')) await h.register({ ...TURNS, renames: true });
+      const rn = await post('/api/admin/rename/floor', { channel: 'alpha', to: 'atlas' });
+      const moved = (await read()).body.rows;
+      eq([rn.status === 200 ? 200 : JSON.stringify(rn.body).slice(0, 200), moved.length > 0 && moved.every((r) => r.floor === 'atlas'), spans("channel = 'alpha'").length], [200, true, 0], 'a floor that is renamed keeps its record, under its new id');
+      // An agent renamed takes its rows too.
+      const ra = await post('/api/admin/rename/agent', { channel: 'atlas', agent: 'dev', to: 'devon' });
+      const byAgent = (await read()).body.rows.filter((r) => r.agent === 'dev' || r.agent === 'devon');
+      eq([ra.status === 200 ? 200 : JSON.stringify(ra.body).slice(0, 200), byAgent.length > 0 && byAgent.every((r) => r.agent === 'devon')], [200, true], 'an agent that is renamed keeps its record, under its new name');
+      // A floor deleted takes its record with it, and no other floor's.
+      const onBeta = spans("channel = 'beta'").length;
+      const others = spans("channel != 'beta'").length;
+      const del = await post('/api/admin/channel/delete', { channel: 'beta', confirm: 'beta' });
+      eq([onBeta > 0, del.status === 200 ? 200 : JSON.stringify(del.body).slice(0, 200), spans("channel = 'beta'").length, spans("channel != 'beta'").length], [true, 200, 0, others], 'a floor that is deleted takes its record with it, and no other floor\'s');
+      // Old rows go: 400 days.
+      { const d = new Database(DB2); d.prepare("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('atlas', 'dev', 'bench', 'working', datetime('now', '-401 days', '-1 hour'), datetime('now', '-401 days')), ('atlas', 'dev', 'bench', 'working', datetime('now', '-399 days', '-1 hour'), datetime('now', '-399 days'))").run(); d.close(); }
+      const total = spans().length;
+      await W.stop(); await down(srv); srv = start(WENV);
+      assert(await up(), '(the board restarted)');
+      eq([spans().length, spans().filter((r) => r.ended_at < new Date(Date.now() - 400 * 86_400_000).toISOString().replace('T', ' ')).length], [total - 1, 0], 'a board that starts drops what ended more than 400 days ago, and keeps what ended 399 days ago');
+      await W.register(TURNS); W.run();
+      await post('/api/addons/remove', { id: 'clock' });
+      await post('/api/addons/remove', { id: 'plain' });
+    }
+
+    console.log('\nan update that begins to read the record, or to be told of events, asks first');
+    {
+      // The page's own two functions, as it has them: what an update's press does is decided there.
+      const app = readFileSync('src/ui/app.js', 'utf8');
+      const lifted = `${/^const aoAsked = .*$/m.exec(app)?.[0] ?? ''}\n${/^function aoAsksMore\(r, e\) \{[\s\S]*?^\}/m.exec(app)?.[0] ?? ''}\nreturn aoAsksMore;`;
+      const asksMore = new Function(lifted)();
+      const man = (over) => validateManifest(MAN({ ...NEW, ...over }), SIZES).manifest;
+      const row = (m) => ({ listed: true, says: saysOf(m, { listed: true }) });
+      const was = row(man({}));
+      eq([asksMore(was, row(man({ version: '1.1.0' }))), asksMore(was, row(man({ version: '1.1.0', reads: ['work'] }))), asksMore(was, row(man({ version: '1.1.0', events: ['work.started'] }))), asksMore(was, row(man({ version: '1.1.0', storage: true }))), asksMore(row(man({ reads: ['work'], events: ['ask.opened'] })), row(man({ version: '1.1.0', reads: ['work'], events: ['ask.opened', 'ask.closed'] })))], [false, true, true, false, false], 'a newer version from the list that asks for nothing more is added at once; one that begins to read the record, or to be told of events, waits for the person\'s yes; storage alone asks nothing, and one that already had both is added at once');
+      // And through the board: the list's entry of the newer version says the line its row does not.
+      LS.mode = 'ok';
+      LS.index = { index: 1, addons: [ENTRY('jira', '1.0.0')] };
+      await down(srv); srv = start(WENV);
+      assert(await up(), '(the board restarted, to read the list afresh)');
+      await W.register(TURNS); W.run();
+      const e1 = (await get('/api/addons/list?fresh=1')).body.list?.find((e) => e.id === 'jira');
+      W.listed.jira = { manifest: LMAN('jira', '1.0.0'), icon: ICON, view: VIEW };
+      const put = await post('/api/addons/add', { host_id: 'bench', list: 'jira', sha256: e1?.sha256, floors: ['beta'] });
+      LS.index = { index: 1, addons: [ENTRY('jira', '1.1.0', { sha256: 'c'.repeat(64) }, { ...NEW, reads: ['work'] })] };
+      const e2 = (await get('/api/addons/list?fresh=1')).body.list?.find((e) => e.id === 'jira');
+      const jira = (await get('/api/addons')).body.addons.find((a) => a.id === 'jira');
+      eq([put.status, jira?.update, e2?.says.some((s) => s.kind === 'reads'), jira?.says.some((s) => s.kind === 'reads'), asksMore(jira, e2), spans().length > 0 ? 'rows' : 'none'], [200, '1.1.0', true, false, true, 'rows'], 'an add-on from the list whose newer version reads the record: its row offers the update, the list\'s entry says the line the row does not, and the page asks before it adds');
+      await post('/api/addons/remove', { id: 'jira' });
+    }
+    await W.stop();
   }
 } finally {
   for (const h of hosts) await h.stop();

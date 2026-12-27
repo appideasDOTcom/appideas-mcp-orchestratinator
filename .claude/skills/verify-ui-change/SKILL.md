@@ -1967,6 +1967,17 @@ for a link without a press and with a real one, then sets its own address to an
 outside. Proven by taking out the page's header, the file's policy or the
 sandbox: red in all three each time.
 
+It also reads the file a view saves (`save`), off the disk, in all three:
+`ONLY=saves` runs that alone, and check-addons has it as `PARTS=save` (with
+the cover's row). Playwright's `page.evaluate` counts as a press in Chromium,
+so a row that says "no press" is told and read through the console.
+`mutants-0-20-3-save.page.json` is the list for both; "a covered view may save"
+is red in check-addons only.
+`read`, `store` and `can` are check-addons' `PARTS=reads` (40 s, 30 of them one
+wait): a stand-in in the page for a board that is slow, away or silent, then the
+board's own two routes:
+`mutants-0-20-3-reads.page.json`.
+
 A browser that is not here reads NOT RUN and exit 3, never a pass. Firefox is
 fetched into a scratch folder with the command in the script's head. **Firefox
 started by an agent on a Mac dies or hangs with "Could not find profile
