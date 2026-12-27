@@ -791,6 +791,15 @@ review; the Lead's part was three things.
 - **As the room's former lead you are still notified of other lanes'
   broadcasts.** Read each, answer only a question put to core.
 
+### What 0.20.3's QA round added (2026-12-27, kickoff to published in about two and a half hours)
+
+- **The freeze holds for every session in the folder**, the other floors' too:
+  tell them when it starts, what is uncommitted, and when it ends.
+- **After "closed", each lane cards its own leftovers** (**jira-cards**) and
+  names the known limits it did not card. Related findings share a card.
+- **Say what nobody asked for**: the GitHub Release is written on costmo's
+  word, so the close tells him the Releases page is one version behind.
+
 ## Done
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the

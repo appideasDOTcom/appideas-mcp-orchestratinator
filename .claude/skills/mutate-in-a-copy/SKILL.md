@@ -502,6 +502,10 @@ way, both learned on issue #13:
 
 ## Running more than one at a time
 
+Suites with nothing broken go through `run-suites.sh <tree> <suite>[@TZ] …`,
+which gives each its own ports and prints exit, green, red and time. `<tree>`
+is a copy or this folder.
+
 `copy-repo.sh` with no argument always makes the same directory, and
 deletes it first. A second run started while the first is in its suite
 pulls the tree out from under it. Give each concurrent run its own

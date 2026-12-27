@@ -85,6 +85,18 @@ or the schema story*, not the comparison: every allowance this script makes
 (audit growth, reported ignores) is written above with its reason, and a new
 allowance needs the same.
 
+## A large file, and who may send one (0.20.3)
+
+`restore-limits.mjs [<tree>]` answers both in about half a minute on scratch
+boards: whether a year of the work record (366,000 rows, about 130 MB) goes
+out and back in, and whether a guest, another site and a bad relay signature
+are refused before a 200 MB file is read, beside the owner as the control.
+Run it after any change to the restore routes, to a body limit, or to the
+order of the middleware in `src/server.js`. A raised limit is not done until
+the refused callers read a few ms and a few MB: before 0.20.3 the file was
+read first and refused after. No key is not a refusal there: the board's own
+page has none, so whoever reaches the port directly is the owner.
+
 ## Old beside new, without a released board's file (0.20.3)
 
 No backup file from a released 0.20.2 board had been kept, so the round made

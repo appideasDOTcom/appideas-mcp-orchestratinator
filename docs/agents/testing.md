@@ -611,7 +611,9 @@ operator's live floor.
 - Every suite run beside another gets its own port: `test:rename` and
   `test:traffic` both default to 8905, and `test:service` takes PORT to
   PORT+3 (8903 to 8906), so beside `test:update` (8906 to 8908) it goes red
-  in its last section with `400 / 503, want 404` and `ECONNRESET`.
+  in its last section with `400 / 503, want 404` and `ECONNRESET`. Seen
+  again in 0.20.3 with `smoke` (PORT to PORT+2) on `service`'s PORT+3: 401s.
+  `run-suites.sh` (**mutate-in-a-copy**) gives each suite ten ports.
 - `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
   Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does

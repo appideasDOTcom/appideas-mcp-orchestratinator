@@ -133,6 +133,18 @@ that carries the rules above, and their cards get the same cold read.
 Before creating, search so a rerun makes no duplicate. Other cards, and
 costmo's own (OR-2 to OR-5), are not touched.
 
+## A round's leftovers (0.20.3, 2026-12-27)
+
+- Five cards from nine backlog lines and QA's notes. Findings with one cure
+  share a card, a known limit nobody will act on stays in the round's record,
+  and each line in BACKLOG.md ends with its card's number.
+- QA's finding numbers (H2, L2) mean nothing to a later reader: the card says
+  the finding, and cites the PR beside the number.
+- **"Can this card move to Done?"** is answered from the card's own "Done
+  when" list, line by line, against the round's record: met, ruled out by
+  costmo (his words), or not shown and on which card. His cards are moved by
+  him, or on his word.
+
 ## The read-back
 
 ```

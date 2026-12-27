@@ -247,6 +247,28 @@ that worked, each time inside the hour:
   `process._kill` takes what is no number for 0, the caller's own group
   (`docs/agents/add-ons.md`).
 
+## A ruling that lands while the patch is being built (0.20.3, 2026-12-27)
+
+QA asked for two findings to be sized, then for a held patch, and costmo's
+"Fix both today" came before it was posted. Sizing to pushed took 33 minutes.
+
+- **Size with a measurement, not a guess**: the cure run on a scratch board
+  with the setting changed, the suites it reaches, and what it costs the other
+  lanes (a product byte moves the desktop's pin and reruns the chain). Say
+  which finding is "now or never": a refusal added later to an API that is
+  only added to breaks what was written meanwhile.
+- **QA's extra conditions find faults.** "Prove who is refused before the file
+  is read" showed that nobody was. Measure the old code beside the new.
+- **Poll after posting and before applying**: the ruling and the patch crossed.
+  In the folder, apply the file as sent, then prove the tree with a throwaway
+  index and object folder (`GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`), so nothing is written to `.git`.
+- **A finding only in the review's body has no thread**: answer it with
+  `gh pr comment`. Replies written before the push say "not pushed yet" and
+  are edited to the commit after it: `gh api -X PATCH
+  repos/<repo>/pulls/comments/<id> -F body=@file`, or `issues/comments/<id>`
+  for a PR comment.
+
 ## What the channel gets
 
 Announce ports before every run and release them after; QA stays off your

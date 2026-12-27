@@ -1,5 +1,10 @@
 # Which suites a change reaches
 
+  **Run several with
+  `.claude/skills/mutate-in-a-copy/run-suites.sh <tree> auth service addons@UTC …`**:
+  at once, each on ports of its own, one line each. Ports given by hand have
+  twice put two suites on one port, which reads as a fault in the product.
+
   Which suites a change reaches, read from the paths each `test/*.mjs`
   names (QA's map, with two additions from that reading):
 
