@@ -1978,6 +1978,17 @@ wait): a stand-in in the page for a board that is slow, away or silent, then the
 board's own two routes:
 `mutants-0-20-3-reads.page.json`.
 
+Both checks at once, check-addons in two halves: `PORT=9980 CDP=9381
+.claude/skills/verify-ui-change/run-check-addons-whole.sh "$PWD"`, 8 minutes at
+load 7 to 35, where one piece took 13 (0.20.3). It is the whole check, and refuses to run when a part is
+in neither half. No more lanes than that beside it: at load 67, with eleven,
+rows of the unbroken tree went red.
+
+What the Add box says of an add-on, and what an update to it marks "New", as
+words and pictures: `add-box-shots.sh <dir> <index.json> <folder> <id>…`. For a
+new line of "What it does" (`aoDoes` and `aoDoesHtml` in `src/ui/app.js` each
+have it), or to look at a submission before it is listed.
+
 A browser that is not here reads NOT RUN and exit 3, never a pass. Firefox is
 fetched into a scratch folder with the command in the script's head. **Firefox
 started by an agent on a Mac dies or hangs with "Could not find profile
