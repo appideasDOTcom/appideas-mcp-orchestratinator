@@ -94,8 +94,8 @@ What the board adds, and costmo's four rulings (each an AskUserQuestion,
   within 30 s, or within Chrome's one wake-up a minute when it is hidden.
   A crashed window's session closes that much later than it did. The
   number is the developer's, open to costmo's reversal; how long a room
-  contains its broadcasts (150 s) is unchanged. A real sleep, where the
-  board's clock stops too, is still not measured: if the clock has caught
+  contains its broadcasts (150 s) is unchanged. A real sleep
+  stops the board's clock too: if the clock has caught
   up by the first request the room reads silent and is watched, and if it
   has not the room still reads live. Do not go back to closing at the
   first silent look.

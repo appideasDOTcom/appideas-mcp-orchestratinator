@@ -319,9 +319,8 @@ Every verb of `window.ps1` was run on small windows of its own.
 - **`test:claude` on the PC**: `NODE_OPTIONS="--import=file:///C:/…/sh-standins.mjs"
   node test/claude.mjs` starts the suite's `#!/bin/sh` stand-ins under Git's
   sh. It is for reading a row early, never in place of the Mac's run. On
-  2026-12-12 it read 144 green and 6 red that need a POSIX path, with the fix
-  in docs/backlog.md ("test:claude stops partway on Windows") made in a
-  scratch copy. Without that fix the suite stops partway. On a Mac the
+  2026-12-12 it read 144 green and 6 red that need a POSIX path, with a fix
+  made in a scratch copy, without which the suite stopped partway. On a Mac the
   preload does nothing (test:claude passes with it loaded).
 - **Git Bash rewrites `git show origin/develop:.claude/…` into a Windows
   path** and it fails. `export MSYS_NO_PATHCONV=1` fixes it, and then `git
@@ -430,8 +429,8 @@ The two scripts are in `windows/`. `bash-escape-win.mjs` ends only processes new
 
 ### What 0.19.9 taught (core-windows, measured on e3-pc15, Claude Code 2.1.346, Node 24)
 
-**A small request behind a large answer on the service tunnel** (N7, in
-`docs/backlog.md`) is re-measured with `tunnel-n7/` (its README: stand-ins
+**A small request behind a large answer on the service tunnel** (N7)
+is re-measured with `tunnel-n7/` (its README: stand-ins
 for the service, the board and a throttled upload, and the desktop's
 `tunnel.ts` copied in from the desktop repo). 0.19.9's reading at 5 MB/s
 with the shipped windows: p50 639 ms, max 756 ms.
@@ -514,8 +513,7 @@ with the shipped windows: p50 639 ms, max 756 ms.
 
 ### What 0.19.9's review taught (core-windows, Claude Code 2.1.346)
 
-The verdict on desk jobs is in `docs/backlog.md` and `host/deskjob.js`'s
-header. This section covers how it was measured, so it can be measured again.
+The verdict on desk jobs is in `host/deskjob.js`'s header. This section covers how it was measured, so it can be measured again.
 
 - **`windows/desk-background-probe.mjs <port> C|A|B`**, run from a core
   tree's root, is the walk on a real Claude Code. Its header says what each
@@ -703,11 +701,7 @@ runs that disagree, where whichever wrote last decides for all of them.
   sides ("marked live", "held by the floor", "the desk's current one"). Those
   three are green in an in-order run, so lifting causes them. `--whole`
   stops at the file-symlink EPERM before History, so it never reaches it.
-- **Gaps in the Windows tools, not yet fixed (left alone because the round
-  froze product files and tests):**
-  - check-core.mjs: its three test:service symlink swaps no longer find their
-    place ("test:service no longer has: symlinkSync(join(outside, …"). Service
-    passed without them on 0ff30d8 and b2c7d89, so the swaps can come out.
+- **Gaps in the Windows tools (OR-188):**
   - check-host.mjs `--sections` doesn't know a section needs another one. A
     lifted section dies with a ReferenceError (SESSION_B, runHost) or goes
     red where an in-order run is green. A short table of "needs" in its
@@ -851,7 +845,7 @@ PC. They end only the pids they were told and remove what they made.
 - `netguard.mjs <copy>` with `escape/netprobe.js`: every way to this computer
   (pipes, addresses, UDP, the list swapped), from the host's copy and a desk's,
   against listeners of its own that count what arrives. `lan` was typed in when
-  it ran; it is read from the computer since, and that line has not been run.
+  it ran; it is read from the computer since, and that line has not been run (OR-188).
 - `confine.mjs <copy> [root]` with `escape/connector.js`: files, programs,
   workers, eval. Give a root with a space and a letter outside ASCII.
 - `inuse.mjs <copy> <update|replace|off|remove> [holdMs]`: each while a call is
@@ -873,7 +867,6 @@ PC. They end only the pids they were told and remove what they made.
 - **Read whether the desk is elevated before you believe a symlink row.** On
   12-19 a file link gave EPERM on this PC, on 12-25 it worked: an admin token,
   Developer Mode off. `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`.
-  The add-ons suite on a plain account is not measured.
 - Git for Windows sets `core.autocrlf=true` for the whole system too. Without
   it: `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=<an empty file>`.
 - Git Bash's first `tar` is GNU's and reads `C:\…` as another computer: run a

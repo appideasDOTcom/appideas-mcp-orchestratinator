@@ -128,9 +128,6 @@ paragraph describes 0.14.0 to 0.14.4 ("Since 2026-11-22", near the top).
   contradicting another. The number comes from the user-agent token the
   app already sends (`OrchestratinatorDesktop/<version>`); this instance's
   own number stays on the tooltip. In a browser nothing changed.
-- **Backlog from that day, not built**: a meeting room should survive
-  closing the app or the floor it came from (`docs/backlog.md`, with what
-  each repo's half is).
 
 The header is tested in `test:floor` and check-attention.
 

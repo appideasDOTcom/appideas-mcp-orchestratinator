@@ -51,8 +51,7 @@ A small request's p50 / max in ms, with 95 MB going through:
 | The service's windows at 64 KiB | 44 / 76 | not run |
 
 The 95 MB took the same time in every row. desktop-dev built the drain in
-0.19.9. The service's window is in the backlog, and this rig is how to
-read it again.
+0.19.9. This rig is how to read it again.
 
 ## What it read (0.19.10 S1, Node 24, e3-pc15)
 

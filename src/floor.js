@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { requesterOp } from './relay.js';
 import express from 'express';
-import { CAST } from './db.js';
+import { CAST, HOST_STALE_SECONDS } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, faceFor, shirtForSeat } from './palette.js';
@@ -75,14 +75,7 @@ const TURNS_MAX = 500;
  */
 const SESSION_STALE_MINUTES = Math.max(1, Number(process.env.FLOOR_SESSION_TTL_MINUTES ?? 60));
 
-/**
- * A host that hasn't been heard from for this long is offline. Hosts long-poll
- * for work in ~25-second requests and re-register once a minute, so the default
- * means two missed check-ins. The chat composer switches to copy-only the
- * moment a host is offline, because "Send" to a host that isn't there is the
- * one lie the floor is not allowed to tell.
- */
-export const HOST_STALE_SECONDS = Math.max(30, Number(process.env.FLOOR_HOST_TTL_SECONDS ?? 90));
+export { HOST_STALE_SECONDS };
 
 /**
  * How an avatar is drawn. The whole difference is hair, because a head, a pair
@@ -4747,7 +4740,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // Still working, said by its own computer: the work record has no open
       // span for it after a board restart or a computer not heard from, and
       // this opens it (a no-op with one open, or with no add-on reading).
-      if (desk.state === s && s === 'working' && !live.pending.get(key)) store.noteWork?.(channel, agent);
+      // With a prompt standing it is a wait that is opened: the turn is on,
+      // and it is a person it waits for.
+      if (s === 'working' && (desk.state === s || live.pending.get(key))) store.noteWork?.(channel, agent);
       if (desk.state === s || live.pending.get(key)) break;
       // Never over offline: a desk the host stopped naming went offline at
       // its registration, and a turn said in the same events before the

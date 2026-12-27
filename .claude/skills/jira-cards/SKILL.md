@@ -7,13 +7,18 @@ description: Write, move and check the Orchestratinator's work cards in Jira (pr
 
 costmo, 2026-12-26: "We're going to be managing some work through Jira for
 at least a few rounds. Largely to test our add-on." The first copy was that
-evening: `docs/.private/BACKLOG.md`'s 41 open lines and 25 items QA held
+evening: `docs/retired/private/BACKLOG.md`'s 41 open lines and 25 items QA held
 became 74 cards, OR-6 to OR-79 (coordinator-2 and appideas-qa, QA leading).
 OR-5 is costmo's own example of an acceptable card. OR-6 is a short fix,
 OR-7 a card with subtasks, OR-8 a check never run: read one before writing.
 
-`docs/.private/BACKLOG.md` was left as it was. Whether Jira replaces it is
-his to say, and he has not said.
+**Since 2026-12-27 Jira is the only list of open work.** costmo: "For the
+foreseeable future, we are going to be managing our work log through Jira",
+and "I do not want to be surprised by hidden backlog items a week from now."
+So nothing open is left in a note, a skill, a memory or a comment. A finding
+is carded the day it is made; in a round led by QA, QA writes the cards and a
+lane sends it the full text. The old lists were moved out of the notes that
+day.
 
 **This rule set has a second copy**, QA's:
 `appideas-qa-agent/.claude/skills/jira-cards/SKILL.md` (its record of the
@@ -48,8 +53,8 @@ the board and both files change the same day.
   column. Please add them to either 'Backlog' or 'Defer' as appropriate."
   A new card is moved right after it is made:
   `transitionJiraIssue` with `targetStatus: {"name":"Backlog"}` or
-  `{"name":"Defer"}`. Defer is for what he deferred (BACKLOG.md's Deferred
-  section, a line marked DEFER); everything else is Backlog. A subtask takes
+  `{"name":"Defer"}`. Defer is for what he deferred, or what
+  its source says to put off; everything else is Backlog. A subtask takes
   its parent's column.
 - **Do not make the backlog look bigger than it is.** After the copy he
   wrote: "What you are proposing makes me feel like we have thousands of
@@ -103,6 +108,10 @@ A card never makes him a step in running a production command, hands him a
 command, or asks for his hands before every lane is done. A step of his is
 one dialog, asked last, with the steps whole.
 
+**Read costmo's "Won't do" list before carding or offering anything**: section
+15 of `docs/retired/private/BACKLOG-NOTES.md` (private). On 2026-12-27 eight
+new cards were for things it already refused.
+
 ## Checking a card
 
 A card is believed after a reader who did not write it has read it cold
@@ -133,6 +142,19 @@ that carries the rules above, and their cards get the same cold read.
 Before creating, search so a rerun makes no duplicate. Other cards, and
 costmo's own (OR-2 to OR-5), are not touched.
 
+## A round's leftovers (0.20.3, 2026-12-27)
+
+- Five cards from nine backlog lines and QA's notes. Findings with one cure
+  share a card. Three known limits were left in the round's record "on no
+  card", and had to be found again a day later: a limit gets a card too, in
+  Defer.
+- QA's finding numbers (H2, L2) mean nothing to a later reader: the card says
+  the finding, and cites the PR beside the number.
+- **"Can this card move to Done?"** is answered from the card's own "Done
+  when" list, line by line, against the round's record: met, ruled out by
+  costmo (his words), or not shown and on which card. His cards are moved by
+  him, or on his word.
+
 ## The read-back
 
 ```
@@ -149,8 +171,8 @@ he had marked DROP on 12-21 and the won't-do list).
 
 - `project = OR` is a JQL syntax error: the key is the word OR. Write
   `project = "OR"`.
-- A search's compact view returns no description. Read a card with
-  `getJiraIssue`, `fields: ["description"]`, `view: "evidence"`.
+- A search's compact view returns no description, even when `fields` asks
+  for it. Add `view: "evidence"`, in a search as in `getJiraIssue`.
 - `editJiraIssue` answers with the whole card every time, so twenty label
   edits cost twenty cards of reading. Get labels right at create.
 - Labels are set whole: send the full list, not the one to add.

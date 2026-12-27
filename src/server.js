@@ -134,7 +134,7 @@ app.use((req, _res, next) => {
 // changes-only answers (`?since=<rev>`) each have an address of their own,
 // and with no cache header a browser saved every one as a file nobody read
 // again: 831 in 18 minutes in costmo's app, which the app then deleted one
-// by one at its next start, 5 s on a Mac (docs/backlog.md, 2026-12-14).
+// by one at its next start, 5 s on a Mac (2026-12-14).
 // One window with a message every 2 s saved 32, 116 and 203 files at 20, 80
 // and 140 s; with this line 12, 12, 12. Here, after the path is made
 // canonical and before any route, so no route can be missed and an older

@@ -1,0 +1,51 @@
+[
+ [
+  "0.20.4 OR-140: a computer heard again after a gap ends nothing",
+  "addons",
+  "src/db.js",
+  "    if (gap) work.cut.run({ host_id: hostId });\n",
+  ""
+ ],
+ [
+  "0.20.4 OR-140: heard again, its desks wait to be told",
+  "addons",
+  "src/db.js",
+  "    if (gap && reopen && known) for",
+  "    if (false) for"
+ ],
+ [
+  "0.20.4 OR-140: a board just started opens rows from before",
+  "addons",
+  "src/db.js",
+  "if (gap && reopen && known) for",
+  "if (gap && reopen) for"
+ ],
+ [
+  "0.20.4 OR-140: a registration opens rows itself",
+  "addons",
+  "src/db.js",
+  "if (gap && reopen && known) for",
+  "if (gap && known) for"
+ ],
+ [
+  "0.20.4 OR-140: a tab's hook after a sleep closes the row as of now",
+  "addons",
+  "src/db.js",
+  "    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return; }\n",
+  ""
+ ],
+ [
+  "0.20.4 OR-140: a turn said again with a prompt up opens no wait",
+  "addons",
+  "src/floor.js",
+  "(desk.state === s || live.pending.get(key))) store.noteWork",
+  "desk.state === s) store.noteWork"
+ ],
+ [
+  "0.20.4 OR-140: any gap at all cuts",
+  "addons",
+  "src/db.js",
+  "const gap = work.on && !!work.away.get(hostId, HOST_STALE_SECONDS);",
+  "const gap = work.on && !!work.away.get(hostId, 1);"
+ ]
+]

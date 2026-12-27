@@ -476,7 +476,7 @@ holds from them:
   every bind and rescan too), and it is checked when the work poll returns,
   up to 25 s late, not every 60 s on the dot.
 
-Seen and not explained, written down so the next one is read with its log
+Seen and not explained (OR-186), written down so the next one is read with its log
 kept rather than rerun: `test:host`'s issue #5 rows ("a failed poll still
 re-registers before the next" and its neighbours, which share `runHost`,
 ending the host after 8000 ms and wanting four requests in that time), red
@@ -611,7 +611,9 @@ operator's live floor.
 - Every suite run beside another gets its own port: `test:rename` and
   `test:traffic` both default to 8905, and `test:service` takes PORT to
   PORT+3 (8903 to 8906), so beside `test:update` (8906 to 8908) it goes red
-  in its last section with `400 / 503, want 404` and `ECONNRESET`.
+  in its last section with `400 / 503, want 404` and `ECONNRESET`. Seen
+  again in 0.20.3 with `smoke` (PORT to PORT+2) on `service`'s PORT+3: 401s.
+  `run-suites.sh` (**mutate-in-a-copy**) gives each suite ten ports.
 - `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
   Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
@@ -638,7 +640,7 @@ operator's live floor.
   does to its children.** P18's rows stayed green through two designs whose
   real behaviour was the opposite: under real Claude Code 2.1.346, a `&`
   command inside a job of ours died with claude.exe on every exit
-  (`docs/backlog.md`, "Ending a Windows desk's background work"). Anything
+  (`host/deskjob.js`'s header). Anything
   about what happens to a desk's processes is walked on real Claude Code on
   the PC, each case beside its opposite (Start new and a kill beside Leave
   and quit), with the last release as the control. The probe is
@@ -685,8 +687,8 @@ operator's live floor.
   host's work poll stays open at the board. The row queues its message as
   soon as the proxy has seen the new host register, which can be before the
   board has handled that. The board's wake then gives the message to the dead
-  poll. The cure is one line in that proxy,
-  `res.on('close', () => up.destroy())`, put to the next version (QA, 18414).
+  poll. The cure is in that proxy since 0.20:
+  `res.on('close', () => up.destroy())`.
   `rename-row-race.mjs` (**mutate-in-a-copy**) makes the red certain, and
   green with the cure.
 - **Who took a queued item is on its row.** `host_outbox.boot` is the run of

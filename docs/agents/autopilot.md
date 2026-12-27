@@ -122,8 +122,8 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   mobile-scratch-board's `check.sh` ("auto-nudge", on the real host), and
   `mutants-autopilot.suite.json`. `board.sh autopilot` seeds one of every
   state for a phone.
-- **Owed**: a guest's view was never shot. (The page's count of a
-  just-nudged agent follows the board's `due` since 0.17.4.)
+- The page's count of a just-nudged agent follows the board's `due` since
+  0.17.4.
 - **The away pause is a setting, Never by default, and the operator
   coming back ends it** (0.17.5; costmo, 2026-12-03, after the first night
   the 8 h pause was seen on his board, 14:01Z, every agent paused, and his
@@ -157,10 +157,10 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   before it, 8 after, all five `sleep`s run, no error), the agent replied
   on the board and went on; mail after that drew no second one in the
   turn; at the turn's end the after-spell rule sent one at once, the agent
-  replied without asking, and nothing more. Not explained, and seen in 2 of
-  2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
-  desk `working: false` just after the nudge landed, mid-turn, and `true`
-  4 s later. Nothing sent changed.
+  replied without asking, and nothing more. In both runs `/api/floor` read
+  the desk `working: false` just after the nudge landed, mid-turn; it did
+  not come back on 2026-12-03 (12 samples of 12 working,
+  `rounds/0.17.6.md`), and `isWorking` was rewritten in 0.19.3.
 
 ## A usage limit is waited out, then the agent is restarted (0.20.0, 2026-12-26)
 
@@ -229,7 +229,7 @@ the time limit has passed."
   the first row. With the reset read off `d.session`, that row hid it:
   desktop-dev's packaged walk had two desks started into their limit, and
   ten such rows after one quit of a fresh profile. Which row `d.session` is
-  was left alone (older than this, in the backlog).
+  was left alone (older than this).
 - **A hook's error with no reset does not write over one already there**
   (`setAwaiting`'s CASE): StopFailure can land after the transcript's
   record, and names no reset.

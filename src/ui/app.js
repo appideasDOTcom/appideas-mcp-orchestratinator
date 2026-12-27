@@ -756,7 +756,21 @@ function placeHeaderPop(pop, btn) {
   const mid = r.left + r.width / 2;
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, mid - w / 2));
   pop.style.left = `${Math.round(left)}px`;
-  pop.style.top = `${Math.round(r.bottom + 9)}px`;
+  const top = Math.round(r.bottom + 9);
+  pop.style.top = `${top}px`;
+  // Add-ons' list has no end to it: it stops 8 px above the window's bottom
+  // edge and its rows scroll (.hp-rows).
+  const most = window.innerHeight - top - 8;
+  pop.style.maxHeight = pop.dataset.kind === 'addons' ? `${most}px` : '';
+  // When they scroll, the last in sight is cut in half: a cut between two
+  // reads as the end of the list, and macOS hides the scroll bar (designer).
+  // Said on the popout, whose style a redraw leaves alone, so the rows are
+  // never whole for a moment, which would move what was scrolled to.
+  const rows = pop.dataset.kind === 'addons' ? pop.querySelector('.hp-rows') : null;
+  const room = rows ? most - (pop.offsetHeight - rows.offsetHeight) : 0;
+  const one = rows?.children[1]?.offsetHeight ?? 0;
+  if (one && rows.scrollHeight > room) pop.style.setProperty('--rows', `${Math.max(0, Math.floor((room - one / 2) / one)) * one + Math.floor(one / 2)}px`);
+  else pop.style.removeProperty('--rows');
   pop.style.setProperty('--tip', `${Math.round(Math.max(10, Math.min(w - 20, mid - left - 5)))}px`);
 }
 function openHeaderPop(kind) {
@@ -814,8 +828,10 @@ document.addEventListener('click', (e) => {
   // row (two or more). First, and with nothing awaited before the open.
   const view = e.target.closest?.('#hdr-group [data-addon], #hdr-pop [data-addon]');
   if (view) {
+    // The place first: a row of a closed popout has none to read.
+    const at = window.orchPlace.pointerOf(e, view);
     closeHeaderPop();
-    aoOpenWindow(view.dataset.addon);
+    aoOpenWindow(view.dataset.addon, at);
     return;
   }
   const btn = e.target.closest?.('[data-hpop]');
@@ -4852,20 +4868,28 @@ document.addEventListener('visibilitychange', () => { if (SETTINGS_PAGE && !docu
 /* ---------- add-ons: a view's window ---------- */
 
 /**
- * Open an add-on's window: /addon?id=<id>, a page of its own (addon.html).
- * A second press raises the one this page opened, where the person put it;
- * closed and opened again it is fresh at 900 × 700, as Meetings and Needs
- * you are. window.open comes before anything is awaited (a browser counts
- * a press as spent once its handler has awaited), and a window the browser
- * would not open is not a fault: nothing is said.
+ * Open an add-on's window: /addon?id=<id>, a page of its own (addon.html),
+ * at the press (`at`, in screen coordinates), as Meetings and Needs you
+ * are. With no place asked for it opened on another screen than the press
+ * (costmo, 2026-12-27, on three). A second press brings the one this page
+ * opened to the press, at the size the person gave it; closed and opened
+ * again it is fresh at 900 × 700. window.open comes before anything is
+ * awaited (a browser counts a press as spent once its handler has
+ * awaited), and a window the browser would not open is not a fault:
+ * nothing is said.
  */
+const AO_WIN = { width: 900, height: 700 };
 const aoWins = new Map();
-function aoOpenWindow(id) {
+function aoOpenWindow(id, at) {
   const had = aoWins.get(id);
-  if (had && !had.closed) { try { had.focus(); return; } catch { /* closed under the press */ } }
+  if (had && !had.closed) { try { window.orchPlace.raise(had, at, AO_WIN); return; } catch { /* closed under the press */ } }
   let w = null;
-  try { w = window.open(`./addon?id=${encodeURIComponent(id)}`, `orch-addon-${id}`, 'width=900,height=700'); } catch { /* refused */ }
-  if (w) aoWins.set(id, w); else aoWins.delete(id);
+  try { w = window.open(`./addon?id=${encodeURIComponent(id)}`, `orch-addon-${id}`, window.orchPlace.features(at, AO_WIN)); } catch { /* refused */ }
+  if (!w) { aoWins.delete(id); return; }
+  aoWins.set(id, w);
+  // One this page opened before it was reloaded: the browser finds it by its
+  // name and leaves it where it stood, so it is brought here too.
+  try { if (w.location.href !== 'about:blank') window.orchPlace.raise(w, at, AO_WIN); } catch { /* closed meanwhile */ }
 }
 
 /** The header popout with two or more views: a row each, icon and name, and Settings at the foot. */
@@ -4874,7 +4898,7 @@ function addonsPopHtml(list) {
   // turns into the icon a moment later reads as two different add-ons.
   const tile = (v) => (hdr.icons ? aoTile({ name: v.name, icon: hdr.icons.get(v.id) ?? null }) : '<span class="ao-ic"></span>');
   const rows = list.map((v) => `<button type="button" class="hp-row" data-addon="${esc(v.id)}">${tile(v)}<span class="hp-gr"><span class="hp-nm" title="${esc(v.name)}">${esc(v.name)}</span></span></button>`).join('');
-  return `<h3>Add-ons</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="addons">Manage in Settings</button></div>`;
+  return `<h3>Add-ons</h3><div class="hp-rows">${rows}</div><div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="addons">Manage in Settings</button></div>`;
 }
 
 function renderSettings() {

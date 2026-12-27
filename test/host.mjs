@@ -1878,8 +1878,7 @@ try {
   assert(await until(() => (/dropped desk .*\/pane /.test(host.log) && !pidIn(paneDir) ? true : null), 10000),
     'a desk whose binding is gone is dropped, and its Claude Code ends with it');
 
-  // 0.19.9, three faults left from 0.18.6's review (docs/backlog.md, "Left
-  // from 0.18.6's review"), each on a folder of its own so host-section.sh
+  // 0.19.9, three faults left from 0.18.6's review, each on a folder of its own so host-section.sh
   // runs the section alone.
   console.log('\n  handoffs: the window stepped aside for closes, a slow VS Code, nothing to hand over (0.19.9)');
   {

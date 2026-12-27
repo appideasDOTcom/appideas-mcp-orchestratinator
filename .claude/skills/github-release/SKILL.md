@@ -9,14 +9,15 @@ Done for 0.18.5 (task #500), 0.18.6 (task #513), 0.19.2, 0.19.3, 0.19.4 (#586),
 0.19.5 (#591) and 0.19.6 (#596, marketing floor, room 105; published by
 costmo 2026-12-18 16:03 UTC). 0.19.7 and 0.19.8 together (#611): two drafts, publish the older
 first so the newer is Latest. 0.19.10 (#617), 0.19.11 (#636) and 0.19.12
-(#643, and #646 for costmo's edits the same hour). It needs a task or
+(#643, and #646 for costmo's edits the same hour). 0.20.3 (#690; published by
+costmo 2026-12-27 20:18 UTC, passed with no changes). It needs a task or
 costmo's word each time. **He publishes; an agent only makes the draft.**
 It is not a commit, a tag or a push, and it never creates a tag.
 
 1. **Is it needed?** `gh release list -L 3` against `git tag --sort=-v:refname | head -3`
    (after `git fetch --tags`).
 2. **What is in it.** `git log --oneline v<prev>..v<new>`, then the round's
-   record, `docs/agents/rounds/<version>.md`, and `docs/backlog.md`, then the diff of README,
+   record, `docs/agents/rounds/<version>.md`, and the round's Jira cards, then the diff of README,
    `docs/operating.md` and `docs/marketing-facts.md`. Also the desktop repo's
    `git log v<prev>..v<new>`, since the notes speak for the app too.
    The other lanes' records:
@@ -33,6 +34,9 @@ It is not a commit, a tag or a push, and it never creates a tag.
    - `docs/.private/release-notes-v<new>.md`, before writing it: a line held
      over from the last release can be waiting there (0.19.10 had 0.19.9's
      Windows icon line, brand-qa's task #615).
+   - For anything about add-ons: `docs/extending.md`,
+     `docs/marketing-facts.md` ("Extending the Orchestratinator"), and
+     `REFERENCE.md` in `../orchestratinator-add-ons`.
 
    Leave out a fault that was made and fixed inside the same round: no user
    ever had it. For each "Fixed" line, check the old behaviour in
@@ -43,6 +47,12 @@ It is not a commit, a tag or a push, and it never creates a tag.
    core change users see only through a phone version not yet in the stores
    (a send's `key`); a service change not yet deployed to production (the
    relay page's "seat" wording).
+   But if the last release already had the limit or the fault, it is a Fixed
+   line, even when the round's own change is why it was found. 0.20.3's
+   restore limit was raised because of the work record, and v0.20.2 refused
+   any backup over 128 MB (`git show v0.20.2:src/server.js`). Name the old
+   limit, not the new one: 410 MB was the largest file restored, and 512 MB
+   is only the setting.
    And, from 0.19.10 to 0.19.12:
    - A fix the last release's published notes already claim, or a neighbour
      of it. 0.19.11 said the meeting-room notices no longer show, so 0.19.12
@@ -52,6 +62,11 @@ It is not a commit, a tag or a push, and it never creates a tag.
      Linux" for the zoom keys, which only the Pi had pressed) or cut the
      claim ("with no known security advisories" came off "Updated
      dependencies." when only core's audit had been read).
+   - An ability nothing on the public list uses yet is worded as the maker's:
+     "An add-on you make can do more" (0.20.3: none of the six listed add-ons
+     used its four abilities). Events say "an agent on your computer", since
+     only desks on the computer that holds the add-on send them. Token
+     figures were left out, because an API key sign-in was not measured.
    - Words from our side instead of the reader's. A guest's boards are
      somebody else's: "two boards of the same person", not "two of your
      boards". A dictionary that ships English only says "English spelling".

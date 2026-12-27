@@ -263,8 +263,7 @@ with the window that opened it (the app's half, `outlivesOpener`):
   hold as before. The page sends none either (`m.held` in `meetingTouch`
   and `meetingSave`). Rows in `test:floor` and check-meeting-held ("a
   window that has held its meeting says nothing more", which leaves the
-  window open 33 s after its hold). Not walked since in the two real apps:
-  desktop-dev's quick-quit rerun is that proof.
+  window open 33 s after its hold).
 - **A held meeting is a live one** wherever "live" is read
   (`liveMeetings`, `meetingsOn`, `allMeetings`): it contains its desks'
   broadcasts, its second sessions are not swept, its desks are still told

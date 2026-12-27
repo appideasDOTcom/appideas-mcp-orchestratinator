@@ -140,8 +140,7 @@ a host said about seats across a board restart.
 
 **`stale-mutants.mjs <the round's base commit>` at a round's end** reads every
 kept list at once, names the entries this round's edits broke, and exits 1 for
-them (0.19.3: four, found only because somebody asked; 141 older ones are in
-`docs/backlog.md`). Point them at the line as it stands and run them.
+them (0.19.3: four, found only because somebody asked). The older ones are on a Jira card. Point them at the line as it stands and run them.
 An entry written in this round and broken later in it is not named, since it is
 not at the base commit: only the total goes up by one (0.19.12, 20 to 21).
 When a line one mutant removed has become two, the new entry removes both,
@@ -161,8 +160,8 @@ entries in seven lists no longer applied (the sign-in round added a field
 beside five of them, the room notices moved `stillWatched` into
 `roomStillWatched` and `roomHolds`, develop's poll kept its own cursor
 line). Each was pointed at the line as it stands now, keeping its name and
-its fault, and all the lists validate. **None of the thirteen has been run
-since**, so each is owed a run before its red is quoted: in
+its fault, and all the lists validate. None of the thirteen was run
+then, so run one before its red is quoted: in
 `mutants-attention`, `mutants-mcp-rooms` (3), `mutants-milestone`,
 `mutants-pr57` (4), `mutants-sessions` (2), and the page lists
 `mutants-floor-windows` and `mutants-settings` (1 each).
@@ -502,6 +501,10 @@ way, both learned on issue #13:
 
 ## Running more than one at a time
 
+Suites with nothing broken go through `run-suites.sh <tree> <suite>[@TZ] …`,
+which gives each its own ports and prints exit, green, red and time. `<tree>`
+is a copy or this folder.
+
 `copy-repo.sh` with no argument always makes the same directory, and
 deletes it first. A second run started while the first is in its suite
 pulls the tree out from under it. Give each concurrent run its own
@@ -826,9 +829,10 @@ this way had a red of its own first; read that.
   any one mutant, and QA asks for it first.
 
 `mutants-0-18-6.suite.json` (35): 34 were caught, across 2026-12-12's runs.
-One survives, "an old conversation resumed and left alone counts as spoken
-in". It is a missing row and not a second guard; docs/backlog.md says which
-row to write.
+The last, "an old conversation resumed and left alone counts as spoken in",
+is caught since 0.19.3's row (run 2026-12-27). `host-section.sh` cannot find
+that section, because its heading has no two spaces: use `host-cut.mjs pick
+"steps aside for VS Code"`, where one row is red without any mutant.
 
 ## A suite repeated
 

@@ -854,8 +854,8 @@ from the first error back:
 
 The reminder rides on every later request, so every message is refused. The
 remedy is a New session on the desk. Before naming a product fault, grep the
-transcript for `model_refusal` and the reminder's words. Autopilot keeps
-nudging such a conversation; that one is on the owed list.
+transcript for `model_refusal` and the reminder's words. Autopilot stops
+after three nudges for the same work.
 
 ## A desk with no board tools, inside a repository (2026-12-11)
 
@@ -868,7 +868,7 @@ repository's root and finds none. costmo's appideas-marketing team, after
 `git init` at the team folder. Read the bindings read-only:
 `node -e 'const p=require(process.env.HOME+"/.claude.json").projects; …'`.
 Each folder's entry is still there under its own key; the root has none.
-The fix is owed to 0.18.5 (CLAUDE.md, "Released as v0.18.4"). Moving the
+Fixed in 0.18.5 (`rounds/0.18.5.md`). Moving the
 `.git` away is not a remedy (costmo's ruling).
 
 ## What not to do

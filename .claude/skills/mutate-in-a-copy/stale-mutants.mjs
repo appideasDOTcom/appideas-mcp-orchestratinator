@@ -7,7 +7,7 @@
  *   node .claude/skills/mutate-in-a-copy/stale-mutants.mjs [<base commit>]
  *
  * Exit 1 when an entry that applied at <base commit> does not apply now. The
- * totals alone are not a failure: 141 older ones are owed (docs/backlog.md).
+ * totals alone are not a failure: the older ones are on a Jira card.
  * validate-mutants.mjs reads one list and names every entry in it.
  */
 import { execFileSync } from 'node:child_process';

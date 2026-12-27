@@ -112,10 +112,27 @@ leave the old view running over the new version's tools.
 page, and goes red in each when any one of the three is taken out. In Firefox a
 blocked address leaves the view as it was; in the others the frame goes and the
 window says it isn't answering. Safari itself has not been read, only its
-engine.
+engine (OR-187).
 
 A link in a view does nothing. The page opens it, https only, on a press, and
 asks first for a site the add-on does not name.
+
+**Its window opens where the press was, and the header's list scrolls**
+(costmo, 2026-12-27: "the window opens on a different screen. It needs to
+open where the click happened"; and what does somebody with 15 see?). It had
+been asked for with a size and no place. Now `aoOpenWindow` takes the same
+place Needs you and Meetings do, from `window.orchPlace` in `floor.js`:
+centred on the press, wholly on that screen, a key's press being the middle
+of its button. The place is read before the popout closes, because a row of a
+closed one has no box. A second press brings the open window there at the
+size the person gave it, one opened before the page was reloaded too. There
+is one puzzle piece however many are added: one view opens at once, two or
+more are a list with each one's icon and name, which stops at least 8
+px above the window's edge and scrolls between its heading and its foot. The
+last row in sight is then cut in half (`--rows`): macOS hides the scroll bar,
+and a cut between two rows reads as the end. The scroll is on `.hp-rows`,
+since on `.hpop` it would clip the tip. Read by `PARTS=place` of
+check-addons, a minute.
 
 ## The connector
 
@@ -246,8 +263,8 @@ within that.
 
 ## The work record, storage and `can` (0.20.3, Jira OR-5)
 
-So that a time log can be written wholly outside APP(ideas). The card is
-`docs/.private/OR-5.md`, the round's rulings `docs/.private/0.20.3.md`.
+So that a time log can be written wholly outside APP(ideas). The round's
+rulings are in `docs/retired/private/0.20.3.md` (private).
 
 - **The record is kept only while an add-on that reads it is added, on or
   off** (costmo, 2026-12-26). `work.on` in `makeStore` is one flag in memory,
@@ -309,6 +326,18 @@ So that a time log can be written wholly outside APP(ideas). The card is
   left reading working got a working span of 0.01 to 0.05 s at the next
   start, closed when its computer said idle (seen on the three systems'
   walks).
+- **Sleep is not work** (Jira OR-140, costmo's yes 2026-12-27). A board that
+  sleeps with its computer wakes with it, and the 30 s look alone left the
+  night in the record whenever the computer's first word came before it: by
+  the moment the sleep began, all of it counted or none. So the word itself
+  looks (`heardHost`, under `touchHost` and `registerHost`): after 90 s or
+  more unheard (`HOST_STALE_SECONDS`, one limit, now in `src/db.js`) the open
+  spans end as cut at the last time it was heard, and its desks begin again
+  from now, working or waiting as they stand. A registration opens nothing,
+  nor does the first word to a board that has just started: `turn_state` does,
+  and with a prompt standing it opens a wait. `noteWork` looks too, since a
+  tab's own hook can be first after a sleep. Up to 25 s before the sleep goes
+  with it (a poll's length): the board had not heard since.
 - **A turn's figures** (`usage` on the host's `state: idle` event at a
   turn's `result`) go on the working span that word closes, each held to
   what it can be. A turn that stopped for a
@@ -451,7 +480,9 @@ Windows), and names are judged after that.
   adds and then syncs waits past it (300 ms in the suite).
 - Two `test:addons` at once on one port crash the board, and a probe that ends
   early must stop its own board, or the suite talks to that one. Give each run
-  its own `ADDONS_TEST_PORT`.
+  its own `ADDONS_TEST_PORT`. The same goes for `test:update` beside it: its
+  stand-in GitHub is on 8907, this suite's port, and both go red
+  (`UPDATE_TEST_PORT`, 2026-12-27).
 - A stand-in host in a page check can say more than the real one does.
   check-addons had "Add again keeps the settings" green while the real host
   forgot the key. What a host decides needs a row in `test:addon-both`.

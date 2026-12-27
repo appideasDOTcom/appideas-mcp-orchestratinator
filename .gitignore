@@ -8,3 +8,4 @@ npm-debug.log*
 .DS_Store
 .mcp.json
 docs/.private/
+docs/retired/private/

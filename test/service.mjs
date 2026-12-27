@@ -639,7 +639,7 @@ try {
   console.log('\nnothing under /api is kept by a browser, and the page\'s files are as before (0.19.3)');
   {
     // 0.19.2's changes-only answers each had an address of their own and no
-    // cache header, so a browser saved every one as a file (docs/backlog.md).
+    // cache header, so a browser saved every one as a file.
     const cc = (r) => r.headers.get('cache-control');
     const whole = await fetch(`${A}/api/floor`);
     const rev = (await whole.json()).rev;

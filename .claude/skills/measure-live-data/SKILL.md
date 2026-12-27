@@ -226,8 +226,8 @@ its own, about 2.5 minutes. PASS is a count that settles. 0.19.2 read 38, 122,
 address of its own and became a file, and the desktop app's next start waited
 5 s to delete them. The round had counted bytes sent, many times, and never
 this. **Run it for any change to what a page polls or how /api answers**, beside
-`load-before-after.sh`. It fails on 0.19.2 until the first entry of
-docs/backlog.md is in.
+`load-before-after.sh`. It fails on 0.19.2 and passes since 0.19.3, where
+every `/api` answer says `no-store`.
 
 For a real app, read only: `ls ~/Library/Application\ Support/Orchestratinator/Cache/Cache_Data | wc -l`
 twice, some minutes apart, and `command grep -l -a -F '/api/floor?since' <that folder>/*`

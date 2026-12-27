@@ -139,7 +139,7 @@ the routes, fields and codes a phone relies on.
     **Measured on a real Claude Code** by mobile-dev: three unbroken walks
     from an iPhone simulator on a real scratch desktop app (core 219c268,
     2026-11-30 and 12-01), a second meeting taking an agent already in
-    one. It matched the contract. **Not measured on a real app**: a
+    one. It matched the contract. **Not measured on a real app** (OR-187): a
     message sent while the session is still starting and its held copy
     arriving, and a session that never starts. On the real app the session
     had started before the phone's room was open (20 s or more after the
@@ -295,15 +295,11 @@ the routes, fields and codes a phone relies on.
   - **An error row's words are Claude Code's own, without its short code**
     (`errorWords`; site-designer on sim1: "overloaded_error: " stood in
     front of them). The desk's own line keeps "<code>: <words>" (issue #15).
-  - **An agent stands as an error only through the StopFailure hook.** The
-    transcript's `isApiErrorMessage` record files the error turn and sets
-    no state, so on sim1 a record appended by hand made a turn and no row
-    (the first recipe given to desktop-dev, and wrong; the hook's body
-    posted to `/api/ingest` made the row). **Owed, not measured**: whether a
-    host-run `-p` desk with the plugin fires StopFailure on a real API
-    error. If it does not, a real usage limit shows in the conversation and
-    not on Needs you, and the relayed error turn would have to raise the
-    state itself.
+  - **An agent stands as an error through the StopFailure hook, and through
+    the board itself** when a relayed turn carries Claude Code's API error
+    (`api_error`, `applyHostEvent` in src/floor.js, since 0.17.6). A record
+    appended to a transcript by hand on a scratch board before that made a
+    turn and no row; the hook's body posted to `/api/ingest` made the row.
   - How each row type is put on a scratch or real board is in
     **mobile-scratch-board**, "Needs you: one of every row type".
   - Rows: `test:floor` ("Needs you for a phone", and the error row beside
@@ -399,9 +395,9 @@ take `key` (contract `board.mobile`, "send keys"); `keyed()` and
   delivers the retry: that needs a taken request, a lost answer and a
   restart inside the same seconds, and a table would be one more thing a
   backup and a restore carry. Do not move it to the database for tidiness.
-- The board's own page sends no key. Not looked at in 0.19.6, which was the
-  phone's round: whether a page's send whose answer is lost (a guest's
-  window, through the relay) is sent twice by a second press is not read.
+- The board's own page sends a key too, since 0.19.11 (`sendKey` in
+  `src/ui/floor.js`): one for each message typed in a box, kept until the
+  board takes it. A nudge or a pick carries none.
 - Rows: `test:floor` ("attachments", the block after `upload_gone`),
   `test:service` (M2, owner and guest with one key), check.sh; mutants
   `mutants-0-19-6.suite.json`, 13 of 13 caught, the floor ones in 15 s with

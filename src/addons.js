@@ -62,7 +62,7 @@ export const ADDON_FILE_TAKE_MS = Number(process.env.ORCH_ADDON_FILE_TAKE_MS) > 
 
 /**
  * Written first into every view (contract, "the view > how it is shown";
- * measured in Chrome 159 and Electron 45, docs/.private/0.20.md M2): with
+ * measured in Chrome 159 and Electron 45, docs/retired/private/0.20.md M2): with
  * it a frame's fetch, image and WebSocket make no request at all.
  */
 export const VIEW_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';

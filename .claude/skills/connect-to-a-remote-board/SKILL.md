@@ -53,7 +53,7 @@ its "still to do" part as it printed, and the JSON in a code block.
   if that signs in does it start the tunnel, minimized in a window of its
   own (so it outlives this session), with `ExitOnForwardFailure` and
   `ServerAliveInterval=30`. Measured: the refusal (exit 255, no key on the
-  Mac). The start itself has not been run, because no key was on the Mac.
+  Mac). The start itself has not been run, because no key was on the Mac (OR-188).
 - **A key to check** goes in `$env:ORCH_KEY` for the run, never as an
   argument; the helper does an MCP `initialize` with it and says accepted
   (200) or refused (503; 401 from a board before 0.16.0). Measured both on

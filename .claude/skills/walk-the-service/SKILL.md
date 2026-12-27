@@ -134,7 +134,7 @@ and unset every `ORCH_` variable.
    - partner-agent sends one back the same way.
    - Walked by hand in the 0.16.2 staging walk (2026-11-28, coordinator, msg
      5189): every row held, about 5 minutes. The script is that walk written
-     down, and **has not been run as a script yet**. The first run proves it.
+     down, and **has not been run as a script yet** (OR-188). The first run proves it.
    - The receiver's Claude Code may open the file as soon as it arrives. With
      the folder in acceptEdits, that Read raised a prompt only the invitee's
      own window could answer (the owner got `desk_not_yours`, which is right).
@@ -238,7 +238,7 @@ Licensing (About ▸ License with a key) is desktop-dev's walk.
 Read `docs/agents/rounds/0.19.4.md` first; the rules there are costmo's.
 - **Activate takes the seat**, not Share my buildings. The words "Sharing your
   buildings needs a license" in `here-license.mjs` and the order "connect,
-  then share" are 0.19.3's. The script has not been run on 0.19.4.
+  then share" are 0.19.3's. The script has not been run on 0.19.4 (OR-188).
 - A person has two accounts here when they need them: the **subscription**
   (plan key or Connect to appideas.com) and whatever address an **invitation**
   was sent to. Joining a board changes neither the plan nor who is signed in.

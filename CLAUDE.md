@@ -66,16 +66,20 @@ what a session here cost.
 | README, public docs, plans and seats | `public-docs.md`, `rounds/seat-packs.md` |
 | a release | the **lead-a-round** skill, "Conventions" below, `rounds/0.19.2.md` ("Released as") |
 
-What is owed for later versions is in `docs/backlog.md` and, on costmo's Mac,
-`docs/.private/BACKLOG.md`. "Owed" inside a round's note was true that day.
+**Open work is in Jira, project OR, and nowhere else** (costmo, 2026-12-27).
+Read and write it with the **jira-cards** skill. No note, skill, memory or
+comment keeps a list of owed work: a leftover becomes a card the day it is
+found. Finished and stale text is moved whole into `docs/retired/`, never
+struck through, and nothing in there is work. What must not be public goes
+in `docs/retired/private/` (gitignored), a closed round's plan included.
 
 ## Before starting a round
 
-The plan for a round not yet started, and everything put off, are in
-`docs/.private/` on costmo's Mac (gitignored, since this repo is public): a
-file named for the version, and `BACKLOG.md`. Read the plan first, its "Risk
-and reward" and "Not breaking what works" before the items. Nothing in either
-file is started without costmo's word.
+A round opens from its Jira cards. Its plan is in `docs/.private/` on
+costmo's Mac (gitignored, since this repo is public), in a file named for the
+version. Read the plan first, its "Risk and reward" and "Not breaking what
+works" before the items. No card and no plan is started without costmo's
+word.
 
 ## The one rule everything else follows from
 

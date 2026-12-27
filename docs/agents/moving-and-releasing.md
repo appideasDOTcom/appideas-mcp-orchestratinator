@@ -191,10 +191,6 @@ floor on the other instance. Those come by backup and restore, and the
 app's "bring everything over" is built on this route in its own repo. The
 conversations are the folder's and come with it.
 
-Not measured: a chat held in an editor across a release (it followed a
-rebind on one instance in 2026-09; a change of address is the same
-re-read, unwatched), and a host being left that runs an older build.
-
 `two-instances.sh` in **measure-a-real-window** is the rig it was measured
 with (two throwaway instances and a host each, on the window layer), and
 `check-release.mjs` in **verify-ui-change** is the page.

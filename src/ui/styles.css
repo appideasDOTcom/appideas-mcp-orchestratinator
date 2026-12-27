@@ -3092,6 +3092,10 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 .ao-refusal { margin: 12px 0 0; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* The header's popout rows: the tile, then the name. */
 .hpop[data-kind="addons"] { width: 240px; }
+/* However many there are, the heading and the foot stay and the rows scroll. On the rows, not on the popout: that would clip its tip. */
+.hpop[data-kind="addons"]:not([hidden]) { display: flex; flex-direction: column; }
+.hpop[data-kind="addons"] > * { flex: none; }
+.hpop[data-kind="addons"] > .hp-rows { flex: 0 1 auto; min-height: 0; max-height: var(--rows, none); overflow-y: auto; }
 
 /* A view's window (/addon): the bar is the board's, the frame under it is the add-on's. */
 body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--sans); }

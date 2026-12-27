@@ -111,6 +111,12 @@ for f in <changed files>; do diff -u --label a/$f --label b/$f $f $C/$f; done > 
 git apply --check /tmp/<round>/fix.patch    # proves it applies to the base
 ```
 
+**`copy-patch.sh $C <base> <out>` does the last two steps** (0.20.3): new and
+deleted files too, applied to a clean clone, with the file list, the patch's
+sha256, the product's sum and the tree id that QA compares. Read the file list
+before posting. The same patch made by `git add -A` over a copy held seven of
+Claude Code's worktrees.
+
 A reader on Windows who has to commit it applies it with `git apply --cached`:
 onto a checkout with `core.autocrlf` a plain `git apply` leaves mixed line
 endings, and in a repository that is `* -text` they would be committed.
