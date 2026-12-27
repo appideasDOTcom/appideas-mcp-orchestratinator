@@ -176,7 +176,12 @@ typing the floor's name), with the rules on `restoreFloor` in `src/db.js`:
   everywhere but the restore paths (`RESTORE_PATHS` in server.js), and a real
   export is 14 MB: the first rehearsal on real data was refused at the door,
   which the suite's small fixture could not see. check-settings pads its
-  file past 4 MB for that.
+  file past 4 MB for that. The restore paths take 512 MB (128 before
+  0.20.3, which a year of the work record alone passes; QA, #108 M1). That
+  is about the most possible: a body is parsed as one string, and Node's
+  longest is just under it. A guest and another site are refused before the
+  file is parsed; a larger limit keeps that order. The owner's own page has
+  no key to check, so nothing can be asked of it first.
 - **Names here win** (`agent_profile` is per agent): taken only for an agent
   with none here.
 

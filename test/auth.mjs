@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readdirSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -65,6 +66,19 @@ const postApi = async (path, body, headers = {}) =>
     body: JSON.stringify(body),
   }));
 const postAdmin = (path, body, headers = {}) => postApi(`/api/admin/${path}`, body, headers);
+
+/**
+ * A request that says its body is `size` bytes and sends one: what is refused
+ * before its body is read is answered, and what is read first is not (null).
+ */
+const unsent = (url, headers, size) => new Promise((done) => {
+  const rq = httpRequest(url, { method: 'POST', agent: false, headers: { 'content-type': 'application/json', ...headers, 'content-length': size } }, (r) => {
+    let t = ''; r.on('data', (c) => { t += c; }).on('end', () => { clearTimeout(late); rq.destroy(); let j = null; try { j = JSON.parse(t); } catch { /* read as null */ } done([r.statusCode, j?.code ?? j?.error ?? null]); });
+  });
+  const late = setTimeout(() => { rq.destroy(); done(null); }, 1500);
+  rq.on('error', () => { /* its end is one of the two above */ });
+  rq.write('{');
+});
 
 const server = spawn('node', ['src/server.js'], {
   env: {
@@ -416,6 +430,29 @@ try {
     eq([refused.status, refused.json.code], [409, 'floor_newer_here'], 'a floor here that holds something the file does not is refused');
     assert(/nothing was restored.*1 thing on far-floor the file does not: message #\d+/.test(refused.json.error ?? ''), `in words that name what would be lost — ${refused.json.error}`);
     eq((await (await get('/api/admin/backup')).json()).tables.messages.filter((m) => m.channel === FAR).length, before, 'and nothing changed');
+  }
+
+  console.log('\na large backup file');
+  {
+    const MB = 1048576;
+    const paths = ['restore', 'restore-floor', 'floors'].map((p) => `${HOST}/api/admin/backup/${p}`);
+    // 135 MB: a year of the work record alone (QA, #108 M1). Spaces, which a JSON body may end in.
+    const doc = await (await get('/api/admin/backup')).json();
+    const big = await json(await fetch(paths[2], { method: 'POST', headers: { 'content-type': 'application/json' }, body: `${JSON.stringify({ backup: doc })}${' '.repeat(135 * MB)}` }));
+    eq([big.status, big.json.floors?.length > 0], [200, true], 'a file of 135 MB is read');
+    const each = (headers, size) => Promise.all(paths.map((p) => unsent(p, headers, size)));
+    // Sent whole, a piece at a time: the parser answers a file over its limit once it has let all of it go by.
+    const over = await new Promise((done, fail) => {
+      const rq = httpRequest(paths[0], { method: 'POST', agent: false, headers: { 'content-type': 'application/json', 'content-length': 513 * MB } }, (r) => { let t = ''; r.on('data', (c) => { t += c; }).on('end', () => done([r.statusCode, t])); });
+      rq.on('error', fail);
+      const piece = Buffer.alloc(27 * MB, ' ');
+      let left = 19;
+      const more = () => { if (left-- > 0) rq.write(piece, more); else rq.end(); };
+      more();
+    });
+    eq(over, [413, '{"error":"larger than 512 MB","code":"too_large"}'], 'one over 512 MB is refused with a code and the size, not a page of HTML');
+    eq(await each({ origin: 'https://evil.example' }, 200 * MB), Array(3).fill([403, 'cross-origin admin request refused']), 'another site is refused on all three routes before its file is read');
+    eq(await each({}, 200 * MB), [null, null, null], '(the board\'s own page is not: its file is being waited for)');
   }
 
   console.log('\naudit trail');

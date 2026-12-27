@@ -183,9 +183,13 @@ export function canOf(manifest) {
   ];
 }
 
-/** An ISO time off a request as SQLite's own text, UTC to the millisecond, or null. */
+/**
+ * An ISO time off a request as SQLite's own text, UTC to the millisecond, or
+ * null. One with no zone is null: it would be read in the zone of the
+ * computer the board is on, which is not the view's to know (QA, #108 L1).
+ */
 function sqlTime(v) {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(v)) return null;
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/.test(v)) return null;
   const at = Date.parse(v);
   return Number.isFinite(at) ? { at, text: new Date(at).toISOString().replace('T', ' ').replace('Z', '') } : null;
 }

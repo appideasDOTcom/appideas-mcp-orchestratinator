@@ -2822,11 +2822,17 @@ try {
       const tiny = join(realpathSync(FIX), 'tiny');
       mkdirSync(tiny);
       writeFileSync(join(tiny, 'connector.js'), "const l = '{\"a\":1}\\n'.repeat(8000); const go = () => { while (process.stdout.write(l)); process.stdout.once('drain', go); }; go();");
+      // Up to three tries: read to the limit in one turn it stands still every
+      // time, and a loaded computer only sometimes (273 ms once, QA's #108 H1).
       let stood = 0;
-      let last = performance.now();
-      const watch = setInterval(() => { const at = performance.now(); stood = Math.max(stood, at - last); last = at; }, 5);
-      const held = await converse({ ...connectorCommand(process.execPath, tiny, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
-      clearInterval(watch);
+      let held = null;
+      for (let i = 0; i < 3 && !(stood > 0 && stood < 150); i++) {
+        stood = 0;
+        let last = performance.now();
+        const watch = setInterval(() => { const at = performance.now(); stood = Math.max(stood, at - last); last = at; }, 5);
+        held = await converse({ ...connectorCommand(process.execPath, tiny, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
+        clearInterval(watch);
+      }
       assert(/wrote more than 32 MB/.test(held.error) && stood > 0 && stood < 150, 'and this process went on meanwhile: what it writes is read a little at a time', [held, Math.round(stood)]);
     }
   }

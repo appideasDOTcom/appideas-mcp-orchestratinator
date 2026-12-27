@@ -69,6 +69,18 @@ const getWithBody = (url, headers, body) => new Promise((done, fail) => {
   });
   rq.on('error', fail); rq.end(text);
 });
+/**
+ * A request that says its body is `size` bytes and sends one: what is refused
+ * before its body is read is answered, and what is read first is not (null).
+ */
+const unsent = (url, headers, size) => new Promise((done) => {
+  const rq = httpRequest(url, { method: 'POST', agent: false, headers: { 'content-type': 'application/json', ...headers, 'content-length': size } }, (r) => {
+    let t = ''; r.on('data', (c) => { t += c; }).on('end', () => { clearTimeout(late); rq.destroy(); let j = null; try { j = JSON.parse(t); } catch { /* read as null */ } done([r.statusCode, j?.code ?? j?.error ?? null]); });
+  });
+  const late = setTimeout(() => { rq.destroy(); done(null); }, 1500);
+  rq.on('error', () => { /* its end is one of the two above */ });
+  rq.write('{');
+});
 const mcpPost = (base, channel, agent, body) => fetch(`${base}/mcp`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': channel, 'x-agent': agent },
@@ -791,6 +803,9 @@ try {
     };
     eq(await scope('POST', '/api/admin/building/create', { name: 'Mine' }), 'relay_guest_scope', 'building admin: refused');
     eq(await scope('GET', '/api/admin/backup'), 'relay_guest_scope', 'a backup: refused');
+    const files = (who) => Promise.all(['restore', 'restore-floor', 'floors'].map((p) => unsent(`${B}/api/admin/backup/${p}`, sign(who), 200 * 1048576)));
+    eq(await files(guest()), Array(3).fill([403, 'relay_guest_scope']), 'a 200 MB file to any of the three restore routes: refused before it is read');
+    eq(await files(owner()), [null, null, null], '(the owner\'s is waited for)');
     // A new team makes the owner's host create folders and write files, and
     // only the route's own line refuses a guest (no scope rule reaches it;
     // QA's #82 review, 0.17.11).

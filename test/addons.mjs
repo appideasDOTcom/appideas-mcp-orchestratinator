@@ -2224,6 +2224,15 @@ try {
       await post('/api/addons/remove', { id: 'wide' });
       const bad = async (q, field) => { const r = await read(q); return [code(r), r.body?.field ?? null].join() === [400, 'bad_request', field].join(); };
       assert(await bad({ what: 'desks' }, 'what') && await bad({ from: 'yesterday' }, 'from') && await bad({ to: '1766800000' }, 'to') && await bad({ cursor: '-1' }, 'cursor') && await bad({ cursor: 'x' }, 'cursor'), 'a record there is none of, a time that is not one and a cursor that is no number: bad_request, with the field');
+      // No zone: it was read in the zone of the board's computer (QA, #108 L1), so the wrong hours came back anywhere but UTC.
+      const bare = (ms) => new Date(ms).toISOString().slice(0, 19);
+      assert(await bad({ from: bare(Date.now() - 3600_000) }, 'from') && await bad({ to: bare(Date.now()) }, 'to') && await bad({ to: bare(Date.now()).slice(0, 16) }, 'to'), 'a time with no zone is refused, bad_request with the field');
+      // The same hour written at +01:00 and at -05:30 is the same hour.
+      const hour = [Date.now() - 3600_000, Date.now() + 60_000];
+      const at = (ms, zone, mins) => `${new Date(ms + mins * 60_000).toISOString().slice(0, -1)}${zone}`;
+      const idsAt = async (f) => (await read({ from: f(hour[0]), to: f(hour[1]) })).body.rows?.map((r) => r.id);
+      const inZ = await idsAt((ms) => new Date(ms).toISOString());
+      eq([inZ?.length > 0, await idsAt((ms) => at(ms, '+01:00', 60)), await idsAt((ms) => at(ms, '-05:30', -330))], [true, inZ, inZ], 'a time with an offset is taken: the rows its Z form gives');
       eq([code(await read({ from: now, to: new Date(Date.now() - 1000).toISOString() })), code(await read({ from: new Date(Date.now() - 367 * 86_400_000).toISOString(), to: now })), code(await read({ from: new Date(Date.now() - 366 * 86_400_000).toISOString(), to: new Date(Date.now() - 1000).toISOString() })), code(await get('/api/addons/read?id=ghost&what=work')), code(await get('/api/addons/read?what=work'))], [[400, 'bad_range'], [400, 'bad_range'], [200, null], [404, 'addon_unknown'], [400, 'bad_request']], 'to before from, and more than 366 days: bad_range; 366 days is answered; an id that is not added, and none, are refused as on every route');
       // A span that crosses an end of what was asked for is given whole.
       await state('alpha', 'working');
