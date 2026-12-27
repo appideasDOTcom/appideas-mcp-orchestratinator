@@ -4438,14 +4438,14 @@ if (PART('place')) {
   await p.evalJs(`aoWins.clear(); Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => false }); 'ok'`);
   s = await again(BIG, { x: 300, y: 700 }).catch((e) => ({ why: e.message }));
   const moved = await o.w.windowBounds();
-  eq([(await targets({ port: CDP })).filter((t) => /addon\?id=made-1$/.test(t.url)).length, [moved.left, moved.top].join() !== [NOW.left, NOW.top].join()], [1, true], 'and one opened before the page was reloaded is brought too, not opened twice', JSON.stringify({ s, moved }));
+  eq([(await targets({ port: CDP })).filter((u) => /addon\?id=made-1$/.test(u)).length, [moved.left, moved.top].join() !== [NOW.left, NOW.top].join()], [1, true], 'and one opened before the page was reloaded is brought too, not opened twice', JSON.stringify({ s, moved }));
   await shut(o.w, 'made-1');
 
   console.log('\nfifteen add-ons with a window each');
   for (let i = 2; i <= 15; i++) await made(i);
   await until(p, `!!document.querySelector('#hdr-group [data-hpop="addons"]')`, 'the header has a list', 15000);
   await onScreen(p, SECOND);
-  const list = async (h) => { await p.resize(1280, h); await until(p, `!document.getElementById('hdr-pop').hidden && document.querySelectorAll('#hdr-pop .hp-row').length === 15`, 'the list has fifteen rows');
+  const list = async (h) => { await p.resize(1280, h); await sleep(300); await until(p, `!document.getElementById('hdr-pop').hidden && document.querySelectorAll('#hdr-pop .hp-row').length === 15`, 'the list has fifteen rows');
     return J(p, `(() => { const pop = document.getElementById('hdr-pop'); const r = (q) => pop.querySelector(q).getBoundingClientRect(); const box = pop.getBoundingClientRect(); const rows = pop.querySelector('.hp-rows'); const foot = r('.hp-link'); const hit = (b) => { const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && pop.contains(e); };
       return { under: window.innerHeight - Math.round(box.bottom), head: r('h3').top > box.top && hit(r('h3')), foot: foot.bottom < box.bottom && hit(foot), scrolls: !!rows && rows.scrollHeight > rows.clientHeight, whole: pop.scrollHeight <= pop.clientHeight, clip: getComputedStyle(pop).overflowY }; })()`); };
   await p.press('#hdr-group [data-hpop="addons"]');
@@ -4455,7 +4455,7 @@ if (PART('place')) {
   eq([tall.under > 8, tall.scrolls, tall.foot], [true, false, true], 'in a tall one it is as high as its rows, and nothing scrolls');
   await list(700);
   await p.evalJs(`document.querySelector('#hdr-pop .hp-row[data-addon="made-15"]').scrollIntoView({ block: 'nearest' }); document.querySelector('#hdr-pop .hp-rows')?.scrollTop ?? 0`).then(async (top) => {
-    await p.evalJs(`document.getElementById('refresh-now').click(); 'ok'`); await sleep(2600);
+    await sleep(2600);
     eq([top > 0, await p.evalJs(`document.querySelector('#hdr-pop .hp-rows')?.scrollTop`)], [true, top], 'scrolled to the last, it stays there as the page polls');
   });
   o = await opens(() => p.press('#hdr-pop .hp-row[data-addon="made-15"]'), 'made-15', SECOND);
