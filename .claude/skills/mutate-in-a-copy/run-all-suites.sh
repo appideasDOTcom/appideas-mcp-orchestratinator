@@ -6,7 +6,7 @@
 #   run-all-suites.sh [<copy>] [--from <port>]     # copy: $TMPDIR/all-suites.<pid>, ports from 9700
 #
 # It is the release's full run (CLAUDE.md, "Conventions") and counts as it.
-# 0.20.5, 2026-12-27: 23 runs, 9.5 minutes, load 5 to 16. test:host is the
+# 0.20.5: 23 runs, 9.5 to 12 minutes, load 3 to 16. test:host is the
 # longest and decides the time. Four lists, not more: past that the timing
 # rows of host and floor go red on this Mac.
 #
