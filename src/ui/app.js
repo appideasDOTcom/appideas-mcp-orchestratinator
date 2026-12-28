@@ -648,7 +648,7 @@ async function hdrIcons() {
   hdrIconsOut++;
   let list = null;
   try {
-    const res = await fetch('./api/addons', { cache: 'no-store' });
+    const res = await fetch('./api/addons', { cache: 'no-store', signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
     const json = await res.json().catch(() => ({}));
     if (res.ok && Array.isArray(json.addons)) list = json.addons;
   } catch { /* the rows keep their letters */ }
@@ -2945,9 +2945,12 @@ function aoFolded() { try { return localStorage.getItem(AO_FOLD_KEY) === '1'; } 
 /** "0.21" for 0.21.0, as the designer writes it; any other version as it is. */
 const aoVer = (v) => String(v ?? '').replace(/^(\d+\.\d+)\.0$/, '$1');
 const aoRow = (id) => ao.list?.find((r) => r.id === id) ?? null;
+/** No request here waits for good: past the board's own longest wait on a computer (ADDON_ADD_WAIT_MS, 40 s) nothing is coming. */
+const AO_LIMIT_MS = 60_000;
+const aoLimit = (signal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(AO_LIMIT_MS)]) : AbortSignal.timeout(AO_LIMIT_MS));
 const aoPost = async (path, body, { signal } = {}) => {
   try {
-    const res = await fetch(`./api/addons/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+    const res = await fetch(`./api/addons/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: aoLimit(signal) });
     return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
   } catch { return { ok: false, status: 0, json: {} }; }
 };
@@ -3307,7 +3310,10 @@ function aoFloorsHtml({ what, id = '', all, ticked, held = false, shared = new S
 /** The upper part of a card: icon, name, "by <author>"; under them the list's description, and a line of its own. */
 function aoTopHtml(r, { id, letter = false, sum = '', link = false, under = '' }) {
   const a = r.author ?? {};
-  const by = a.name ? (link && a.url ? `<a class="ac-lk" id="${id}-by" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>` : esc(a.name)) : '';
+  // An https address or no link, by this page's own look at it: esc() makes
+  // a value safe in the attribute and says nothing of where it goes.
+  const https = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
+  const by = a.name ? (link && https(a.url) ? `<a class="ac-lk" id="${id}-by" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>` : esc(a.name)) : '';
   return `<div class="ac-top">
       <div class="ac-hd">${aoTile(r, { big: true, letter })}<div class="ac-id"><div class="ac-nm" title="${esc(r.name)}">${esc(r.name)}</div>${by ? `<div class="ac-by">by ${by}</div>` : ''}</div></div>
       ${sum ? `<div class="ac-sum">${esc(sum)}</div>` : ''}${under}
@@ -3585,7 +3591,7 @@ async function aoRead() {
   let res;
   let json = {};
   try {
-    res = await fetch(`./api/addons${asks ? '?shared=1' : ''}`, { cache: 'no-store' });
+    res = await fetch(`./api/addons${asks ? '?shared=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
     json = await res.json().catch(() => ({}));
   } catch { return; }
   // Not this viewer's (a guest), or a board from before add-ons: no section.
@@ -3941,10 +3947,12 @@ function aoSeen() {
   aoHosts();
 }
 
+/** How long the list is waited for: the board's own limit on GitHub is 10 s (LIST_WAIT_MS, src/addon-list.js). */
+const AO_LIST_MS = 15_000;
 /** Ask the board for the list: `{ list }`, or `{ code }` when it has none to give. `held`: only the copy it has, which asks GitHub nothing. */
 async function aoListFetch({ held = false, fresh = false } = {}) {
   try {
-    const res = await fetch(`./api/addons/list${held ? '?held=1' : fresh ? '?fresh=1' : ''}`, { cache: 'no-store' });
+    const res = await fetch(`./api/addons/list${held ? '?held=1' : fresh ? '?fresh=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(AO_LIST_MS) });
     const json = await res.json().catch(() => null);
     if (res.ok && Array.isArray(json?.list)) return { list: json.list };
     return { code: json?.code === 'list_invalid' ? 'list_invalid' : 'list_unreachable' };
@@ -4710,8 +4718,13 @@ function aoHush() {
   aoDraw();
 }
 
+/** How long after "Remove …?" is drawn its Confirm takes no press: it stands where Remove was, and the second press of a double one removed the add-on. */
+const AO_CONFIRM_MS = 600;
+
 function aoClick(e) {
-  aoHush();
+  // Not at a press on a box: the draw would put the box back before its own
+  // change is read, and the press did nothing (aoChange does it instead).
+  if (!(e.target.tagName === 'INPUT' && (e.target.type === 'checkbox' || e.target.type === 'radio'))) aoHush();
   const b = e.target.closest('[data-ao]');
   if (!b || b.disabled) return;
   const d = b.dataset;
@@ -4745,9 +4758,9 @@ function aoClick(e) {
       ao.focus = `ao-rep-${d.id}-${d.key}`;
       aoDraw();
       break;
-    case 'remove': ao.confirm = d.id; ao.focus = `ao-rm-no-${d.id}`; aoDraw(); break;
+    case 'remove': ao.confirm = d.id; ao.confirmAt = performance.now(); ao.focus = `ao-rm-no-${d.id}`; aoDraw(); break;
     case 'remove-no': ao.confirm = null; ao.focus = `ao-rm-${d.id}`; aoDraw(); break;
-    case 'remove-yes': aoRemove(d.id); break;
+    case 'remove-yes': if (performance.now() - (ao.confirmAt ?? 0) >= AO_CONFIRM_MS) aoRemove(d.id); break;
     case 'check': aoCheck(d.id); break;
     case 'signin': aoSignIn(d.id); break;
     case 'update': aoUpdate(b); break;
@@ -4785,6 +4798,8 @@ function aoChange(e) {
   const t = e.target.closest?.('[data-ao]');
   if (!t) return;
   const s = ao.setup;
+  // Before what this change says, with the box as it was pressed put back in it.
+  if (t.type === 'checkbox') { const on = t.checked; aoHush(); t.checked = on; }
   switch (t.dataset.ao) {
     // Drawn at once and sent; the board's answer is the row as it now is.
     case 'on': aoSet(t.dataset.id, { on: t.checked }, (r) => { r.on = t.checked; }); break;

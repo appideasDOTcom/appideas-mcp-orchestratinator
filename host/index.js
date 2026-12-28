@@ -3387,6 +3387,8 @@ async function main() {
   // here: the next run's leftoverDesks is for that.
   process.on('exit', () => {
     for (const d of host.desks.values()) { try { d.proc?.kill('SIGTERM', { sync: true }); } catch { /* gone */ } }
+    // And the add-ons' connectors: a kept one may go on with its input closed.
+    try { host.addons.endNow(); } catch { /* gone */ }
     try { C.endProbes({ sync: true }); } catch { /* gone */ }
   });
   // And when the process that started it says so, which is the only stop

@@ -404,7 +404,26 @@ const redrawn = await m.waitFor(`document.querySelector('.m-part[data-for-agent=
 ok(redrawn && (await boxOf('dee')).focused, 'the row of boxes redrawn under it (Bo starts working) leaves the focus on Dee\'s box', JSON.stringify({ redrawn, box: await boxOf('dee') }));
 await fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },
   body: JSON.stringify({ channel: 'lab', agent: 'bo', session_id: 'sess-bo', hook_event_name: 'Stop', cwd: '/repo/bo' }) });
+const placed = `(() => JSON.stringify([...document.querySelectorAll('.m-part, .m-part button:not(.m-pill)')].map((n) => { const r = n.getBoundingClientRect(); return [n.closest('.m-part').dataset.forAgent, n.dataset.act, r.x, r.y, r.width].join(); })))()`;
+const placedWorking = await m.evalJs(placed);
 await m.waitFor(`!document.querySelector('.m-part[data-for-agent="bo"]').classList.contains('s-working')`, { timeout: 8000 }).catch(() => {});
+// Jira OR-194: a box that narrowed with its state word put the next agent's ✕ under a press on its name.
+ok(await m.evalJs(placed) === placedWorking, 'Bo goes from working to idle, and no box and no button in the row has moved', `${placedWorking} → ${await m.evalJs(placed)}`);
+const movedBy = JSON.parse(await m.evalJs(`(() => {
+  // Every word, "hidden", and every badge, put on Bo's box one after another and read before the page draws again.
+  const all = () => ${placed};
+  const box = document.querySelector('.m-part[data-for-agent="bo"]'); const html = box.innerHTML; const cls = box.className; const was = all(); const moved = [];
+  const as = (name, fn) => { fn(); if (all() !== was) moved.push(name); box.innerHTML = html; box.className = cls; };
+  for (const [w, c] of [['needs you', 's-needs-you'], ['working', 's-working'], ['idle', 's-here'], ['waiting', 's-here'], ['away', 's-away'], ['reopening…', 's-away']]) as(w, () => { box.className = 'm-part ' + c; box.querySelector('.m-state').textContent = w; });
+  as('hidden', () => { box.classList.add('m-off'); box.querySelector('.m-state').insertAdjacentHTML('afterend', '<span class="m-off-word">hidden</span>'); });
+  const pill = (c, t) => '<button type="button" class="m-pill m-pill-' + c + '">' + t + '</button>';
+  for (const [n, l] of [['unread', pill('unread', '✉ 3')], ['three badges', pill('unread', '✉ 128') + pill('tasks', '☰ 12') + pill('claimed', '☑ 2')], ['claimed', pill('claimed', '☑ 1')]]) as(n, () => { box.querySelectorAll('.m-pill').forEach((x) => x.remove()); box.querySelector('.m-row-badges').insertAdjacentHTML('afterbegin', l); });
+  as('no badge', () => box.querySelectorAll('.m-pill').forEach((x) => x.remove()));
+  return JSON.stringify({ moved, back: all() === was });
+})()`));
+ok(!movedBy.moved.length && movedBy.back, 'nor does any state word, "hidden" or badge on Bo\'s box move a box or a button', JSON.stringify(movedBy));
+const spill = JSON.parse(await m.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part')].filter((p) => { const r = p.getBoundingClientRect(); return [...p.querySelectorAll('button, .m-state')].some((n) => { const b = n.getBoundingClientRect(); return b.right > r.right || b.bottom > r.bottom; }); }).map((p) => p.dataset.forAgent))`));
+ok(!spill.length, 'and everything in each box is inside it', JSON.stringify(spill));
 await m.press('.m-part[data-for-agent="cy"] .m-row-name b');
 now = await rows();
 const was = all0.map((r) => r.key);

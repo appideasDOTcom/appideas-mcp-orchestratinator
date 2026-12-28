@@ -1831,6 +1831,7 @@ await pressed(a, '#ao-press-trello');
 await pressed(a, '#ao-rm-trello');
 // A Remove the board does not take (only the board can fail one: the answer is given by the check).
 await answerNext(a, '/api\\/addons\\/remove/', 500, {});
+await sleep(700);   // (past the moment in which Confirm takes no press)
 await pressed(a, '#ao-rm-yes-trello');
 await until(a, `document.querySelector('#ao-ask-trello')?.textContent === 'Not removed. Try again.'`, 'the foot says it was not removed');
 eq([await J(a, `[...document.querySelectorAll('#ao-ft-trello button')].map((b) => [b.textContent, b.disabled])`), (await rowOf('trello')) !== null, await inText(a, '#ao-ask-trello')], [[['Cancel', false], ['Confirm', false]], true, true],
@@ -4136,6 +4137,73 @@ if (PART('feet')) {
     await waitFor(async () => (await api('/api/addons')).body?.can_add?.some((x) => x.host_id === 'studio'), 'Studio Mac can take an add-on again');
   }
   eq(got, got.map(([n]) => [n, false, true, true, true, true]), `closed, beside another, each holds its line and its buttons whole: ${got.map(([n]) => n).join(', ')}`);
+  await b.close();
+}
+
+/* =====================================================================
+ * What a press does, as an outside review found it on 0.20.4 (0.20.5): a
+ * box pressed while a line stands, a double press on Remove, a list that
+ * never answers, and an author's address that is not https.
+ * ===================================================================== */
+
+if (PART('press')) {
+  console.log('\na press while something is said, and one press too many');
+  await fresh();
+  await addFile('trello', { floors: ['site-rebuild', 'docs-site'] });
+  const b = await openBrowser();
+  await until(b, `!!document.querySelector('#ao-trello')`, 'its card', 15000);
+  const on = async () => [await b.evalJs(`document.querySelector('#ao-sw-trello').checked`), (await rowOf('trello')).on];
+  await answerNext(b, '/api\\/addons\\/set/', 500, {});
+  await b.press('#ao-sw-trello');
+  await noteIs(b, 'trello', null, 'Not saved. Try again.');
+  await b.press('#ao-sw-trello');
+  await waitFor(async () => (await rowOf('trello')).on === false, 'the board has it off', 5000).catch(() => {});
+  await until(b, `!document.querySelector('#ao-note-trello')`, 'the line is gone').catch(() => {});
+  eq([await on(), await has(b, '#ao-note-trello')], [[false, false], false], 'the switch pressed again after "Not saved. Try again." does what it says: it is off, on the board too, and the line is gone');
+  await b.press('#ao-sw-trello');
+  await waitFor(async () => (await rowOf('trello')).on === true, 'on again', 5000).catch(() => {});
+  if (!(await has(b, '#ao-body-trello'))) await pressed(b, '#ao-press-trello');
+  await answerNext(b, '/api\\/addons\\/set/', 500, {});
+  await b.press('#ao-sw-trello');
+  await noteIs(b, 'trello', null, 'Not saved. Try again.');
+  await pressed(b, '#ao-fl-trello input[data-floor="mobile-app"]');
+  await waitFor(async () => (await rowOf('trello')).floors.length === 3, 'the board has the floor', 5000).catch(() => {});
+  eq([(await rowOf('trello')).floors.slice().sort(), await b.evalJs(`document.querySelector('#ao-fl-trello input[data-floor="mobile-app"]').checked`)], [['docs-site', 'mobile-app', 'site-rebuild'], true], 'and so does a floor\'s box, pressed while another line stands');
+
+  // Remove, pressed twice as a double press is: Confirm is drawn where it was.
+  await b.evalJs(`document.querySelector('#ao-rm-trello').scrollIntoView({ block: 'center' })`);
+  await settle(b);
+  const under = await J(b, `(() => { const q = document.querySelector('#ao-rm-trello').getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; })()`);
+  const twice = await b.evalJs(`(() => { const at = () => document.elementFromPoint(${under[0]}, ${under[1]}); at().click(); const second = at(); second.click(); return second.id; })()`);
+  await sleep(1200);
+  eq([twice, (await rowOf('trello')) !== null, await text(b, '#ao-ask-trello')], ['ao-rm-yes-trello', true, 'Remove Trello?'], 'Remove pressed twice at once removes nothing: Confirm stands under the pointer, and the question is asked');
+  await pressed(b, '#ao-rm-yes-trello');
+  await waitFor(async () => (await rowOf('trello')) === null, 'removed', 10000);
+  ok(true, 'and a press on Confirm after that removes it');
+
+  // An author's address is a link only when it is https (Jira OR-33): the board refuses another, and this page does not rest on it.
+  await addFile('jira', { floors: ['site-rebuild'] });
+  const man = JSON.parse(db.prepare(`SELECT manifest FROM addons WHERE id = 'jira'`).get().manifest);
+  const links = [];
+  for (const url of ['https://example.com/dana', 'http://example.com/dana', 'javascript:alert(1)', 'nonsense']) {
+    db.prepare(`UPDATE addons SET manifest = ? WHERE id = 'jira'`).run(JSON.stringify({ ...man, author: { ...man.author, url } }));
+    const c = await openBrowser();
+    await until(c, `!!document.querySelector('#ao-jira')`, 'the card', 15000);
+    if (!(await has(c, '#ao-body-jira'))) await pressed(c, '#ao-press-jira');
+    await until(c, `!!document.querySelector('#ao-body-jira')`, 'open');
+    links.push([await text(c, '#ao-jira .ac-by'), await c.evalJs(`document.querySelector('#ao-jira-by')?.getAttribute('href') ?? null`)]);
+    await c.close();
+  }
+  eq(links, [['by Dana Reyes', 'https://example.com/dana'], ['by Dana Reyes', null], ['by Dana Reyes', null], ['by Dana Reyes', null]], 'an author\'s https address is a link; http, javascript: and one that is no address are the name alone');
+
+  // The list's read never settles (it ends only when the page itself gives it up).
+  const hang = await b.beforeLoad(`(() => { const f = window.fetch; window.fetch = function (u, o) { if (/api\\/addons\\/list/.test(String(u && u.url ? u.url : u))) return new Promise((yes, no) => { o?.signal?.addEventListener('abort', () => no(o.signal.reason)); }); return f.call(this, u, o); }; })()`);
+  await reload(b);
+  await b.cmd('Page.removeScriptToEvaluateOnNewDocument', { identifier: hang });
+  await until(b, `!!document.querySelector('#al-state')`, 'the list is being read');
+  const wait = await listState(b);
+  await until(b, `!!document.querySelector('#al-state[data-state="unreachable"]')`, 'given up', 24000).catch(() => {});
+  eq([wait[0] !== 'unreachable', await listState(b)], [true, ['unreachable', "Can't reach the list.", 'Try again', false]], 'a list that never answers is not waited for past 15 s: "Can\'t reach the list." with Try again, as for any it cannot reach');
   await b.close();
 }
 

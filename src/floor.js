@@ -4704,7 +4704,8 @@ function applyHostEvent(store, live, hostId, ev) {
       if (s !== 'working' && s !== 'idle') break;
       live.hostSaid.set(key, s);
       if (s === 'idle') {
-        if (live.pending.get(key)?.host_ask) break;
+        // Its figures are the turn's all the same (a subagent's ask stands on after it).
+        if (live.pending.get(key)?.host_ask) { store.noteUsage?.(channel, agent, ev.usage ?? null); break; }
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
       }
       // A turn that starts ends the error before it. The plugin's
@@ -4742,7 +4743,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // this opens it (a no-op with one open, or with no add-on reading).
       // With a prompt standing it is a wait that is opened: the turn is on,
       // and it is a person it waits for.
-      if (s === 'working' && (desk.state === s || live.pending.get(key))) store.noteWork?.(channel, agent);
+      // And an idle one with an error standing is waiting on, which nothing
+      // else would say after a restart.
+      if (desk.state === s || live.pending.get(key)) store.noteWork?.(channel, agent);
       if (desk.state === s || live.pending.get(key)) break;
       // Never over offline: a desk the host stopped naming went offline at
       // its registration, and a turn said in the same events before the
@@ -5892,9 +5895,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
-  // The work record's `ask` (src/db.js noteWork): a question is told from a
-  // permission by the standing prompt's tool, as everywhere here.
-  store.workAsk?.((channel, agent) => (live.pending.get(deskKey(channel, agent))?.tool === 'AskUserQuestion' ? 'question' : 'permission'));
+  // The work record's `ask` (src/db.js noteWork): whether a prompt stands on
+  // the desk, and which: a question is told from a permission by its tool,
+  // as everywhere here.
+  store.workAsk?.((channel, agent) => { const p = live.pending.get(deskKey(channel, agent)); return p ? (p.tool === 'AskUserQuestion' ? 'question' : 'permission') : null; });
   // Each host's clock as it said it last (0.19.9): after a restart its held
   // events arrive before its registration does, and were bounded by the
   // board's now meanwhile, so a host running ahead had its work clamped back
@@ -6097,6 +6101,21 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // operator's host runs.
       if (!hostMayHold(hostGuest, hostId, channel, agent)) continue;
       if (hostGuest) store.setDeskOperator(channel, agent, hostGuest.op, hostGuest.name);
+      // A host that was ended outright says nothing of the desk's Claude Code
+      // ending, and the next one's first word is this: the process that asked
+      // is not the desk's any more. Said as the holder change it is, before
+      // the row forgets which process that was, so its prompts go with it
+      // (case 'holder'): one stood on the desk for good otherwise, answered by
+      // nobody, and was counted as waiting until the board was restarted.
+      const held = store.hostedDesk(channel, agent);
+      if (held?.host_id === hostId && String(held.window_id ?? '').startsWith('proc:') && held.window_id !== str(d?.window)) {
+        // Nothing runs its conversation now: the turn it was in is over too.
+        if (!str(d?.window) && !Number(d?.outside_pid) && ['working', 'awaiting'].includes(held.state)) store.setHostedState(channel, agent, 'idle');
+        applyHostEvent(store, live, hostId, {
+          type: 'holder', channel, agent, holder: str(d?.window) ? 'floor' : Number(d?.outside_pid) ? 'editor' : null,
+          window: str(d?.window), pid: Number(d?.outside_pid) || null, window_open: str(d?.window_open), holders: Number(d?.holders) || 0,
+        });
+      }
       store.hostDesk(channel, agent, hostId, cwd, {
         windowId: str(d?.window),
         outsidePid: Number(d?.outside_pid) || null,

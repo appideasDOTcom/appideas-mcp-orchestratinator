@@ -1,0 +1,15 @@
+[
+  ["a line costs only its length", "addon-host", "host/addons.js", "      turn += LINE_COSTS;\n", ""],
+  ["every line is parsed", "addon-host", "host/addons.js", "if (!/^\\s*\\{/.test(line)) return null; try", "try"],
+  ["no file handle ends the host (one call)", "addon-host", "host/addons.js", "    if (!child.stdin) { child.once('error', (err) => resolve({ ok: false, why: 'spawn', error: err.message, said: null })); return; }\n", ""],
+  ["no file handle ends the host (a kept copy)", "addon-host", "host/addons.js", "    if (!child.stdin) { child.once('error', (err) => { warn(`add-on ${this.id}: its connector could not be started for an event", "    if (false) { child.once('error', (err) => { warn(`add-on ${this.id}: its connector could not be started for an event"],
+  ["stderr has no limit (one call)", "addon-host", "host/addons.js", "stderr = (stderr + d).slice(-4000); counted(d); });", "stderr = (stderr + d).slice(-4000); });"],
+  ["stderr has no limit (a kept copy)", "addon-host", "host/addons.js", "c.spoke = Date.now(); counted(d); });", "c.spoke = Date.now(); });"],
+  ["a slow call ends the others with it", "addon-host", "host/addons.js", "if (c.slow && !c.talks) this.end(", "if (c.slow) this.end("],
+  ["a slow copy is given more", "addon-host", "host/addons.js", "!this.copy.ended && !this.copy.slow; }", "!this.copy.ended; }"],
+  ["an old line is said of a new fault", "addon-host", "host/addons.js", "said: !c.own && !(c.spoke >= began) ? null : ", "said: "],
+  ["a secret in the reason is logged", "addon-host", "host/addons.js", "ended: ${blanked(c.why, this.secrets?.() ?? [])}", "ended: ${c.why}"],
+  ["nothing is killed at an exit", "addon-host", "host/addons.js", "try { child.kill('SIGKILL'); } catch { /* gone */ } } }", "try { child.pid; } catch { /* gone */ } } }"],
+  ["a start is told twice", "addon-host", "host/desk.js", "if (began) this.tell('work.started');", "this.tell('work.started');"],
+  ["the figures name no turn", "addon-host", "host/desk.js", "{ usage: { ...usage, turn: randomUUID() } }", "{ usage }"]
+]

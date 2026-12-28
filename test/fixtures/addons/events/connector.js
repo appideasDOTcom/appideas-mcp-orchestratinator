@@ -15,10 +15,12 @@
 //   leave   answers, and exits when it is written its first event
 //   flood   writes short lines without end from its start (and with
 //           EVENTS_QUIET=1, which no setting gives, answers nothing)
+//   shout   writes to stderr without end from its start, and answers nothing
 //   long    writes one line without end from its start, and answers nothing
 //   deaf    answers initialize and tools/list, and reads nothing after
 //   nap     as deaf for 700 ms, then reads on
-//   stay    as good, and does not end when it is asked to (SIGTERM, stdin closed)
+//   stay    as good, and does not end when it is asked to (SIGTERM, stdin
+//           closed); by itself after 90 s, so none outlives the suite
 'use strict';
 const MODE = process.env.EVENTS_MODE || '';
 const BAD = MODE !== '' && Date.now() >= Number(process.env.EVENTS_AFTER || 0);
@@ -27,12 +29,13 @@ const heard = [];
 let inits = 0;
 let count = 0;
 let dropped = 0;
-const QUIET = BAD && (MODE === 'long' || (MODE === 'flood' && process.env.EVENTS_QUIET === '1'));
+const QUIET = BAD && (MODE === 'long' || MODE === 'shout' || (MODE === 'flood' && process.env.EVENTS_QUIET === '1'));
 
 if (BAD && MODE === 'exit') { process.stderr.write('nothing to do here\n'); process.exit(3); }
-if (BAD && MODE === 'stay') { process.on('SIGTERM', () => {}); process.stdin.on('end', () => {}); setInterval(() => {}, 1000); }
+if (BAD && MODE === 'stay') { process.on('SIGTERM', () => {}); process.stdin.on('end', () => {}); setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 90000); }
 const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
 if (BAD && MODE === 'flood') { const line = `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/message', params: { data: 'x'.repeat(200) } })}\n`.repeat(256); const more = () => { while (process.stdout.write(line)); }; process.stdout.on('drain', more); more(); }
+if (BAD && MODE === 'shout') { const line = `${'x'.repeat(200)}\n`.repeat(256); const more = () => { while (process.stderr.write(line)); }; process.stderr.on('drain', more); more(); }
 if (BAD && MODE === 'long') { const more = () => { while (process.stdout.write('x'.repeat(65536))); }; process.stdout.on('drain', more); more(); }
 
 let buffer = '';

@@ -95,6 +95,11 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['a name on one line', { name: 'Jira Cloud' }, { name: 'Jira\nCloud' }, /^name has a line break/],
     ['a version of three numbers', { version: '10.20.30' }, { version: '1.2' }, /^version is not three numbers/],
     ['a description of 160', { description: x(160) }, { description: x(161) }, /^description is longer than 160 characters\.$/],
+    ['a name in Arabic', { name: 'جیرا' }, { name: 'Ji\u202Era' }, /^name has a hidden character in it\.$/],
+    ['a name whose joiner its letters need', { name: 'می\u200cخواهم' }, { name: 'Jira\u200b' }, /^name has a hidden character in it\.$/],
+    ['an emoji held together by a joiner', { name: 'Dev 👨\u200d💻' }, { name: 'Ji\u200dra' }, /^name has a hidden character in it\.$/],
+    ['a description in Hebrew', { description: 'שלום לכולם' }, { description: 'Reads\u2066 issues' }, /^description has a hidden character in it\.$/],
+    ['an author in Hindi', { author: { name: 'क्\u200dष' } }, { author: { name: 'APPideas\u3164' } }, /^author\.name has a hidden character in it\.$/],
     ['an author', { author: { name: x(40) } }, { author: { name: x(41) } }, /^author\.name is longer than 40 characters\.$/],
     ['an author at all', { author: { name: 'A' } }, { author: undefined }, /^author is missing\.$/],
     ['an author\'s https address', { author: { name: 'A', url: 'https://example.com/me' } }, { author: { name: 'A', url: 'http://example.com' } }, /^author\.url is not an https address\.$/],
@@ -2154,7 +2159,7 @@ try {
     await sleep(5);   // the first wait is asserted longer than nothing, and a send can come back inside a millisecond
     await W.send([{ type: 'error', channel: 'alpha', agent: 'dev', code: 'some_fault', message: 'it broke while it asked' }]);
     const two = spans("channel = 'alpha'").slice(-2);
-    eq([two.map(brief), two[1].started_at === two[0].ended_at, two[0].ended_at > two[0].started_at], [[['alpha', 'dev', 'waiting', 'permission', 'closed', 0], ['alpha', 'dev', 'waiting', 'error', 'closed', 0]], true, true], 'a prompt and then an error with nothing between are two waiting spans, each with what was asked, the second starting at the instant the first ends, and neither cut');
+    eq([two.map(brief), two[1].started_at === two[0].ended_at, two[0].ended_at > two[0].started_at], [[['alpha', 'dev', 'waiting', 'permission', 'closed', 0], ['alpha', 'dev', 'waiting', 'error', 'open', 0]], true, true], 'a prompt and then an error with nothing between are two waiting spans, each with what was asked, the second starting at the instant the first ends, and neither cut');
     await asks('w-1b', { gone: true });
     await state('alpha', 'idle');
     // What is not a figure is not kept.
@@ -2281,6 +2286,131 @@ try {
       assert(await up(), '(the suite\'s own board again)');
       await W.register(TURNS);
       W.run();
+    }
+
+    // An outside review of the released record, 2026-12-27: each of these was a wrong hour on somebody's invoice.
+    console.log('\nthe work record: what a fresh reader found wrong in it (0.20.5)');
+    {
+      const ALPHA = "channel = 'alpha' AND agent = 'dev'";
+      const last = () => spans(ALPHA).at(-1).id;
+      const since = (id) => spans(`${ALPHA} AND id > ${id}`);
+      const kinds = (id) => since(id).map((r) => [r.kind, r.ask, r.ended_at === null ? 'open' : 'closed', r.tokens_in]);
+      const edit = (text) => { const d = new Database(DB2); d.prepare(text).run(); d.close(); };
+      const hook = (event, extra = {}) => fetch(`${B}/api/ingest`, { method: 'POST', headers: HOSTKEY, body: JSON.stringify({ channel: 'alpha', agent: 'dev', session_id: 's-w1', hook_event_name: event, cwd: '/w/alpha', ...extra }) }).then((r) => r.status);
+      const holder = (more) => W.send([{ type: 'holder', channel: 'alpha', agent: 'dev', holders: 1, ...more }]);
+      const standing = async () => (await get('/api/floor')).body.channels.find((c) => c.channel === 'alpha').desks.find((x) => x.agent === 'dev').permission?.request_id ?? null;
+      const FIG = (n) => ({ ...USAGE, tokens_in: n });
+      let at = last();
+
+      // Held by an editor's tab or a terminal: the person's own.
+      await state('alpha', 'working');
+      await holder({ holder: 'editor', pid: 4711 });
+      await hook('UserPromptSubmit'); await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+      await W.register({ ...TURNS, desks: [{ ...W.desks[0], outside_pid: 4711 }, W.desks[1]] });
+      eq(kinds(at), [['working', null, 'closed', null]], 'an editor takes the conversation: the span ends then, and what its tab does is not recorded, whatever its hooks say');
+      await holder({ holder: 'floor', window: 'proc:4243', window_open: 'proc:4243' });
+      await state('alpha', 'idle');
+      at = last();
+      await holder({ holder: 'floor', window: 'proc:4243', window_open: 'proc:4243' });
+      await state('alpha', 'working');
+      await W.register({ ...TURNS, desks: [{ ...W.desks[0], outside_pid: 4711 }, W.desks[1]] });
+      eq(kinds(at), [['working', null, 'closed', null]], 'and so when a registration is what says it is held');
+      await W.register(TURNS); await state('alpha', 'idle');
+
+      // The host killed outright with a prompt up: its next run says only that nothing runs there.
+      at = last();
+      await holder({ holder: 'floor', window: 'proc:4244', window_open: 'proc:4244' });
+      await state('alpha', 'working');
+      await asks('w-k1');
+      const stood = await standing();
+      await W.register({ ...TURNS, boot: 'bench-run-2' });
+      await again('idle');
+      eq([stood, await standing(), kinds(at)], ['w-k1', null, [['working', null, 'closed', null], ['waiting', 'permission', 'closed', null]]], 'a computer\'s program killed with a prompt up, and started again: the prompt nobody can answer goes, and the wait ends with it');
+      await state('alpha', 'working'); await state('alpha', 'idle', { usage: FIG(11) });
+      eq(kinds(at).slice(2), [['working', null, 'closed', 11]], 'and the next turn is work, with its figures');
+
+      // A prompt's mark left in the rows with no prompt standing (a board that was killed): the next turn is work.
+      at = last();
+      await state('alpha', 'working'); await asks('w-k2');
+      await W.stop(); await down(srv); srv = start(WENV); assert(await up(), '(the board started again with a prompt\'s mark in its rows)');
+      await W.register(TURNS); await again('idle');
+      const from = last();
+      await state('alpha', 'working');
+      const during = kinds(from);
+      await state('alpha', 'idle', { usage: FIG(12) });
+      eq([during, kinds(from)], [[['working', null, 'open', null]], [['working', null, 'closed', 12]]], 'a mark whose prompt no longer stands counts no turn as waiting, and the turn keeps its figures');
+      W.run();
+
+      // A second Claude Code in the folder: its row is the newer one, and has no prompt.
+      at = last();
+      await state('alpha', 'working'); await asks('w-k3');
+      await hook('SessionStart', { session_id: 's-second', source: 'startup' });
+      await hook('PreToolUse', { session_id: 's-second', tool_name: 'Bash', tool_input: { command: 'ls' } });
+      eq(kinds(at), [['working', null, 'closed', null], ['waiting', 'permission', 'open', null]], 'a second Claude Code at work in the same folder does not turn the wait into work');
+      await asks('w-k3', { gone: true }); await state('alpha', 'idle');
+      await hook('SessionEnd', { session_id: 's-second' });
+
+      // Figures: every way a turn's end can come with no working span open.
+      const fault = () => W.send([{ type: 'error', channel: 'alpha', agent: 'dev', code: 'some_fault', message: 'it broke' }]);
+      at = last();
+      await state('alpha', 'working'); await fault();
+      eq(kinds(at), [['working', null, 'closed', null], ['waiting', 'error', 'open', null]], 'an error that stands is a wait, though the desk reads idle through it');
+      await state('alpha', 'idle', { usage: FIG(21) });
+      await again('idle');
+      eq(kinds(at), [['working', null, 'closed', 21], ['waiting', 'error', 'open', null]], 'the turn\'s end, said after its error: its figures are on its work, and the wait goes on');
+      await W.stop(); await down(srv); srv = start(WENV); assert(await up(), '(the board restarted with the error standing)');
+      await W.register(TURNS); await again('idle'); W.run();
+      eq(kinds(at).slice(1), [['waiting', 'error', 'closed', null], ['waiting', 'error', 'open', null]], 'and goes on after a restart');
+      await state('alpha', 'working');
+      eq(kinds(at).slice(2), [['waiting', 'error', 'closed', null], ['working', null, 'open', null]], 'until the next turn starts');
+      await state('alpha', 'idle', { usage: FIG(22) });
+
+      at = last();
+      await state('alpha', 'working'); await asks('w-sub', { via: 'a subagent' });
+      await state('alpha', 'idle', { usage: FIG(23) });
+      eq(kinds(at), [['working', null, 'closed', 23], ['waiting', 'permission', 'open', null]], 'a turn that ends while a subagent\'s prompt stands keeps its figures');
+      await asks('w-sub', { gone: true }); await state('alpha', 'idle');
+
+      at = last();
+      await state('alpha', 'working');
+      await W.stop(); await down(srv); srv = start(WENV); assert(await up(), '(the board away as the turn ended)');
+      await state('alpha', 'idle', { usage: FIG(24) }); await W.register(TURNS); await again('idle'); W.run();
+      eq(kinds(at), [['working', null, 'closed', 24]], 'a turn that ended while the board was away keeps its figures');
+
+      at = last();
+      const turn = [{ type: 'state', channel: 'alpha', agent: 'dev', state: 'working' }, { type: 'state', channel: 'alpha', agent: 'dev', state: 'idle', usage: { ...FIG(25), turn: 'turn-one' } }];
+      await W.send(turn); await W.send(turn);
+      eq(since(at).map((r) => r.tokens_in).filter((n) => n !== null), [25], 'a turn told twice, its first answer lost, is counted once');
+      await state('alpha', 'working'); await state('alpha', 'idle', { usage: { ...FIG(26), turn: 'turn-two' } });
+      eq(since(at).at(-1).tokens_in, 26, 'and the next turn is its own');
+
+      // Moved to another computer in the middle of a turn.
+      at = last();
+      const W2 = makeHost('bench-two', { name: 'Second Mac' });
+      hosts.push(W2);
+      await state('alpha', 'working');
+      W2.desks = [W.desks[0]];
+      await W2.register(TURNS);
+      await W2.send([{ type: 'turn_state', channel: 'alpha', agent: 'dev', state: 'working' }]);
+      eq(since(at).map((r) => [r.host_id, r.kind, r.ended_at === null]), [['bench', 'working', false], ['bench-two', 'working', true]], 'a desk another computer runs now: its work there is a span of its own, under that computer\'s name');
+      await W2.send([{ type: 'state', channel: 'alpha', agent: 'dev', state: 'idle' }]);
+      await W.register(TURNS);
+
+      // The board's clock set back an hour in the middle of a turn.
+      at = last();
+      await state('alpha', 'working');
+      edit("UPDATE work_spans SET started_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+1 hour') WHERE ended_at IS NULL AND channel = 'alpha'");
+      await state('alpha', 'idle');
+      eq(since(at).map((r) => r.ended_at === r.started_at), [true], 'a clock set back ends no span before it began');
+      edit(`DELETE FROM work_spans WHERE id > ${at} AND channel = 'alpha'`);
+
+      // A floor whose last desk has moved off it.
+      edit("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('left-floor', 'dev', 'bench', 'working', datetime('now', '-2 hours'), datetime('now', '-1 hour'))");
+      const all = await addTo({ ...VIEWONLY, ...NEW, id: 'wide', name: 'Wide', reads: ['work'], view: { entry_point: 'view.html', scope: 'board' } });
+      const seen = (await get(`/api/addons/read?${new URLSearchParams({ id: 'wide', what: 'work', from: new Date(Date.now() - 3 * 3600_000).toISOString(), to: new Date().toISOString() })}`)).body.rows ?? [];
+      eq([all.status, seen.filter((r) => r.floor === 'left-floor').length], [200, 1], 'the hours of a floor the board no longer lists, its last desk gone from it, are still given to a view of the whole board');
+      await post('/api/addons/remove', { id: 'wide' });
+      edit("DELETE FROM work_spans WHERE channel = 'left-floor'");
     }
 
     console.log('\nthe work record: what a read is given, and who is given it');
@@ -2422,11 +2552,37 @@ try {
       eq([doc.tables.work_spans?.length, doc.tables.addon_store], [rowsThen, [{ addon_id: 'clock', key: 'theme', value: '"light"', updated_at: doc.tables.addon_store?.[0]?.updated_at }]], 'a backup carries the record and what a view kept');
       const old = JSON.parse(JSON.stringify(doc));
       delete old.tables.work_spans; delete old.tables.addon_store;
+      { const d = new Database(DB2); d.prepare("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('since-made', 'dev', 'bench', 'working', datetime('now', '-2 hours'), datetime('now', '-1 hour'))").run(); d.close(); }
       const ro = await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: old });
+      eq(spans("channel = 'since-made'").length, 0, 'a floor the restore took off the board takes its record with it: one made later under its id starts with none');
       eq([ro.status, ro.body.ok, 'work_spans' in (ro.body.tables ?? {}), 'addon_store' in (ro.body.tables ?? {}), spans().length, await theme()], [200, true, false, false, rowsThen, 'light'], 'a backup from 0.20.2, with neither table, restores, and leaves both as they were');
       await st({ op: 'set', key: 'theme', value: 'changed-since' });
       const rs = await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
       eq([doc.tables.work_spans.filter((r) => r.ended_at === null).length, rs.status, rs.body.tables?.work_spans?.inserted, rs.body.tables?.addon_store, spans().length, spans().filter((r) => r.ended_at === null).length, spans().at(-1).cut, await theme()], [1, 200, rowsThen, { removed: 1, inserted: 1 }, rowsThen, 0, 1, 'light'], 'a backup from this version puts both back as the file has them, and the span the file left open is closed as cut');
+      // Taken in the middle of a turn, five days ago: that turn ends no later than the file.
+      {
+        const aged = JSON.parse(JSON.stringify(doc));
+        const ago = (ms) => new Date(Date.now() - ms);
+        const text = (d) => d.toISOString().replace('T', ' ').replace('Z', '');
+        const taken = ago(5 * 86_400_000);
+        aged.created_at = taken.toISOString();
+        const mid = aged.tables.work_spans.find((r) => r.ended_at === null);
+        mid.started_at = text(ago(5 * 86_400_000 + 20 * 60_000));
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: aged });
+        const back = spans(`id = ${mid.id}`)[0];
+        eq([back.ended_at, back.cut], [text(taken), 1], 'a backup taken in the middle of a turn: that turn is 20 minutes, to when the file was written, and not the five days since');
+        // One floor of it, over the floor as it is.
+        const here = spans("channel = 'alpha'").length;
+        const other = spans("channel != 'alpha'").length;
+        const [first] = aged.tables.work_spans.filter((r) => r.channel === 'alpha');
+        const more = { ...first, id: 7, started_at: text(ago(9 * 86_400_000)), ended_at: text(ago(9 * 86_400_000 - 3600_000)), cut: 0 };
+        const open = { ...first, id: 8, started_at: text(ago(6 * 86_400_000)), ended_at: null, cut: 0 };
+        aged.tables.work_spans.push(more, open);
+        const rf = await post('/api/admin/backup/restore-floor', { confirm: 'alpha', channel: 'alpha', backup: aged });
+        const got = spans("channel = 'alpha'");
+        eq([rf.status === 200 ? 200 : JSON.stringify(rf.body).slice(0, 300), got.length - here, spans("channel != 'alpha'").length - other, got.find((r) => r.started_at === more.started_at)?.ended_at, got.filter((r) => r.started_at === open.started_at).map((r) => [r.ended_at, r.cut])], [200, 2, 0, more.ended_at, [[text(taken), 1]]], 'one floor of a backup brings that floor\'s hours: the ones that are not here, beside the ones that are, and one the file left open ends when the file was written');
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      }
       // A file with no reader in it: the record stops.
       const none = JSON.parse(JSON.stringify(doc));
       none.tables.addons = none.tables.addons.filter((a) => a.id !== 'clock');
@@ -2468,15 +2624,23 @@ try {
       const others = spans("channel != 'beta'").length;
       const del = await post('/api/admin/channel/delete', { channel: 'beta', confirm: 'beta' });
       eq([onBeta > 0, del.status === 200 ? 200 : JSON.stringify(del.body).slice(0, 200), spans("channel = 'beta'").length, spans("channel != 'beta'").length], [true, 200, 0, others], 'a floor that is deleted takes its record with it, and no other floor\'s');
+      // A computer this board has no row for, and an end the board gave itself, which is kept to the second.
+      { const d = new Database(DB2); d.prepare("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at, cut) VALUES ('atlas', 'dev', 'op_7f3a~studio', 'working', '2026-01-05 09:00:00.250', '2026-01-05 10:00:00', 1)").run(); d.close(); }
+      const odd = (await get('/api/addons/read?id=clock&what=work&from=2026-01-05T00:00:00Z&to=2026-01-06T00:00:00Z')).body.rows;
+      eq(odd?.map((r) => [r.computer, r.start, r.end, r.cut]), [[null, '2026-01-05T09:00:00.250Z', '2026-01-05T10:00:00.000Z', true]], 'a computer the board has no name for is null and not its id, and every time has its milliseconds');
       // Old rows go: 400 days.
       { const d = new Database(DB2); d.prepare("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('atlas', 'dev', 'bench', 'working', datetime('now', '-401 days', '-1 hour'), datetime('now', '-401 days')), ('atlas', 'dev', 'bench', 'working', datetime('now', '-399 days', '-1 hour'), datetime('now', '-399 days'))").run(); d.close(); }
       const total = spans().length;
-      await W.stop(); await down(srv); srv = start(WENV);
+      await W.stop(); await down(srv); srv = start({ ...WENV, ORCH_WORK_PRUNE_MS: '3000' });
       assert(await up(), '(the board restarted)');
       eq([spans().length, spans().filter((r) => r.ended_at < new Date(Date.now() - 400 * 86_400_000).toISOString().replace('T', ' ')).length], [total - 1, 0], 'a board that starts drops what ended more than 400 days ago, and keeps what ended 399 days ago');
       await W.register(TURNS); W.run();
       await post('/api/addons/remove', { id: 'clock' });
       await post('/api/addons/remove', { id: 'plain' });
+      // With no reader left, and no restart (once a day; every 3 s here).
+      { const d = new Database(DB2); d.prepare("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('atlas', 'dev', 'bench', 'working', datetime('now', '-402 days', '-1 hour'), datetime('now', '-402 days'))").run(); d.close(); }
+      const left = spans().length;
+      eq([await waitFor(() => (spans().length === left - 1 ? true : null)), spans("ended_at < datetime('now', '-400 days')").length], [true, 0], 'and with the last reader removed, what gets old still goes, on a board that is not restarted');
     }
 
     console.log('\nan update that begins to read the record, or to be told of events, asks first');

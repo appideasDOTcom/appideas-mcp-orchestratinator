@@ -18,6 +18,7 @@ import * as W from './claude.js';
 import * as M from './mcp.js';
 import { Agent, usageOf } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -104,9 +105,18 @@ export function permissionRows(ask) {
  * be done by shortening its long texts, wherever they are in it. A plain cut
  * at 300 hid what came after a long text: a page's words first, and "is_skill:
  * true" past the cut (notion-addon, 2026-12-26). A shortened text ends in "…".
+ *
+ * A value that is only an id is said after the others (Jira OR-184): every
+ * Jira call begins with `cloudId`, 36 characters of which site, and the
+ * issue and the words the person is deciding on came after it. Nothing is
+ * left out, and the rest keep Claude Code's order.
  */
+const ONLY_AN_ID = /^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32})$/i;
 function argumentsSaid(input) {
-  const said = (cap) => Object.entries(input).map(([k, v]) =>
+  const isId = ([, v]) => typeof v === 'string' && ONLY_AN_ID.test(v);
+  const all = Object.entries(input);
+  const inOrder = [...all.filter((e) => !isId(e)), ...all.filter(isId)];
+  const said = (cap) => inOrder.map(([k, v]) =>
     `${k}: ${JSON.stringify(v, (_, x) => (typeof x === 'string' && x.length > cap ? `${x.slice(0, cap)}…` : x))}`).join(', ');
   let line = '';
   for (const cap of [Infinity, 160, 80, 40, 20]) { line = said(cap); if (line.length <= 300) break; }
@@ -440,7 +450,8 @@ export class Desk {
     // `turnState` keeps the last of the two, which every registration says
     // again (Host.register, `turn_state`): the board's record of it is reset
     // by nothing a host does in between.
-    proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); this.tell('work.started'); });
+    // A /clear says it twice in one turn, and the turn began once.
+    proc.on('init', () => { const began = this.turnState !== 'working'; this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); if (began) this.tell('work.started'); });
     // Its add-ons' tools, looked at again at each turn's start and end
     // (Addons.deskUp): nothing is sent unless they changed since its start.
     proc.on('init', () => this.host.addons?.deskUp(this, proc));
@@ -451,8 +462,10 @@ export class Desk {
       // What the turn used goes with it, only while an add-on that reads the
       // work record is added here (Addons.reads): with none it is not even
       // counted, and the event is what it was before there were any.
+      // `turn` names the turn: events whose answer was lost are sent again,
+      // and its figures are counted once (noteUsage, src/db.js).
       const usage = this.host.addons?.reads ? usageOf(m.used) : null;
-      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage } : {}) }, true);
+      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage: { ...usage, turn: randomUUID() } } : {}) }, true);
       this.tell('work.ended');
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
@@ -598,9 +611,12 @@ export class Desk {
     if (act === 'allow') r = this.proc.allow(requestId);
     else if (act === 'always') r = this.proc.allow(requestId, null, ask.suggestions ?? null);
     else if (act === 'deny') r = this.proc.deny(requestId, reason?.trim() ? reason.trim() : 'The operator said no.');
-    else if (act === 'cancel') { r = this.proc.deny(requestId, 'The operator cancelled this.'); if (r.ok) await this.proc.control('interrupt'); }
+    else if (act === 'cancel') r = this.proc.deny(requestId, 'The operator cancelled this.');
     else return { ok: false, code: 'bad_decision', error: `"${decision}" is not an answer to that` };
+    // Said before the turn is stopped: its end can come with the interrupt's
+    // own reply, and the ask was over first.
     if (r.ok && this.asks.delete(requestId)) this.tell('ask.closed', ask);
+    if (r.ok && act === 'cancel') await this.proc?.control('interrupt');
     return r;
   }
 

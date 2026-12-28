@@ -31,6 +31,9 @@ import { nameOf } from './relay.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { iso } from './agent-state.js';
 
+/** A record's time, always with its milliseconds: `hosts.last_seen` is kept to the second. */
+const isoMs = (s) => iso(s && !/\.\d+$/.test(s) ? `${s}.000` : s);
+
 /** What /health says a board with these routes has (`addons`), whatever its version reads. */
 /** Where the guests' buildings are kept (settings), while an add-on that keeps off shared floors is added. */
 const GUESTS_KEY = 'addons.guests';
@@ -1240,11 +1243,12 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * The floors whose record an add-on may read: the ones it works on
    * (worksOn). A view for the whole board that was never asked for floors
    * (it has no tools) works on the whole board, less the floors a guest can
-   * reach when it keeps off them.
+   * reach when it keeps off them. That includes a floor whose last desk has
+   * moved off it, which the board no longer lists: its hours were worked.
    */
   function readFloors(row) {
     const at = worksOn(row);
-    const every = () => { const all = [...floorNames().keys()]; const shared = keepsOff(row.manifest) ? sharedOf(all) : new Set(); return all.filter((f) => !shared.has(f)); };
+    const every = () => { const all = [...new Set([...floorNames().keys(), ...store.workFloors()])]; const shared = keepsOff(row.manifest) ? sharedOf(all) : new Set(); return all.filter((f) => !shared.has(f)); };
     if (at.all_floors) return every();
     if (at.floors.length || asksFloors(row.manifest)) return at.floors;
     return row.manifest.view?.scope === 'board' ? every() : [];
@@ -1289,11 +1293,15 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       rows: page.map((r) => ({
         id: r.id, floor: r.channel, floor_name: names.get(r.channel) ?? r.channel,
         agent: r.agent, agent_name: people[r.agent]?.persona ?? r.agent,
-        computer: hosts.get(r.host_id)?.name ?? r.host_id ?? null, session: r.session_id ?? null,
+        // Its name or nothing: a computer this board has no row for (a backup
+        // brought here) has only the board's own id for it, which is no name.
+        computer: hosts.get(r.host_id)?.name ?? null, session: r.session_id ?? null,
         kind: r.kind, ask: r.ask ?? null,
         // SQLite's own text, UTC with no zone on it: through iso(), or a
-        // board east of Greenwich reads each one hours early.
-        start: iso(r.started_at), end: iso(r.ended_at), cut: r.cut === 1,
+        // board east of Greenwich reads each one hours early. An end the
+        // board gave itself is from `last_seen`, which has no milliseconds:
+        // it says .000, so every time here has one form.
+        start: isoMs(r.started_at), end: isoMs(r.ended_at), cut: r.cut === 1,
         ...(r.tokens_in !== null ? { tokens_in: r.tokens_in } : {}),
         ...(r.tokens_out !== null ? { tokens_out: r.tokens_out } : {}),
         ...(r.cost_usd !== null ? { cost_usd: r.cost_usd } : {}),
@@ -1336,17 +1344,15 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   /**
    * The record's clock, running only while it is kept (store.onWork says
    * when that changes): a computer that went away without a word closes its
-   * desks' spans, as cut, and once a day the old rows go. With no reader
-   * added there is no timer. Rows a reader left behind then wait for the
-   * board's next start, or the next reader, to be looked at.
+   * desks' spans, as cut. Old rows are another timer's, once a day whether
+   * or not a reader is added: a board can run for months after its last
+   * reader was removed, and what that one left behind still gets old.
    */
   const WORK_SWEEP_MS = Number(env.ORCH_WORK_SWEEP_MS) > 0 ? Number(env.ORCH_WORK_SWEEP_MS) : 30_000;
   let workTimer = null;
-  let workPruned = Date.now();
   const workTick = () => {
     const hosts = hostRows();
     store.cutWorkGone((hostId) => { const h = hosts.get(hostId); return !h || !hostHere(h); });
-    if (Date.now() - workPruned >= 86_400_000) { workPruned = Date.now(); store.pruneWork(WORK_KEEP_DAYS); }
   };
   const workClock = (on) => {
     if (on && !workTimer) { workTimer = setInterval(workTick, WORK_SWEEP_MS); workTimer.unref(); }
@@ -1361,6 +1367,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (on) { const hosts = hostRows(); for (const d of store.listHostedDesks()) { const h = hosts.get(d.host_id); if (h && hostHere(h)) store.noteWork(d.channel, d.agent); } }
   });
   store.pruneWork?.(WORK_KEEP_DAYS);
+  if (store.pruneWork) setInterval(() => { try { store.pruneWork(WORK_KEEP_DAYS); } catch (err) { console.error(`[orchestratinator] add-ons: the work record's old rows were not dropped: ${err.code ?? err.name}`); } }, Number(env.ORCH_WORK_PRUNE_MS) > 0 ? Number(env.ORCH_WORK_PRUNE_MS) : 86_400_000).unref();
   workClock(store.workOn?.() === true);
   /** After a row is written or removed: whether the record is kept is read again, here and never at a desk's change. */
   function workKept() { store.workRefresh?.(); }

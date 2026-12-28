@@ -41,6 +41,16 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REF = /\$\{user_config\.([^}]*)\}/g;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+/**
+ * Characters nobody sees, in a line of text the board draws: the ones that
+ * turn the direction of writing, those with no width, blank fillers and tags. With one in
+ * it a name draws the same as another add-on's and is not the same name.
+ * The two joiners are letters' business in Arabic and Indic scripts and hold
+ * emoji together, so they are refused only beside a letter, a digit, a mark
+ * or a space of the scripts that never use them, and at either end; a tag,
+ * only outside a flag.
+ */
+const HIDDEN = /[\p{Bidi_Control}\u00ad\u034f\u115f\u1160\u180e\u200b\u2060-\u2064\u3164\ufeff\uffa0]|(?:^|[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Z}])[\u200c\u200d]|[\u200c\u200d](?:$|[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Z}])|(?<![\u{1f3f4}\u{e0020}-\u{e007f}])[\u{e0000}-\u{e007f}]/u;
 
 /** What a view may read of the board's (`reads`). The list is the board's and only grows. */
 export const READS = ['work'];
@@ -92,6 +102,7 @@ function line(v, what, max, { required = true } = {}) {
   const s = v.trim();
   if (!s) return { fault: `${what} is empty.` };
   if (CONTROL.test(s)) return { fault: `${what} has a line break or a control character in it.` };
+  if (HIDDEN.test(s)) return { fault: `${what} has a hidden character in it.` };
   if (count(s) > max) return { fault: `${what} is longer than ${max} characters.` };
   return { value: s };
 }

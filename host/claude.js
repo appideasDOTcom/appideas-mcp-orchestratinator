@@ -683,12 +683,15 @@ export async function leftoverDesks(file) {
 /**
  * When a process started, as `ps` words it (`lstart`, a second coarse and
  * the same words however long after it is asked), or null: no `ps` on
- * Windows, a pid that is gone. Asked in one locale, so two runs of a host
- * started in different ones read the same words.
+ * Windows, a pid that is gone. Asked in one locale and one time zone, so
+ * two runs of a host read the same words: `lstart` is local time, and a
+ * laptop that crossed a zone between a crash and the next start no longer
+ * knew its own leftover. A record from before 0.20.5 has local words; where
+ * they differ nothing is ended, as for any that does not match.
  */
 export async function startWords(pid) {
   if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return null;
-  const said = await bounded('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }).then((r) => String(r.stdout).trim(), () => '');
+  const said = await bounded('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' } }).then((r) => String(r.stdout).trim(), () => '');
   return said || null;
 }
 

@@ -11240,6 +11240,9 @@
     // No "· N need you" since 0.17.7: the Needs you button says it (spec v1, (a)).
     $('floor-totals').textContent =
       `${t.channels ?? 0} floor${t.channels === 1 ? '' : 's'} · ${t.desks ?? 0} desk${t.desks === 1 ? '' : 's'} · ${t.live ?? 0} here`;
+    // History reads every desk's conversations, which are the owner's: relay.js
+    // refuses a guest each route behind it, so a guest is offered no button (0.20.5).
+    $('history').hidden = floor.viewer?.role === 'guest';
     renderPanel();
   }
 

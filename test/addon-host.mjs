@@ -94,7 +94,7 @@ process.env.ORCH_ADDON_START_WAIT_MS = '400';
 // And the kept copy's times and its limit on what it writes, short for the rows that wait them out here; each host below is told its own.
 const KEPT_ENV = { ORCH_ADDON_EVENT_IDLE_MS: '1500', ORCH_ADDON_EVENT_INIT_MS: '1200', ORCH_ADDON_EVENT_AGAIN_MS: '400', ORCH_ADDON_EVENT_WRITE_MOST: String(2 * 1024 * 1024) };
 Object.assign(process.env, KEPT_ENV);
-const { seams, blanked, connectorCommand, deskServer, netFlagOf, NET_FLAGS, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
+const { seams, blanked, connectorCommand, deskServer, netFlagOf, NET_FLAGS, converse, Kept, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
 const { packTgz } = await import('../host/addon-tar.js');
 const { guarded } = await import('../host/addon-guard.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
@@ -1026,6 +1026,9 @@ try {
     eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'x'.repeat(400) } }), `Echo: text: "${'x'.repeat(160)}…"`, 'a long text is shortened, and says so');
     eq(askSummary({ tool: 'mcp__addon-notes__create', title: 'Create', input: { pages: [{ title: 'Plan', content: 'y'.repeat(900), is_skill: true }], where: 'z'.repeat(200) } }), `Create: pages: [{"title":"Plan","content":"${'y'.repeat(80)}…","is_skill":true}], where: "${'z'.repeat(80)}…"`, 'what comes after a long text is still said, inside an argument too');
     { const many = askSummary({ tool: 'mcp__addon-notes__create', title: 'Create', input: { ids: Array.from({ length: 200 }, (_, i) => i) } }); eq([many.length, many.endsWith('…')], ['Create: '.length + 301, true], 'and one that is long with no long text is cut at 300, and says so'); }
+    // Jira OR-184: the site's id stood before the issue and the words the person decides on.
+    eq(askSummary({ tool: 'mcp__addon-jira__add_comment', title: 'Add a comment', input: { cloudId: '0ad8dd4a-b759-4abf-ba18-4f8e2d9ac3cc', issue: 'OPS-7', body: 'Done.' } }), 'Add a comment: issue: "OPS-7", body: "Done.", cloudId: "0ad8dd4a-b759-4abf-ba18-4f8e2d9ac3cc"', 'a value that is only an id is said after the others, and is still said');
+    eq([askSummary({ tool: 'mcp__addon-pages__fetch', title: 'Read a page', input: { id: '1429989FE8AC4EFFBC8F57F56486DB54' } }), askSummary({ tool: 'mcp__addon-jira__search', title: 'Search', input: { b: 2, a: 1, issue: '10001' } })], ['Read a page: id: "1429989FE8AC4EFFBC8F57F56486DB54"', 'Search: b: 2, a: 1, issue: "10001"'], 'one with only an id says it, and with none the order is as it came');
     eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\nrm x', description: 'List' } }), askSummary({ tool: 'Read', input: { file_path: '/a/b', limit: 5 } }), askSummary({ tool: 'Task', input: { prompt: 'p' }, description: 'Look' })], ['Bash: ls -la…', 'Read: /a/b', 'Task: Look'], 'any other tool reads as it did, and a command of two lines says there is more');
     eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\n' } }), askSummary({ tool: 'Bash', input: { command: 'y'.repeat(300) } })], ['Bash: ls -la', `Bash: ${'y'.repeat(300)}`], 'nothing is said to be cut that is not');
     const BINDING = `${FIX}/unit-seat.mcp.json`;
@@ -2818,6 +2821,10 @@ try {
       const dir = realpathSync(`${FIXTURES}/events`);
       const out = await converse({ ...connectorCommand(process.execPath, dir, 'connector.js', { net: await netFlagOf(process.execPath) }), env: { EVENTS_MODE: 'flood', EVENTS_AFTER: '0', EVENTS_QUIET: '1' }, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'x', version: '1' } }); return { ok: true }; });
       assert(out.ok === false && out.why === 'protocol' && /wrote more than 32 MB/.test(out.error) && Date.now() - t0 < 6000, 'short lines without end and no answer: ended at 32 MB, not held for the whole of the limit', [out, Date.now() - t0]);
+      // Jira OR-29: the same on stderr, which had no limit but the exchange's own.
+      const t1 = Date.now();
+      const loud = await converse({ ...connectorCommand(process.execPath, dir, 'connector.js', { net: await netFlagOf(process.execPath) }), env: { EVENTS_MODE: 'shout', EVENTS_AFTER: '0' }, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'x', version: '1' } }); return { ok: true }; });
+      assert(loud.ok === false && loud.why === 'protocol' && /wrote more than 32 MB/.test(loud.error) && Date.now() - t1 < 6000, 'and on stderr, the same', [{ ...loud, said: String(loud.said).slice(0, 40) }, Date.now() - t1]);
       // The shorter its lines the more there is to do for each MB, and on Windows a pipe that is never empty was read to the limit in one turn of the loop: 490 ms in which no desk of the host's got a word.
       const tiny = join(realpathSync(FIX), 'tiny');
       mkdirSync(tiny);
@@ -2834,6 +2841,97 @@ try {
         clearInterval(watch);
       }
       assert(/wrote more than 32 MB/.test(held.error) && stood > 0 && stood < 150, 'and this process went on meanwhile: what it writes is read a little at a time', [held, Math.round(stood)]);
+      // The same of lines that are no JSON: each was a parse that threw, 256,000 of them in one turn of the loop.
+      for (const [name, line] of [['words', 'x'], ['nothing', '']]) {
+        const at = join(realpathSync(FIX), `tiny-${name}`);
+        mkdirSync(at);
+        writeFileSync(join(at, 'connector.js'), `const l = ${JSON.stringify(`${line}\n`)}.repeat(32000); const go = () => { while (process.stdout.write(l)); process.stdout.once('drain', go); }; go();`);
+        stood = 0;
+        for (let i = 0; i < 3 && !(stood > 0 && stood < 200); i++) {
+          stood = 0;
+          let last = performance.now();
+          const watch = setInterval(() => { const t = performance.now(); stood = Math.max(stood, t - last); last = t; }, 5);
+          held = await converse({ ...connectorCommand(process.execPath, at, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
+          clearInterval(watch);
+        }
+        assert(held.ok === false && stood > 0 && stood < 200, `and so of lines that are ${name === 'words' ? 'not JSON' : 'empty'}`, [held, Math.round(stood)]);
+      }
+    }
+
+    // An outside review of the released connector, 2026-12-27.
+    console.log('\nthe kept copy: what a fresh reader found wrong in it (0.20.5)');
+    {
+      const dir = join(realpathSync(FIX), 'reader');
+      mkdirSync(dir);
+      // Answers a call after \`ms\`; with \`KEY\` it refuses to open, quoting it; says a line on stderr when it opens.
+      writeFileSync(join(dir, 'connector.js'), `const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n'); let buf = '';
+process.stdin.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\\n')) >= 0;) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+  if (m.method === 'initialize') { process.stderr.write('old warning: the cache is cold\\n'); if (process.env.KEY) send({ jsonrpc: '2.0', id: m.id, error: { code: 1, message: 'the key ' + process.env.KEY + ' was not accepted' } }); else send({ jsonrpc: '2.0', id: m.id, result: {} }); }
+  else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [] } });
+  else if (m.method === 'tools/call') setTimeout(() => send({ jsonrpc: '2.0', id: m.id, result: { after: m.params.ms } }), m.params.ms); } });`);
+      const net = await netFlagOf(process.execPath);
+      const copy = (env = {}) => { const k = new Kept('reader', { spec: () => ({ ...connectorCommand(process.execPath, dir, 'connector.js', { net }), env, cwd: FIX }), offers: () => true, track: new Set(), graceMs: 200 }); k.event({ event: 'work.started', at: 'now', floor: 'f', agent: 'a', session: 's' }); return k; };
+      const call = (k, ms, limit) => k.talk(limit, async (conn) => ({ ok: true, result: (await conn.request('tools/call', { ms })).result }));
+
+      const k1 = copy();
+      await until(() => k1.open, 8000);
+      const slow = call(k1, 60_000, 600);
+      const fine = call(k1, 1100, 5000);
+      const [a, b] = await Promise.all([slow, fine]);
+      eq([a.ok, a.why, a.said, b], [false, 'timeout', null, { ok: true, result: { after: 1100 } }], 'a call that is not answered in time fails alone: another in hand is answered, and an old line on stderr is not given as its reason');
+      assert(await until(() => k1.last && k1.last.why === 'it did not answer a call', 3000), 'and the copy is ended once both are over', k1.last);
+      k1.close({ now: true });
+
+      const k2 = copy();
+      await until(() => k2.open, 8000);
+      const cut = call(k2, 60_000, 5000);
+      await sleep(50);
+      k2.reset();
+      const c = await cut;
+      eq([c.ok, c.said], [false, null], 'a call in hand as its add-on changes: no old line on stderr is given as its reason either');
+      k2.close({ now: true });
+
+      const lines = [];
+      const real = [console.log, console.warn, console.error];
+      console.log = console.warn = console.error = (...x) => lines.push(x.join(' '));
+      const k3 = copy({ KEY: 'k-SECRET-9f3a71' });
+      k3.secrets = () => ['k-SECRET-9f3a71'];
+      await until(() => k3.last, 8000);
+      await sleep(20);
+      [console.log, console.warn, console.error] = real;
+      k3.close({ now: true });
+      const said = lines.find((l) => /kept connector/.test(l)) ?? '';
+      assert(/was not accepted/.test(said) && !lines.join('\n').includes('SECRET'), 'a connector that quotes its key as it refuses to open: the key is not in the host\'s log', lines);
+
+      if (!WIN) {
+        // With no file handle left, spawn gives a child with no pipes.
+        const none = join(dir, 'none.mjs');
+        writeFileSync(none, `import { openSync, closeSync } from 'node:fs'; import { Kept, converse } from ${JSON.stringify(resolve('host/addons.js'))};
+const spec = { command: process.execPath, args: ['-e', '0'], env: {}, cwd: '/' }; const k = new Kept('x', { spec: () => spec, offers: () => true, track: new Set() });
+const open = []; try { for (;;) open.push(openSync('/dev/null', 'r')); } catch {}
+k.event({ event: 'work.started' });
+const out = await converse(spec, 2000, async () => ({ ok: true })); await new Promise((r) => setTimeout(r, 200));
+for (const f of open) closeSync(f); console.log(JSON.stringify([out.ok, out.why, k.starts, k.wait > 0])); process.exit(0);`);
+        let got;
+        try { got = execFileSync('/bin/sh', ['-c', 'ulimit -n 256; exec "$0" "$1"', process.execPath, none], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n').at(-1); } catch (err) { got = String(err.stderr ?? err).slice(0, 300); }
+        eq(got, '[false,"spawn",0,true]', 'with no file handle left a connector cannot be started: that is its answer, the host goes on, and it is tried again later');
+      }
+
+      // A desk's own word of a turn, and of an ask that is cancelled.
+      const { Desk } = await import('../host/desk.js');
+      const { EventEmitter } = await import('node:events');
+      const told = [];
+      const host = { cfg: { hostId: 'unit' }, desks: new Map(), later: [], emit: () => {}, noteTurn: () => {}, notePids: () => {}, addons: { hears: true, reads: false, event: (e) => told.push(e), deskUp: () => {} } };
+      const desk = new Desk(host, { channel: 'fl-a', agent: 'ada', cwd: FIX });
+      const proc = Object.assign(new EventEmitter(), { alive: true, pid: 1, answer: () => {}, control: async () => { proc.emit('result', { ok: true, text: '' }); return { ok: true }; }, deny: () => ({ ok: true }) });
+      desk.proc = proc;
+      desk.attach(proc);
+      proc.emit('init', {}); proc.emit('init', {}); proc.emit('result', { ok: true, text: '' });
+      eq(told.splice(0), ['work.started', 'work.ended'], 'a /clear, which says its start twice, is one start and one end');
+      proc.emit('init', {});
+      desk.asks.set('r1', { request_id: 'r1', kind: 'permission' });
+      await desk.answerPermission('r1', 'cancel');
+      eq(told, ['work.started', 'ask.closed', 'work.ended'], 'a permission that is cancelled closes before the turn it stops ends');
     }
   }
 
@@ -2900,7 +2998,7 @@ try {
       return { said, took: Date.now() - t };
     };
     const plain = (await twoTurns('plain')).took;
-    for (const [mode, what] of [['deaf', 'never reads'], ['leave', 'exits as it is written'], ['mute', 'never answers initialize'], ['flood', 'writes without end']]) {
+    for (const [mode, what] of [['deaf', 'never reads'], ['leave', 'exits as it is written'], ['mute', 'never answers initialize'], ['flood', 'writes without end'], ['shout', 'writes to stderr without end']]) {
       const after = Date.now() + 2000;
       at = mark();
       await ask('sync', { addons: [evRow({}, { mode, after })] });
@@ -2913,7 +3011,7 @@ try {
       if (mode === 'mute') assert(await until(() => others().length, 5000), '(the fixture: the copy that never answers is up)');
       assert(await until(() => !others().length, 12000), 'and that copy is ended', others());
       if (mode === 'mute') assert(!/did not answer initialize/.test(eh.log.slice(logged)), 'for the quiet: its unanswered question (8 s here) is not waited for once the idle time is up, which had started another with no event since', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
-      if (mode === 'flood') assert(/its kept connector \(pid \d+\) ended: it wrote more than 2 MB/.test(eh.log.slice(logged)), 'for what it wrote, as the host\'s log says', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
+      if (mode === 'flood' || mode === 'shout') assert(await until(() => /its kept connector \(pid \d+\) ended: it wrote more than 2 MB/.test(eh.log.slice(logged)), 5000), 'for what it wrote, as the host\'s log says', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
     }
 
     console.log('\nwhat a turn used, to the board: only while an add-on here reads the work record');
@@ -2925,7 +3023,7 @@ try {
       from = mark();
       eq(await say('fl-a', 'ada', 'counted'), 'OK counted', 'a turn, with an add-on that reads the work record added');
       await until(() => states(from).length >= 2, 5000);
-      eq(states(from).map((e) => [e.state, e.usage]), [['working', undefined], ['idle', RAW_USED]], 'its end says what the turn used, on the event that takes the desk out of working; its start says none');
+      eq(states(from).map((e) => [e.state, e.usage && { ...e.usage, turn: /^[0-9a-f-]{36}$/.test(e.usage.turn) }]), [['working', undefined], ['idle', { ...RAW_USED, turn: true }]], 'its end says what the turn used, on the event that takes the desk out of working; its start says none');
       eq(Object.keys(states(from)[1] ?? {}).join(), 'type,channel,agent,state,usage,host_id', 'as one more field, with none moved');
       writeFileSync(USAGE, JSON.stringify({ 'claude-haiku-5-5': { inputTokens: 'four', outputTokens: 1, costUSD: 0 } }));
       from = mark();
@@ -2946,6 +3044,36 @@ try {
       eq(states(from).map((e) => 'usage' in e), [false, false], 'the reader removed, none again');
     }
 
+    if (!WIN) {
+      // Jira OR-82: an error nothing caught runs no stop, and a kept copy that ignores its closed input ran on.
+      console.log('\nevents: a host that ends on an error nothing caught');
+      const FALL = `${FIX}/fall.mjs`;
+      writeFileSync(FALL, "if (process.argv[1]?.endsWith('host/index.js')) process.on('SIGUSR2', () => { throw new Error('nothing catches this'); });\n");
+      const quit = new Promise((ok) => eh.once('exit', ok));
+      eh.kill('SIGTERM'); await quit;
+      let regs0 = board.registrations.length;
+      eh = startHost(EHOST, { ...EV, NODE_OPTIONS: `--import ${FALL}` });
+      await registered(EHOST, regs0);
+      const after0 = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode: 'stay', after: after0 })] });
+      await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after0 - Date.now()) + 50);
+      await say('fl-a', 'ada', 'before the fall');
+      await until(async () => (await heard())?.count >= 1, 5000);
+      const up = await until(() => keptRows()[0]?.pid, 5000);
+      if (up) strays.push(up);
+      const fell = new Promise((ok) => eh.once('exit', ok));
+      const was = up && alive(up);
+      eh.kill('SIGUSR2');
+      const code = await fell;
+      assert(was && /nothing catches this/.test(eh.log) && code !== 0, '(the fixture: the host ends on it, with a kept copy up)', [up, code]);
+      assert(await until(() => !alive(up), 1500), 'its kept copy ends with it, though it goes on when its input closes');
+      regs0 = board.registrations.length;
+      eh = startHost(EHOST, EV);
+      await registered(EHOST, regs0);
+    }
+
     console.log('\nevents: a host killed outright, and what its next run finds');
     if (!WIN) {
       const after = Date.now() + 2000;
@@ -2954,6 +3082,8 @@ try {
       await stateAfter('events', at, (x) => x.code !== 'checking');
       await sleep(Math.max(0, after - Date.now()) + 50);
       await say('fl-a', 'ada', 'before the kill');
+      // (answering, and not only started: one still starting writes its first answer to a pipe nobody holds, and that ends it)
+      await until(async () => (await heard())?.count >= 1, 5000);
       const stay = await until(() => keptRows()[0]?.pid, 5000);
       if (stay) strays.push(stay);
       // A program of this file's own, at a pid the record is made to name with another start time: what a pid the system gave to something else looks like.
@@ -2966,9 +3096,10 @@ try {
       assert(stay && alive(stay) && keptRows()[0]?.pid === stay, 'a host killed outright leaves a kept copy that goes on with its input closed, and its record still names it', [stay, keptRows()]);
       writeFileSync(`${FIX}/pids/desk-pids-${EHOST}.json`, JSON.stringify([...pidRows(EHOST), { pid: bystander.pid, addon: 'events', started: 'Thu Jan  1 00:00:00 1970' }]));
       const before = board.registrations.length;
-      eh = startHost(EHOST, EV);
+      // In another time zone than the run before it: a laptop that travelled between the two.
+      eh = startHost(EHOST, { ...EV, TZ: process.env.TZ === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo' });
       await registered(EHOST, before);
-      assert(await until(() => !alive(stay), 5000) && eh.log.includes(`ended the kept connector of add-on events an earlier run of this host left running (pid ${stay})`), 'the next run of the host ends it, by its pid and when it started, and says so in its log', eh.log.split('\n').filter((l) => /kept connector/.test(l)));
+      assert(await until(() => !alive(stay), 5000) && eh.log.includes(`ended the kept connector of add-on events an earlier run of this host left running (pid ${stay})`), 'the next run of the host ends it, by its pid and when it started, in another time zone too, and says so in its log', eh.log.split('\n').filter((l) => /kept connector/.test(l)));
       await sleep(300);
       assert(alive(bystander.pid) && bystander.exitCode === null, 'a pid in the record that started at another time is another program, and is left alone');
       bystander.kill('SIGKILL');

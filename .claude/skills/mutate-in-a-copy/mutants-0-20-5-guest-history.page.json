@@ -1,0 +1,5 @@
+[
+  ["a guest is offered History", "src/ui/floor.js", "$('history').hidden = floor.viewer?.role === 'guest';", "$('history').hidden = false;"],
+  ["hidden, and drawn all the same", "src/ui/styles.css", "#history[hidden] { display: none; }", ""],
+  ["the owner loses History too", "src/ui/floor.js", "$('history').hidden = floor.viewer?.role === 'guest';", "$('history').hidden = true;"]
+]

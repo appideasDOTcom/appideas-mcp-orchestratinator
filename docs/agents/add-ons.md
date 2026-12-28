@@ -285,21 +285,30 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
   then an error) ends the span and begins the next at one reading of the
   clock, each with its own `ask` (the add-ons agent read the first cut
   keeping the first `ask` for both).
-- **`working` is waiting while a prompt stands.** A real Claude Code's
-  PreToolUse hook for the very tool that asks reaches the board about 55 ms
-  after the host's ask, and `ingestHookEvent` sets the desk `working` with
-  the prompt still up. That is 0.20.2's state for every page and phone and
-  stays. Read by the state, a permission left open 15 s was 0.06 s waiting
-  and 15.76 s working (desktop-dev, 2.1.358). The prompt's `awaiting_kind`
-  is kept through the hook (`CLEARS_AWAITING`), so `noteWork` counts
-  `working` under `permission_request` or `permission_prompt` as waiting,
-  and an `error` mark under `working` as work (mobile-dev's one line). Fixed
-  in the record, not the floor: a PreToolUse returning early made an agent
-  read idle after an Allow and refused Stop while a prompt was open. No
-  stand-in runs a hook, so the row posts one to `/api/ingest` itself. A
-  mark left behind with no prompt (a board restart whose host never raises
-  it again) counts the next turn as waiting until something clears it, as
-  the floor's own Needs you does.
+- **Whether a prompt stands is asked of the floor, never read from a mark**
+  (`work.askOf`, 0.20.5). While one stands the time is waiting whatever state
+  the desk reads: a real Claude Code's PreToolUse hook for the very tool that
+  asks reaches the board about 55 ms after the host's ask, and
+  `ingestHookEvent` sets the desk `working` with the prompt still up, so a
+  permission left open 15 s was 0.06 s waiting and 15.76 s working
+  (desktop-dev, 2.1.358). That is 0.20.2's state for every page and phone and
+  stays. 0.20.3 read `awaiting_kind` for it, which is on one conversation:
+  a second Claude Code in the folder has the newer row and turned the wait
+  into work, and a mark left by a board that was killed made the whole next
+  turn a wait (QA saw 12.8 s of work filed so). No stand-in runs a hook, so
+  the rows post one to `/api/ingest`.
+- **An error that stands is a wait until the next turn starts**, though the
+  desk reads idle through it: `case 'error'` sets idle as it marks the error,
+  so 0.20.3 ended the wait as it began.
+- **A conversation an editor or a terminal holds is not recorded**
+  (`outside_pid`): its hooks set the desk's state like any other and nobody
+  says when it is closed, so one was at work for as long as the board ran.
+  `setHostedHolder` and a registration each make the span agree.
+- **A process that has gone takes its prompts, a registration included.** A
+  host killed outright says no `holder`, and the next registration blanks
+  `window_id`, so the prompt stood for good, answered by nobody, and counted
+  as waiting. `/api/host/register` now says that change through `holder`
+  first.
 - **`ask` is "permission", "question" or "error", the words the host's
   `ask.opened` event uses, and it is made when the span is written**
   (the coordinator's ruling after the walks, before the format shipped).
@@ -341,12 +350,19 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
 - **A turn's figures** (`usage` on the host's `state: idle` event at a
   turn's `result`) go on the working span that word closes, each held to
   what it can be. A turn that stopped for a
-  person has several working spans and only the last has them. A computer
+  person has several working spans and only the last has them. When the word
+  finds no working span open (an error came first, a subagent's prompt stands
+  on, the board was away) they go on the desk's newest working span, if that
+  has none (`noteUsage`); 0.20.3 dropped them. `usage.turn` names the turn,
+  so events sent again after a lost answer are counted once. A computer
   sends them only while it holds a reading add-on itself: a desk on another
   of the owner's computers has spans and no figures.
-- **Old rows go at a start, and daily while a reader is added.** With none
-  added there is no timer, so rows a reader left behind wait for the next
-  start. A floor deleted takes its rows; a floor or an agent renamed keeps
+- **A backup's open span ends no later than the file was written**
+  (`cutFile`). Closed at the computer's `last_seen` like any other, a file
+  taken in the middle of a turn billed every hour since: 120 of them in the
+  review that found it. One floor of a file brings that floor's rows that are
+  not here, beside the ones that are.
+- **Old rows go at a start, and daily, reader or none** (0.20.5). A floor deleted takes its rows; a floor or an agent renamed keeps
   them (`src/rename.js`).
 - **A guest's desk on the owner's floor is recorded** (costmo: "Record
   them"), and a read gives its agent's and its computer's name.
