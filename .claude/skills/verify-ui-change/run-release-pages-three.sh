@@ -9,7 +9,8 @@
 # its own copy, ports and Chromes (run-release-pages.sh --offset). A check in
 # run-release-pages.sh and in no list here is refused. A red is run once more
 # alone, and read before it is called load: 0.20.5's one red that "went away"
-# was a real fault. 2026-12-27: 55 of 55 at load 5 to 27.
+# was a real fault. 2026-12-27: 55 of 55 at load 5 to 27; ten
+# named checks in 3.5 minutes.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 A="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary"

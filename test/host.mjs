@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync, writeSync, renameSync, constants } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -804,6 +804,41 @@ const turnRows = async (agent = 'free', ch = CH) => (await json(`/api/floor/turn
 const newRows = async (before, agent = 'free', ch = CH) => (await turnRows(agent, ch)).filter((r) => r.id > before);
 const lastId = async (agent = 'free', ch = CH) => Math.max(0, ...(await turnRows(agent, ch)).map((r) => r.id));
 /** Put free back on its first conversation with its Claude Code running, for the sections that read SESSION_ID's transcript. */
+/** A host of its own with two desks, each with a conversation, for the reads held in 0.20.5's rows. */
+const hungDesks = async (name, env) => {
+  const [a, b] = [`${name}-1`, `${name}-2`];
+  const root = `${FIX}/${name}-root`;
+  for (const agent of [a, b]) {
+    mkdirSync(`${root}/${agent}`, { recursive: true });
+    writeFileSync(`${root}/${agent}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${env.ORCH_URL ?? HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': agent, 'X-Orchestratinator-Key': KEY } } } }));
+  }
+  const h = startHost(`host-test-${name}`, { ORCH_HOST_ROOTS: root, ...env });
+  const rows = async (agent) => (await turns(agent)).rows ?? [];
+  const files = {};
+  for (const agent of [a, b]) {
+    assert(await until(async () => (deskOf(await floor(), agent)?.hosted?.live ? true : null), 20000), `the fixture: ${agent} is live`);
+    await chat(agent, 'first words');
+    assert(await until(async () => ((await rows(agent)).some((r) => r.role === 'assistant') ? true : null), 30000), `the fixture: ${agent} has a conversation`);
+    const sid = await until(async () => deskOf(await floor(), agent)?.hosted?.session_id ?? null, 10000);
+    const dir = `${root}/${agent}`;
+    files[agent] = [dir, realpathSync(dir)].map((d) => transcriptOf(d, sid)).find((f) => existsSync(f));
+  }
+  return {
+    h, a, b,
+    say: (agent, text) => appendFileSync(files[agent], `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`),
+    filed: async (agent, text) => (await rows(agent)).filter((r) => r.text === text).length,
+    replies: async (agent) => (await rows(agent)).filter((r) => r.role === 'assistant').length,
+    /** How long the stop took, or null when the host had to be killed. */
+    stop: async () => {
+      const at = Date.now();
+      const gone = new Promise((res) => h.once('exit', () => res(true)));
+      h.kill('SIGTERM');
+      if (await Promise.race([gone, sleep(25000)]) === true) return Date.now() - at;
+      h.kill('SIGKILL');
+      return null;
+    },
+  };
+};
 const backHome = async () => {
   const d = deskOf(await floor(), 'free');
   if (!(d?.hosted?.session_id === SESSION_ID && d.hosted.held === 'floor')) {
@@ -2989,12 +3024,18 @@ try {
     // a search and the rest are answered (0.19.12). The read is stood in for,
     // by a module loaded first: a file that size has no place in a suite.
     const tooLong = `${FIX}/too-long.mjs`;
-    writeFileSync(tooLong, `import fsp from 'node:fs/promises';
+    writeFileSync(tooLong, `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-const real = fsp.readFile;
-fsp.readFile = async (p, ...a) => (String(p).endsWith(process.env.TOO_LONG)
-  ? { subarray: () => ({ toString() { throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), { code: 'ERR_STRING_TOO_LONG' }); } }) }
-  : real(p, ...a));
+// The bytes of that file, told by where they were read into: a string of them is what cannot be made.
+// Only readTranscript makes one of the whole file; its first and last lines are read as ever.
+const { openSync, readSync } = fs; const fds = new Set(); const theirs = new WeakSet();
+fs.openSync = (p, ...a) => { const fd = openSync(p, ...a); if (String(p).endsWith(process.env.TOO_LONG)) fds.add(fd); else fds.delete(fd); return fd; };
+fs.readSync = (fd, buf, ...a) => { const n = readSync(fd, buf, ...a); if (fds.has(fd)) theirs.add(buf); return n; };
+const text = Buffer.prototype.toString;
+Buffer.prototype.toString = function (...a) {
+  if (theirs.has(this) && new Error().stack.includes('readTranscript')) throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), { code: 'ERR_STRING_TOO_LONG' });
+  return text.apply(this, a);
+};
 syncBuiltinESMExports();
 `);
     const without = (name, body) => {
@@ -4935,66 +4976,74 @@ process.exit(1);
   }
 
   /* ── a read that never comes back (0.20.5) ───────────────────────────────────
-   * costmo's Mac, 2026-12-28: one read of the round never came back, every
-   * later round waited behind it, and nothing any desk there wrote reached the
-   * floor until he quit the app. The read here is a real one that never comes
-   * back: a named pipe nobody writes to, where a subagent's meta file goes.
-   * Windows has no such file. */
+   * costmo's Mac, 2026-12-28: one round of reading never ended, every later
+   * round waited behind it, and nothing any desk there wrote reached the
+   * floor until he quit the app. Two sections: one desk's read held (the
+   * suites' seam, a gap for the desk a file names), and then what is likely
+   * to have held his, Node's four file workers all taken. */
   console.log('\n  a read that never comes back holds its own desk only');
-  if (process.platform !== 'win32') {
-    const root = `${FIX}/hung-root`;
-    for (const d of ['h1', 'h2']) {
-      mkdirSync(`${root}/${d}`, { recursive: true });
-      writeFileSync(`${root}/${d}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': `hung-${d}`, 'X-Orchestratinator-Key': KEY } } } }));
-    }
-    const h = startHost('host-test-hung', { ORCH_HOST_ROOTS: root, ORCH_LOOK_WAIT_MS: '400', ORCH_LOOK_STUCK_MS: '4000' });
-    const rows = async (a) => (await turns(a)).rows ?? [];
-    const files = {};
-    for (const a of ['hung-h1', 'hung-h2']) {
-      assert(await until(async () => (deskOf(await floor(), a)?.hosted?.live ? true : null), 20000), `the fixture: ${a} is live`);
-      await chat(a, 'first words');
-      assert(await until(async () => ((await rows(a)).some((r) => r.role === 'assistant') ? true : null), 30000), `the fixture: ${a} has a conversation`);
-      const sid = await until(async () => deskOf(await floor(), a)?.hosted?.session_id ?? null, 10000);
-      const dir = `${root}/${a.slice(5)}`;
-      files[a] = [dir, realpathSync(dir)].map((d) => transcriptOf(d, sid)).find((f) => existsSync(f));
-    }
-    const say = (a, text) => appendFileSync(files[a], `${JSON.stringify({ type: 'assistant', uuid: `hung-${text}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`);
-    const filed = async (a, text) => (await rows(a)).filter((r) => r.text === text).length;
-    const subs = files['hung-h1'].replace(/\.jsonl$/, '/subagents');
-    mkdirSync(subs, { recursive: true });
-    const pipe = `${subs}/agent-hung.meta.json`;
-    execFileSync('mkfifo', [pipe]);
-    writeFileSync(`${subs}/agent-hung.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: 'hung-sub', isSidechain: true, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'HUNG-SUB' }] } })}\n`);
-    await sleep(1500);   // a round (300 ms) is in the pipe
-    say('hung-h1', 'HUNG-OWN');
-    say('hung-h2', 'HUNG-OTHER');
-    assert(await until(async () => ((await filed('hung-h2', 'HUNG-OTHER')) === 1 ? true : null), 10000), "another desk's turn reaches the floor while one desk's read never comes back", h.log.slice(-600));
-    eq(await filed('hung-h1', 'HUNG-OWN'), 0, "the fixture: the held desk's own turn is behind its read");
-    const words = /hung-h1: reading its subagents' transcripts has not come back after \d+ s; reading it again/;
-    assert(await until(() => (words.test(h.log) ? true : null), 10000), 'the log names the desk and what was being read', h.log.slice(-600));
-    // The pipe goes and the read already in it stays there: the next read of
-    // the desk finds a plain file, and the desk is whole again by itself.
-    renameSync(pipe, `${subs}/pipe-kept`);
-    writeFileSync(pipe, JSON.stringify({ description: 'a held subagent' }));
-    assert(await until(async () => ((await filed('hung-h1', 'HUNG-OWN')) === 1 && (await filed('hung-h1', 'HUNG-SUB')) === 1 ? true : null), 15000), "the held desk's own turns reach the floor with no restart, its read begun again", h.log.slice(-600));
-    // Now the dropped reads come back, with everything they had read.
-    for (let i = 0; i < 2; i++) { try { const fd = openSync(`${subs}/pipe-kept`, constants.O_WRONLY | constants.O_NONBLOCK); writeSync(fd, '{}'); closeSync(fd); } catch { break; } await sleep(700); }
-    say('hung-h1', 'HUNG-AFTER');
-    assert(await until(async () => ((await filed('hung-h1', 'HUNG-AFTER')) === 1 ? true : null), 10000), 'the fixture: the desk goes on after them');
-    eq([await filed('hung-h1', 'HUNG-OWN'), await filed('hung-h1', 'HUNG-SUB')], [1, 1], 'a dropped read that comes back after all files nothing a second time');
-    // The host's stop with a read in a pipe: the other desk's last words.
-    rmSync(pipe, { force: true });
-    execFileSync('mkfifo', [pipe]);
-    await sleep(1500);
-    const gone = new Promise((res) => h.once('exit', () => res(true)));
-    const stopAt = Date.now();
-    say('hung-h2', 'HUNG-LAST');
-    h.kill('SIGTERM');
-    const left = await Promise.race([gone, sleep(25000)]);
-    assert(left === true, `the host still stops (${Date.now() - stopAt} ms)`, h.log.slice(-600));
-    if (left !== true) h.kill('SIGKILL');
-    eq(await filed('hung-h2', 'HUNG-LAST'), 1, "and another desk's last words before the stop are filed");
-    rmSync(pipe, { force: true });
+  {
+    const h1 = await hungDesks('hung', { ORCH_LOOK_WAIT_MS: '400', ORCH_LOOK_STUCK_MS: '4000', ORCH_HOST_READ_GAP_MS: '9000', ORCH_HOST_READ_GAP_FOR: `${FIX}/gap-for` });
+    const { h, a, b, say, filed } = h1;
+    const words = new RegExp(`${a}: reading its transcript has not come back after \\d+ s; reading it again`);
+    writeFileSync(`${FIX}/gap-for`, a);
+    say(a, 'HUNG-OWN');
+    await sleep(1500);   // a round (300 ms) has read it and is held
+    say(b, 'HUNG-OTHER');
+    assert(await until(async () => ((await filed(b, 'HUNG-OTHER')) === 1 ? true : null), 2500), "another desk's turn reaches the floor while one desk's read is held", h.log.slice(-600));
+    eq(await filed(a, 'HUNG-OWN'), 0, "the fixture: the held desk's own turn is behind its read");
+    rmSync(`${FIX}/gap-for`);
+    assert(await until(() => (words.test(h.log) ? true : null), 6000), 'the log names the desk and what was being read', h.log.slice(-600));
+    assert(await until(async () => ((await filed(a, 'HUNG-OWN')) === 1 ? true : null), 2500), "the held desk's turn reaches the floor by a read begun again, before the first comes back", h.log.slice(-600));
+    await sleep(6000);   // the first read's nine seconds are over
+    say(a, 'HUNG-AFTER');
+    assert(await until(async () => ((await filed(a, 'HUNG-AFTER')) === 1 ? true : null), 8000), 'the fixture: the desk goes on after it');
+    eq([await filed(a, 'HUNG-OWN'), await filed(a, 'HUNG-AFTER')], [1, 1], 'a dropped read that comes back after all files nothing a second time');
+    await h1.stop();
+  }
+
+  console.log('\n  with every file worker of the host held, the floor still hears its desks');
+  {
+    // Loaded into the host alone (its Claude Codes get no NODE_OPTIONS), it
+    // takes all four workers for good once a file says so.
+    writeFileSync(`${FIX}/hold-workers.mjs`, `
+import { existsSync } from 'node:fs';
+import { pbkdf2 } from 'node:crypto';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
+  delete process.env.NODE_OPTIONS;
+  const flag = ${JSON.stringify(`${FIX}/hold-now`)};
+  const t = setInterval(() => {
+    if (!existsSync(flag)) return;
+    clearInterval(t);
+    if (process.platform === 'win32') { for (let i = 0; i < 4; i++) pbkdf2('a', 'b', 2e9, 64, 'sha512', () => {}); return; }
+    execFileSync('mkfifo', [flag + '.pipe']);
+    for (let i = 0; i < 4; i++) fs.open(flag + '.pipe', 'r', () => {});
+  }, 50);
+  t.unref();
+}
+`);
+    // The board by its number, as the desktop app gives it to its host: a
+    // name (`localhost`) is looked up by a file worker too, for each new
+    // connection, and a host given one is not cured of this.
+    const h2 = await hungDesks('held4', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '1500' });
+    const { h, a, b, say, filed } = h2;
+    writeFileSync(`${FIX}/hold-now`, '');
+    await sleep(1000);
+    say(a, 'HELD-ONE');
+    say(b, 'HELD-TWO');
+    assert(await until(async () => ((await filed(a, 'HELD-ONE')) === 1 && (await filed(b, 'HELD-TWO')) === 1 ? true : null), 8000), "every desk's turn reaches the floor", h.log.slice(-600));
+    const before = await h2.replies(b);
+    await chat(b, 'words while the workers are held');
+    assert(await until(async () => ((await h2.replies(b)) > before ? true : null), 20000), 'and a message from the floor is answered there', h.log.slice(-600));
+    assert(await until(() => (/Node's file workers have not answered in 10000 ms/.test(h.log) ? true : null), 20000), 'the log says the workers are held, so the time it began is known', h.log.slice(-600));
+    await sleep(4000);   // two more heartbeats have asked, and had their ten seconds
+    eq((h.log.match(/file workers have not answered/g) ?? []).length, 1, 'once, not at every heartbeat');
+    say(b, 'HELD-LAST');
+    const took = await h2.stop();
+    assert(took !== null, `the host still stops (${took} ms)`, h.log.slice(-600));
+    eq(await filed(b, 'HELD-LAST'), 1, 'and what was written just before the stop is filed');
   }
 
   /* ── the protocol probe on a Claude Code version not checked (task 351) ──────

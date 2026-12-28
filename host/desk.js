@@ -32,6 +32,9 @@ const TAIL_MAX_BYTES = Number(process.env.ORCH_TAIL_MAX_BYTES ?? 4 * 1024 * 1024
 // The suites' seam: a read held this long between the file and the filing of
 // it, so a stop always lands inside one (Host.watch, one read at a time).
 const READ_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_READ_GAP_MS ?? 0) || 0);
+// And, for the suites too, a file naming the one desk it is for: none while the file is absent.
+const READ_GAP_FOR = process.env.ORCH_HOST_READ_GAP_FOR ?? null;
+const gapNames = (agent) => { try { return readFileSync(READ_GAP_FOR, 'utf8').trim() === agent; } catch { return false; } };
 
 /** Commands the floor sends that Claude Code takes as a control request, not as words. */
 /**
@@ -1064,7 +1067,7 @@ export class Desk {
     look.at = 'its transcript';
     const r = await W.readTranscript(at, { after: this.offset });
     if (!r.ok) return;
-    if (READ_GAP_MS && r.turns.length) await sleep(READ_GAP_MS);
+    if (READ_GAP_MS && r.turns.length && (!READ_GAP_FOR || gapNames(this.agent))) await sleep(READ_GAP_MS);
     const turns = [...r.turns];
     const read = new Map();
     look.at = 'its subagents\' transcripts';

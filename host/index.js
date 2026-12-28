@@ -39,6 +39,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { stat as lookAsync } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, delimiter, dirname, join, sep } from 'node:path';
@@ -1282,6 +1283,26 @@ class Host {
   }
 
   /**
+   * Whether Node's file workers answer (host/claude.js, openFile): one short
+   * look at the disk through them, given `ms`. Asked at each heartbeat and at
+   * the stop. Nothing here waits for them any more, but what holds them on
+   * costmo's Mac is not known (2026-12-16, 2026-12-28), and the time it
+   * began is the first thing to know. Said once each time.
+   */
+  async workersAnswer(ms) {
+    if (!this.askingWorkers) {
+      const asked = { done: false };
+      asked.answer = lookAsync('/').catch(() => null).then(() => { asked.done = true; if (this.askingWorkers === asked) this.askingWorkers = null; });
+      this.askingWorkers = asked;
+    }
+    const { answer } = this.askingWorkers;
+    const held = await Promise.race([answer.then(() => false), sleep(ms).then(() => true)]);
+    if (held && !this.workersHeld) warn(`Node's file workers have not answered in ${ms} ms; what the desks write is read without them`);
+    else if (!held && this.workersHeld) log("Node's file workers answer again");
+    this.workersHeld = held;
+  }
+
+  /**
    * One desk's read, which never holds the others for more than `limit`.
    *
    * The round used to await each desk's read with no limit. On 2026-12-28 one
@@ -1289,15 +1310,13 @@ class Host {
    * stop's last one too, so nothing any desk there wrote reached the floor.
    * What costmo typed still reached the desks, their answers were not shown,
    * its receipts stood at "queued", the log said nothing, and only quitting
-   * the app ended it. Which read it was is not known, that process being gone
-   * (docs/agents/rounds/0.20.5.md): so the rule is about any of them.
+   * the app ended it. The file reads no longer wait for anything (openFile in
+   * host/claude.js); this is for whatever else a read may come to wait on.
    *
    * A read still under way is left to finish and its desk is passed over
    * meanwhile. Past LOOK_STUCK_MS it is dropped (Desk.watch, `dropped`) and
    * begun again, and the log names the desk and what it was waiting on. No
-   * more than LOOKS_DROPPED_MAX that have not come back stand at once: each
-   * may hold one of Node's four file threads for good, and with all four held
-   * no desk could be read at all.
+   * more than LOOKS_DROPPED_MAX that have not come back stand at once.
    */
   async lookAt(desk, live, limit = LOOK_WAIT_MS) {
     const was = desk.look;
@@ -3063,6 +3082,7 @@ class Host {
           lastRegister = Date.now();
           this.registered = true;
           this.addons.beat();
+          this.workersAnswer(10_000).catch(() => {});
           for (const say of (this.afterRegister ?? []).splice(0)) say();
           // Attachments past Claude Code's own cleanupPeriodDays (host/uploads.js).
           try {
@@ -3284,6 +3304,7 @@ class Host {
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
     // relayed, and the next run joins the transcript at its end).
+    await this.workersAnswer(2000);
     try { await this.watch({ wait: true }); } catch (err) { warn(`last read of the transcripts: ${err.message}`); }
     await this.flush();
     // Best effort — the board reads a host whose heartbeat has stopped as
@@ -3456,11 +3477,11 @@ async function main() {
     // And the add-ons' connectors: a kept one may go on with its input closed.
     try { host.addons.endNow(); } catch { /* gone */ }
     try { C.endProbes({ sync: true }); } catch { /* gone */ }
-    // Node waits for its file threads before it leaves, and one held by a
-    // read that never comes back (Host.lookAt) held the host there for good
-    // (measured on 24.22.2, `process.reallyExit` too). All is said and
-    // stopped by now, so the process is ended outright.
-    if (host.looks.size) process.kill(process.pid, 'SIGKILL');
+    // Node waits for its file workers before it leaves, and one that is held
+    // held the host there for good (measured on 24.22.2, `process.reallyExit`
+    // too): the app gave it 30 s and ended it. All is said and stopped by
+    // now, so a host whose workers do not answer ends itself outright.
+    if (host.workersHeld) process.kill(process.pid, 'SIGKILL');
   });
   // And when the process that started it says so, which is the only stop
   // Windows has: Task Scheduler's own is a kill with no signal (measured), so

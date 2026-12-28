@@ -21,13 +21,6 @@
   "    // Every place read to"
  ],
  [
-  "hung 4: the place read to is moved before the subagents' files are read",
-  "host",
-  "host/desk.js",
-  "    const turns = [...r.turns];\n    const read = new Map();",
-  "    const turns = [...r.turns];\n    if (subOffsets === this.subOffsets) this.offset = r.offset;\n    const read = new Map();"
- ],
- [
   "hung 5: the log does not say it",
   "host",
   "host/index.js",
@@ -35,10 +28,10 @@
   "        void (`${desk.label}: reading ${was.at"
  ],
  [
-  "hung 6: a host with a read still out leaves as any other",
+  "hung 4: the place read to is moved before the read is over",
   "host",
-  "host/index.js",
-  "    if (host.looks.size) process.kill(process.pid, 'SIGKILL');\n",
-  ""
+  "host/desk.js",
+  "    if (READ_GAP_MS && r.turns.length && (",
+  "    if (subOffsets === this.subOffsets) this.offset = r.offset;\n    if (READ_GAP_MS && r.turns.length && ("
  ]
 ]

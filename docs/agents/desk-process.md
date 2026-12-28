@@ -515,24 +515,40 @@ on another computer still does, and `host.log` says nothing.** The board's
 `turns` table settles it: no row from that host's desks, then all of them at
 once after a restart. Three lanes read it that way within minutes.
 
-**Which read it was is not known**; the process was gone. The child programs
-have a limit (`bounded`) and the posts to the board went on, which leaves the
-asynchronous file reads of `Desk.watch`. If it is seen again, take
-`sample <pid of the host> 3` before anybody quits the app.
+**What held it is not known**; the process was gone. What fits is Node's four
+file workers all held, as on 2026-12-16 on the same Mac (`attachments.md`, "A
+file that will not come"): the child programs have a limit (`bounded`), the
+posts to the board went on, and what was left in a round was asynchronous
+file reads, each of which waits for one of those four. If it is seen again,
+take `sample <pid of the host> 3` before anybody quits the app, and look for
+"file workers have not answered" in `host.log` for the time it began.
 
 The rules since:
+- **What a desk wrote is read without the file workers** (`openFile` in
+  `host/claude.js`). No `node:fs/promises` and no stream in a file the round
+  uses. Patch 5 of the round only put a limit on the read and began it again,
+  and with all four held the floor stayed blank: the second read waits for the
+  same workers. Suites and a packaged walk were green on it, because both held
+  one worker. **Hold all four when the question is whether a held worker
+  matters.**
 - A round waits `LOOK_WAIT_MS` for one desk's read and goes on; the read is
   left to finish. Past `LOOK_STUCK_MS` it is dropped and begun again, and the
-  log names the desk and what was being read (`Host.lookAt`).
+  log names the desk and what was being read (`Host.lookAt`). With the files
+  read at once this is for whatever else a read may come to wait on.
 - A dropped read that comes back changes nothing. So `Desk.watch` moves the
   places read to and files the turns in one go, with nothing awaited between,
   and looks at `look.dropped` after each wait. A new `await` there needs both.
-- No more than two dropped reads stand at once: each may hold one of Node's
-  four file threads.
-- **Node cannot exit while a file thread is held**: `process.exit` and
-  `process.reallyExit` both stay for good (measured, 24.22.2). A host with a
-  read still out ends itself with SIGKILL, last thing.
+- **Node cannot exit while a file worker is held**: `process.exit` and
+  `process.reallyExit` both stay for good (measured, 24.22.2), and the app
+  gives its host 30 s before it ends it (32.4 s for costmo's quit). A host
+  whose workers do not answer at the stop ends itself with SIGKILL, last thing
+  (`Host.workersAnswer`, which also asks at each heartbeat and logs it once).
 - A roster that cannot be read is said once, and the last one is used.
+- **Not cured: a host whose board is given by name** (`http://localhost:…`, a
+  Docker install's). Node looks a name up with a file worker for each new
+  connection. The app gives its host `127.0.0.1`.
 
-A read that never comes back, for a test: a named pipe with no writer where a
-file is expected (`mkfifo`). It is a real one, with no hook in the product.
+To hold a read for a test: `ORCH_HOST_READ_GAP_MS` with
+`ORCH_HOST_READ_GAP_FOR`, a file naming the desk. To hold the workers: four
+opens of a named pipe with no writer (`hold-workers.mjs` in `test/host.mjs`,
+loaded by `--import`; on Windows four long pbkdf2).
