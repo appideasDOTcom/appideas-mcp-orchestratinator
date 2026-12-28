@@ -912,8 +912,10 @@ a verdict line each. At PR #57's release run, 185b4a5: eight PASS (backdrop
 71 of 71, chatbox 69 of 69, popout-session 12 of 12, update 42 of 42, and
 chat-controls, pop-foot, popout, hide), card-move 27 ✓ 1 ✗ on the stale
 row above. check-hide asserts nothing of its own and is PASS when it runs
-to its last step. Since 0.20.5 `--offset 0|100|200 <names…>` runs three lists
-side by side, each on its own ports: 55 checks in about half an hour.
+to its last step. Since 0.20.5 `run-release-pages-three.sh [names…]` runs them in
+three lists side by side, 55 checks in about half an hour (`--offset` is what
+gives each list its ports). In check-meeting, two presses on a ✕ stand 0.7 s
+apart: the product takes none for 0.6 s after a box has left.
 **Measured once on real windows, from a real browser, in one run**: one
 agent in two meeting rooms (`two-rooms.mjs` in **measure-a-real-window**,
 13 of 13, twice). **Not measured at all**: a move to a fresh tmux server

@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync, writeSync, renameSync, constants } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -4932,6 +4932,69 @@ process.exit(1);
     h.kill('SIGTERM');
     await gone;
     eq((await rows()).filter((r) => r.text === 'SAID-ONCE').length, 1, 'what was written just before the stop is filed, and once');
+  }
+
+  /* ── a read that never comes back (0.20.5) ───────────────────────────────────
+   * costmo's Mac, 2026-12-28: one read of the round never came back, every
+   * later round waited behind it, and nothing any desk there wrote reached the
+   * floor until he quit the app. The read here is a real one that never comes
+   * back: a named pipe nobody writes to, where a subagent's meta file goes.
+   * Windows has no such file. */
+  console.log('\n  a read that never comes back holds its own desk only');
+  if (process.platform !== 'win32') {
+    const root = `${FIX}/hung-root`;
+    for (const d of ['h1', 'h2']) {
+      mkdirSync(`${root}/${d}`, { recursive: true });
+      writeFileSync(`${root}/${d}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': `hung-${d}`, 'X-Orchestratinator-Key': KEY } } } }));
+    }
+    const h = startHost('host-test-hung', { ORCH_HOST_ROOTS: root, ORCH_LOOK_WAIT_MS: '400', ORCH_LOOK_STUCK_MS: '4000' });
+    const rows = async (a) => (await turns(a)).rows ?? [];
+    const files = {};
+    for (const a of ['hung-h1', 'hung-h2']) {
+      assert(await until(async () => (deskOf(await floor(), a)?.hosted?.live ? true : null), 20000), `the fixture: ${a} is live`);
+      await chat(a, 'first words');
+      assert(await until(async () => ((await rows(a)).some((r) => r.role === 'assistant') ? true : null), 30000), `the fixture: ${a} has a conversation`);
+      const sid = await until(async () => deskOf(await floor(), a)?.hosted?.session_id ?? null, 10000);
+      const dir = `${root}/${a.slice(5)}`;
+      files[a] = [dir, realpathSync(dir)].map((d) => transcriptOf(d, sid)).find((f) => existsSync(f));
+    }
+    const say = (a, text) => appendFileSync(files[a], `${JSON.stringify({ type: 'assistant', uuid: `hung-${text}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`);
+    const filed = async (a, text) => (await rows(a)).filter((r) => r.text === text).length;
+    const subs = files['hung-h1'].replace(/\.jsonl$/, '/subagents');
+    mkdirSync(subs, { recursive: true });
+    const pipe = `${subs}/agent-hung.meta.json`;
+    execFileSync('mkfifo', [pipe]);
+    writeFileSync(`${subs}/agent-hung.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: 'hung-sub', isSidechain: true, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'HUNG-SUB' }] } })}\n`);
+    await sleep(1500);   // a round (300 ms) is in the pipe
+    say('hung-h1', 'HUNG-OWN');
+    say('hung-h2', 'HUNG-OTHER');
+    assert(await until(async () => ((await filed('hung-h2', 'HUNG-OTHER')) === 1 ? true : null), 10000), "another desk's turn reaches the floor while one desk's read never comes back", h.log.slice(-600));
+    eq(await filed('hung-h1', 'HUNG-OWN'), 0, "the fixture: the held desk's own turn is behind its read");
+    const words = /hung-h1: reading its subagents' transcripts has not come back after \d+ s; reading it again/;
+    assert(await until(() => (words.test(h.log) ? true : null), 10000), 'the log names the desk and what was being read', h.log.slice(-600));
+    // The pipe goes and the read already in it stays there: the next read of
+    // the desk finds a plain file, and the desk is whole again by itself.
+    renameSync(pipe, `${subs}/pipe-kept`);
+    writeFileSync(pipe, JSON.stringify({ description: 'a held subagent' }));
+    assert(await until(async () => ((await filed('hung-h1', 'HUNG-OWN')) === 1 && (await filed('hung-h1', 'HUNG-SUB')) === 1 ? true : null), 15000), "the held desk's own turns reach the floor with no restart, its read begun again", h.log.slice(-600));
+    // Now the dropped reads come back, with everything they had read.
+    for (let i = 0; i < 2; i++) { try { const fd = openSync(`${subs}/pipe-kept`, constants.O_WRONLY | constants.O_NONBLOCK); writeSync(fd, '{}'); closeSync(fd); } catch { break; } await sleep(700); }
+    say('hung-h1', 'HUNG-AFTER');
+    assert(await until(async () => ((await filed('hung-h1', 'HUNG-AFTER')) === 1 ? true : null), 10000), 'the fixture: the desk goes on after them');
+    eq([await filed('hung-h1', 'HUNG-OWN'), await filed('hung-h1', 'HUNG-SUB')], [1, 1], 'a dropped read that comes back after all files nothing a second time');
+    // The host's stop with a read in a pipe: the other desk's last words.
+    rmSync(pipe, { force: true });
+    execFileSync('mkfifo', [pipe]);
+    await sleep(1500);
+    const gone = new Promise((res) => h.once('exit', () => res(true)));
+    const stopAt = Date.now();
+    say('hung-h2', 'HUNG-LAST');
+    h.kill('SIGTERM');
+    const left = await Promise.race([gone, sleep(25000)]);
+    assert(left === true, `the host still stops (${Date.now() - stopAt} ms)`, h.log.slice(-600));
+    if (left !== true) h.kill('SIGKILL');
+    eq(await filed('hung-h2', 'HUNG-LAST'), 1, "and another desk's last words before the stop are filed");
+    rmSync(pipe, { force: true });
   }
 
   /* ── the protocol probe on a Claude Code version not checked (task 351) ──────

@@ -505,6 +505,11 @@ Suites with nothing broken go through `run-suites.sh <tree> <suite>[@TZ] …`,
 which gives each its own ports and prints exit, green, red and time. `<tree>`
 is a copy or this folder.
 
+**The whole chain is `run-all-suites.sh`**: every suite of `npm test` in four
+lists side by side, in a copy, in about ten minutes. It refuses to run when
+package.json names a suite it does not. `run_in_background`, then read it.
+After it, `run-release-pages-three.sh` (**verify-ui-change**).
+
 `copy-repo.sh` with no argument always makes the same directory, and
 deletes it first. A second run started while the first is in its suite
 pulls the tree out from under it. Give each concurrent run its own

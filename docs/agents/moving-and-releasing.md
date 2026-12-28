@@ -92,6 +92,15 @@ whose host is gone is not drawn at all (#20).
 `seed-move.mjs` + `check-card-move.mjs` in **verify-ui-change** drive the
 card on both views.
 
+**`bound` keeps what the registration just said** (0.20.5). The host
+registers, then says `bound`, and the handler wrote the desk's row again with
+no process, no holder and state idle. Until the next registration, up to a
+minute, `hostAsks` was false: the plugin's hook raised a prompt in front of
+the host's own and the first Approve went to it. So for a row of the same
+host in the same folder, not offline, process, holder and state are kept.
+Rows in `test:floor` ("taken again while its Claude Code runs"). Any other
+event that writes the whole row is the same trap.
+
 ## Releasing a folder from another instance
 
 Task #292, 0.12.7 (2026-11-08; measured on 2.1.300 with two real hosts and

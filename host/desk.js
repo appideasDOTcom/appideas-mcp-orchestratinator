@@ -952,8 +952,13 @@ export class Desk {
   /**
    * A watch tick: who else holds the conversation (an editor or a terminal,
    * from Claude Code's roster), and every new turn of the transcript.
+   *
+   * `look` is the host's record of this read (Host.lookAt): `at` names what is
+   * waited on, for the log, and `dropped` is set on one that never came back
+   * and was begun again. A dropped read that comes back after all changes
+   * nothing, or it would file its turns a second time.
    */
-  async watch(live = []) {
+  async watch(live = [], look = {}) {
     // An earlier run's leftover finishing its turn is this desk's own (Host.adoptLeftover).
     const mine = this.proc?.pid ?? this.leftover?.pid ?? null;
     const others = live.filter((s) => s.pid !== mine);
@@ -969,7 +974,9 @@ export class Desk {
     const othersKey = others.map((s) => s.pid).sort().join(',');
     if (!this.running && others.length && othersKey !== this.othersSeen) {
       this.othersSeen = othersKey;
+      look.at = 'its folder\'s binding';
       if (await this.host.letGoIfReleased?.(this, 'a window came up in its folder')) return;
+      if (look.dropped) return;
     }
     if (!others.length) this.othersSeen = '';
     // A desk whose own conversation is still empty steps aside for one begun
@@ -990,8 +997,9 @@ export class Desk {
     // and by name: the newest of the others may be one nobody spoke in.
     if (this.running && !this.stopping && others.length) {
       const started = this.proc.startedAt ?? Infinity;
+      look.at = 'another conversation in its folder';
       const pick = await this.newestSpoken(others.filter((s) => (s.startedAt ?? 0) > started));
-      if (pick && await this.idleOwn()) {
+      if (pick && await this.idleOwn() && !look.dropped) {
         log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
         await this.stop();
         await this.followOther(pick.heard);
@@ -1002,6 +1010,7 @@ export class Desk {
         // old conversation) the desk moved to that one (QA, 0.18.6's review).
         this.handOff(pick.sessionId);
       }
+      if (look.dropped) return;
     }
     for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);
     // A conversation taken up somewhere else while this desk has none running
@@ -1015,15 +1024,19 @@ export class Desk {
       const pinned = this.joining ?? this.lastSessionId;
       const pinnedOther = others.find((s) => s.sessionId === pinned);
       if (handed && pinnedOther) handed.pid = pinnedOther.pid;
+      look.at = 'another conversation in its folder';
       const its = handed && !pinnedOther ? others.find((s) => s.pid === handed.pid && s.sessionId) : null;
       if (handed && !pinnedOther && !its) {
         const pick = await this.newestSpoken(others, () => ({ since: handed.at, roles: ['user'] }));
-        if (pick) await this.followOther(pick.heard);
+        if (pick && !look.dropped) await this.followOther(pick.heard);
       } else {
         const newest = pinnedOther ?? its ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
         if (its && handed.id !== its.sessionId) this.keepHanded({ ...handed, id: its.sessionId });
+        look.joins = true;
         if (newest.sessionId && newest.sessionId !== pinned) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
       }
+      if (look.dropped) return;
+      look.joins = false;
     }
     const outside = others.find((s) => s.sessionId === this.lastSessionId) ?? null;
     // An earlier host's tmux window on the conversation (0.14.x, left by an
@@ -1039,24 +1052,34 @@ export class Desk {
     this.report();
     if (!this.lastSessionId) return;
     const path = W.transcriptPath(this.cwd, this.lastSessionId);
+    look.at = 'the start of its transcript';
     await this.noteEditor(path);
+    if (look.dropped) return;
     // The place this tick reads from, taken in one go: a follow may move the
     // desk while it reads. What was read is still filed, under the
     // conversation it was read from, and the new place is left as it is.
     const { lastSessionId: sid, subOffsets, joinedAt } = this;
     if (!sid) return;
     const at = W.transcriptPath(this.cwd, sid);
+    look.at = 'its transcript';
     const r = await W.readTranscript(at, { after: this.offset });
     if (!r.ok) return;
     if (READ_GAP_MS && r.turns.length) await sleep(READ_GAP_MS);
-    if (subOffsets === this.subOffsets) this.offset = r.offset;
     const turns = [...r.turns];
+    const read = new Map();
+    look.at = 'its subagents\' transcripts';
     for (const sub of await W.subagentTranscripts(at)) {
       const s = await W.readTranscript(sub.path, { after: subOffsets.get(sub.path) ?? 0, via: sub.label });
       if (!s.ok) continue;
-      subOffsets.set(sub.path, s.offset);
+      read.set(sub.path, s.offset);
       turns.push(...s.turns);
     }
+    if (look.dropped) return;
+    // Every place read to is moved here, with what was read filed below and
+    // nothing awaited between: a read dropped halfway has moved none of them,
+    // so the one begun in its stead reads the same turns.
+    if (subOffsets === this.subOffsets) this.offset = r.offset;
+    for (const [file, offset] of read) subOffsets.set(file, offset);
     if (turns.every((t) => Number.isFinite(Date.parse(t.at)))) turns.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     for (const turn of turns) {
       if (turn.model && !turn.via && turn.model !== this.model) {

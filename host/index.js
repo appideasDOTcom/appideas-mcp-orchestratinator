@@ -171,6 +171,14 @@ const FILES_LINE_MS = Number(process.env.ORCH_FILES_LINE_MS ?? 2_000);
 // finish its turn before it is ended (adoptLeftover). It always finishes on
 // its own (W.leftoverDesks has the measurement); this is for a tool that
 // never ends. Its desk's messages wait for it meanwhile.
+// One desk's read of its transcript (Host.lookAt): how long the round waits
+// for it before the other desks go on, and how long before it is taken for
+// one that never comes back and is begun again.
+const LOOK_WAIT_MS = Math.max(50, Number(process.env.ORCH_LOOK_WAIT_MS ?? 2_000));
+const LOOK_STUCK_MS = Math.max(200, Number(process.env.ORCH_LOOK_STUCK_MS ?? 30_000));
+const LOOKS_DROPPED_MAX = 2;
+// And for a caller that wants what is on the disk now (the stop's last read).
+const LOOK_LAST_MS = Math.max(LOOK_WAIT_MS, 5_000);
 const LEFTOVER_MS = Number(process.env.ORCH_LEFTOVER_MS ?? 30 * 60_000);
 // Work that only reads, which goes on while a leftover finishes: the board's
 // REHANDED_WORK (src/floor.js), harmless to do at any time.
@@ -407,6 +415,8 @@ class Host {
     // What discover() last found under the roots that could become a desk;
     // posted with every registration. See rescan().
     this.folders = [];
+    // The desks' reads under way, dropped ones included (lookAt).
+    this.looks = new Set();
     this.outbox = [];
     this.flushTimer = null;
     this.stopping = false;
@@ -562,7 +572,7 @@ class Host {
       log(`${desk.label}: the Claude Code an earlier run left (pid ${pid}) has finished`);
       this.notePids();
       // Its last words before the desk's own messages go in.
-      try { await this.watch(); } catch { /* the loop reads again */ }
+      try { await this.watch({ wait: true }); } catch { /* the loop reads again */ }
       if (!desk.running) { desk.turnState = 'idle'; say('idle'); }
       desk.report();
       const held = this.aside.get(desk);
@@ -1206,9 +1216,11 @@ class Host {
   /** One read of the transcripts at a time. The stop reads them once more
    *  (stop()) while the loop's read may still be under way, and both took a
    *  conversation up from the same place, so what was written last was filed
-   *  twice (test:host at a load of 250, 2026-12-13). */
-  watch() {
-    const look = () => this.lookAround();
+   *  twice (test:host at a load of 250, 2026-12-13). `wait` is for a caller
+   *  that wants what is on the disk now: a desk whose read is still under way
+   *  from an earlier round is waited for and read again. */
+  watch({ wait = false } = {}) {
+    const look = () => this.lookAround(wait);
     const now = this.looking ? this.looking.then(look, look) : look();
     this.looking = now;
     return now;
@@ -1216,9 +1228,17 @@ class Host {
 
   /** Re-read the roster and each desk's transcript. This is the whole of how
    *  the floor learns what is happening — no hook has to report a turn. */
-  async lookAround() {
-    const r = await W.roster();
-    if (!r.ok) return;
+  async lookAround(wait = false) {
+    let r = await W.roster();
+    // A roster that cannot be read is said once, and the last one that could
+    // be stands in for it: what the desks write is relayed all the same. It
+    // returned here without a word until 0.20.5.
+    if (!r.ok) {
+      if (!this.rosterSaid) warn(`which Claude Codes run on this machine could not be read (${r.error ?? 'no reason given'}); going on with the last list`);
+      this.rosterSaid = true;
+      if (!this.rosterRead) return;
+      r = this.rosterRead;
+    } else { this.rosterSaid = false; this.rosterRead = r; }
     // Every live session per directory, not the newest one.
     //
     // A repo routinely has several conversations open at once — two editor
@@ -1256,8 +1276,54 @@ class Host {
       // A seat's are its own process's only; the folder's own desk has the
       // rest, an editor's or a terminal's included (host/seats.js).
       const live = (byCwd.get(desk.cwd) ?? []).filter((s) => (desk.seat ? ours.get(s.pid) === desk : ours.get(s.pid) === desk || (!ours.has(s.pid) && !this.theirSeats.has(s.pid))));
-      try { await desk.watch(live); } catch (err) { warn(`${desk.label}: ${err.message}`); }
+      if (wait && desk.look) await Promise.race([desk.look.done, sleep(LOOK_LAST_MS)]);
+      await this.lookAt(desk, live, wait ? LOOK_LAST_MS : LOOK_WAIT_MS);
     }
+  }
+
+  /**
+   * One desk's read, which never holds the others for more than `limit`.
+   *
+   * The round used to await each desk's read with no limit. On 2026-12-28 one
+   * never came back on costmo's Mac: every later round waited behind it, the
+   * stop's last one too, so nothing any desk there wrote reached the floor.
+   * What costmo typed still reached the desks, their answers were not shown,
+   * its receipts stood at "queued", the log said nothing, and only quitting
+   * the app ended it. Which read it was is not known, that process being gone
+   * (docs/agents/rounds/0.20.5.md): so the rule is about any of them.
+   *
+   * A read still under way is left to finish and its desk is passed over
+   * meanwhile. Past LOOK_STUCK_MS it is dropped (Desk.watch, `dropped`) and
+   * begun again, and the log names the desk and what it was waiting on. No
+   * more than LOOKS_DROPPED_MAX that have not come back stand at once: each
+   * may hold one of Node's four file threads for good, and with all four held
+   * no desk could be read at all.
+   */
+  async lookAt(desk, live, limit = LOOK_WAIT_MS) {
+    const was = desk.look;
+    if (was) {
+      const ms = Date.now() - was.since;
+      if (ms < LOOK_STUCK_MS) return;
+      const lost = [...this.looks].filter((l) => l.dropped).length;
+      const again = lost < LOOKS_DROPPED_MAX;
+      if (!was.said) {
+        was.said = true;
+        warn(`${desk.label}: reading ${was.at ?? 'its conversation'} has not come back after ${Math.round(ms / 1000)} s; ${again ? 'reading it again' : `${lost} other reads have not come back either, so this one is waited for`}`);
+      }
+      if (!again) return;
+      was.dropped = true;
+      // The conversation it was joining is not joined, so the next read may.
+      if (was.joins) desk.joining = null;
+    }
+    const look = { since: Date.now(), at: null, dropped: false, said: false, done: null };
+    desk.look = look;
+    this.looks.add(look);
+    look.done = desk.watch(live, look)
+      .catch((err) => { if (!look.dropped) warn(`${desk.label}: ${err.message}`); })
+      .then(() => { this.looks.delete(look); if (desk.look === look) desk.look = null; });
+    let timer;
+    await Promise.race([look.done, new Promise((r) => { timer = setTimeout(r, limit); })]);
+    clearTimeout(timer);
   }
 
   /**
@@ -3218,7 +3284,7 @@ class Host {
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
     // relayed, and the next run joins the transcript at its end).
-    try { await this.watch(); } catch (err) { warn(`last read of the transcripts: ${err.message}`); }
+    try { await this.watch({ wait: true }); } catch (err) { warn(`last read of the transcripts: ${err.message}`); }
     await this.flush();
     // Best effort — the board reads a host whose heartbeat has stopped as
     // gone anyway (HOST_STALE_SECONDS) — but said, like every other request
@@ -3390,6 +3456,11 @@ async function main() {
     // And the add-ons' connectors: a kept one may go on with its input closed.
     try { host.addons.endNow(); } catch { /* gone */ }
     try { C.endProbes({ sync: true }); } catch { /* gone */ }
+    // Node waits for its file threads before it leaves, and one held by a
+    // read that never comes back (Host.lookAt) held the host there for good
+    // (measured on 24.22.2, `process.reallyExit` too). All is said and
+    // stopped by now, so the process is ended outright.
+    if (host.looks.size) process.kill(process.pid, 'SIGKILL');
   });
   // And when the process that started it says so, which is the only stop
   // Windows has: Task Scheduler's own is a kill with no signal (measured), so

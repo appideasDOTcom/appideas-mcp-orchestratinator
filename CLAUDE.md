@@ -31,8 +31,9 @@ what a session here cost.
 | `host/agent.js`, `host/desk.js`: messages, receipts, permission modes, `/model`, `/clear`, waking, stopping | `desk-process.md`; what `Desk.watch` and `follow` take up, `rounds/0.18.6.md` |
 | `host/index.js`, `dialog.js`, `log.js`, work kinds, the protocol number, running under launchd or the app | `host.md`; a dependency bump, the Linux folder dialog `rounds/0.19.11.md` |
 | a program the host runs and waits on (`host/exec.js`, `bounded`) | `rounds/0.19.2.md` |
+| no desk of one computer answers on the floor; `lookAround`, `Desk.watch` | `desk-process.md` ("One desk's read never holds the others") |
 | a host killed outright, a leftover desk, the desk-pids file, a guest's own computer | `desk-process.md` (the task 340 bullet), `rounds/0.19.7.md` |
-| `host/mcp.js`, `identity.js`: bindings, Take a desk, move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md`; a computer on two boards of one operator, a binding put back, `rounds/0.19.12.md` |
+| `host/mcp.js`, `identity.js`: bindings, Take a desk (the `bound` event), move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md`; a computer on two boards of one operator, a binding put back, `rounds/0.19.12.md` |
 | `host/seats.js`, second sessions (`qa-2`), `sweepTwins` | `one-agent-several-sessions.md` |
 | `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md`; a sign-in ended by its caller `rounds/0.19.5.md` |
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md` |
@@ -253,6 +254,10 @@ Each one has a measured failure or a ruling behind it, in the note named.
 - costmo's other projects load this Mac all day. Run anyway, quote the load
   beside a result, rerun a red alone, and never wait for quiet or widen a
   timeout. Read a red before calling it load (`testing.md`).
+- Never wait for a run in the foreground. Start it with `run_in_background`
+  and end the turn, or do other work: a desk reads costmo's messages only
+  between two tool calls (2026-12-28: nine minutes unread behind a
+  `while pgrep` loop).
 - Before a suite, `ps` for another run on the same port; give a second run
   its own (`HOST_TEST_PORT` and the like).
 - The shell is zsh: `$VAR` does not split, a glob matching nothing is an

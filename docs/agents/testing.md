@@ -629,6 +629,29 @@ operator's live floor.
 - When a line one mutant removed becomes two, its repoint removes both, or
   it tests less than it did.
 
+### What 0.20.5 taught about rows (2026-12-27)
+
+- **A red that is gone on the next run is read all the same.** Six rows of
+  check-meeting went red once in five runs. "Ed" was in the window and not
+  in the room's record: a real race, there since 0.16.3. The way to prove it
+  is a row that holds the request for a second and turns the same rows red.
+- **A row can pass without doing its act.** The first cut of that row pressed
+  a ✕ inside the 0.6 s guard, nothing happened, and "Ed is still in the
+  record" was green with the fix taken out. Give such a row a fixture line
+  that counts the act (`the fixture: and it was told since`), and never keep
+  a row whose mutant has not been seen red.
+- **Press it twice, and press the opposite at once.** What walks by hand
+  found after every suite was green: a double press on a name, on a ✕, on
+  Remove; a desk taken twice; taken out and put back. The rows had one press
+  each.
+- **A control that closes its own window may never answer the press**: the
+  check stops on "Runtime.evaluate never answered". Race the click with a
+  few seconds, as check-meeting's End meeting does.
+- **A mutant that only makes something slower is dropped, with the reading**
+  that says so in the round's record, not kept as a known survivor.
+- The section "a turn's state across registrations" of test/floor.mjs does
+  not stand alone (`HK`).
+
 ### Fixtures and stand-ins that mislead (0.19.9 review, coordinator-2)
 
 - **An agent that connects over MCP has no desk record until a floor is

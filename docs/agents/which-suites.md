@@ -4,6 +4,8 @@
   `.claude/skills/mutate-in-a-copy/run-suites.sh <tree> auth service addons@UTC …`**:
   at once, each on ports of its own, one line each. Ports given by hand have
   twice put two suites on one port, which reads as a fault in the product.
+  **All of them, for a release: `run-all-suites.sh`** beside it, about ten
+  minutes.
 
   Which suites a change reaches, read from the paths each `test/*.mjs`
   names (QA's map, with two additions from that reading):
@@ -40,6 +42,8 @@
   | a page reloading itself for another build (`reloadsForBuild`, `quietEnough`, `floorInHand`, `floorCarry`) | `test:update`, **check-rebuilt**, **check-rebuilt-windows** (a room and a detached chat, 3.5 min), **check-rebuilt-begun** (what is begun and not sent: `answerBegun`, `renameBegun`, `unsentWords`; 6 min), and again with `ORCH_AS_APP=1` (the room's window as the app's) |
   | a conversation opened to read (`readWhole`, `/api/floor/read`) | `test:floor`, `test:host`, **check-reading** |
   | Open in VS Code or Claude remembered over a restart (`keepHanded`), or a message met by an ending Claude Code (`Desk.say`) | `test:host`, `test:seats`; on a real Claude Code `step-aside-probe.sh` (**measure-a-real-window**) |
+  | a meeting's window: a participant's box (`.m-part`, `.m-row-badges`), its ✕, `meetingSave`, `meetingFollowRecord` | `test:floor`, **check-meeting**, check-meeting-box, -shared, -second, -held; mutants `mutants-0-20-5-meeting.page.json`; the act pressed twice by a real pointer |
+  | the `bound` event, `hostDesk`, `hostAsks` | `test:floor`, `test:host`; mutants "a take …" in `mutants-0-20-5-board.suite.json`; on a real Claude Code, a desk taken twice and then a permission |
   | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit**; the Lead's words (`LEAD_BRIEF`, `LEAD_WAIT`) also desktop-dev's Lead walk on real desks, before and after ("The 0.18.3 round") |
   | several desks at once (`bulkDesks`, `/api/floor/desks/new`, `/api/floor/desks/model`, the page's `sessionPlan`, `modelPick*`, the selection toolbar's rows), or a desk's thought bubble (`last_message`, `heard`) | `test:floor`, `test:service`, **check-bulk-session**, **check-select**, and mobile-scratch-board's `check.sh`; on a real Claude Code `bulk-session-probe.sh` (**measure-a-real-window**) |
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |

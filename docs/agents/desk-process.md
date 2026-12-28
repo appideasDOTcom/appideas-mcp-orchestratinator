@@ -504,3 +504,35 @@ a pin. And a new Claude Code is said on every desk its host runs
 (`host/version.js`: `claude --version` at each heartbeat, the last reading
 kept in `~/.orchestratinator/claude-version.json`; report only, never a
 gate).
+
+## One desk's read never holds the others (0.20.5)
+
+One loop in the host relays every desk (`watchLoop`, `lookAround`). On
+2026-12-28 a read in it never came back on costmo's Mac, on 0.20.3. What it
+looks like: **what he types reaches the desks (their transcripts have it), the
+receipts stand at "queued", no desk of that computer shows an answer, a desk
+on another computer still does, and `host.log` says nothing.** The board's
+`turns` table settles it: no row from that host's desks, then all of them at
+once after a restart. Three lanes read it that way within minutes.
+
+**Which read it was is not known**; the process was gone. The child programs
+have a limit (`bounded`) and the posts to the board went on, which leaves the
+asynchronous file reads of `Desk.watch`. If it is seen again, take
+`sample <pid of the host> 3` before anybody quits the app.
+
+The rules since:
+- A round waits `LOOK_WAIT_MS` for one desk's read and goes on; the read is
+  left to finish. Past `LOOK_STUCK_MS` it is dropped and begun again, and the
+  log names the desk and what was being read (`Host.lookAt`).
+- A dropped read that comes back changes nothing. So `Desk.watch` moves the
+  places read to and files the turns in one go, with nothing awaited between,
+  and looks at `look.dropped` after each wait. A new `await` there needs both.
+- No more than two dropped reads stand at once: each may hold one of Node's
+  four file threads.
+- **Node cannot exit while a file thread is held**: `process.exit` and
+  `process.reallyExit` both stay for good (measured, 24.22.2). A host with a
+  read still out ends itself with SIGKILL, last thing.
+- A roster that cannot be read is said once, and the last one is used.
+
+A read that never comes back, for a test: a named pipe with no writer where a
+file is expected (`mkfifo`). It is a real one, with no hook in the product.
