@@ -1111,7 +1111,8 @@ try {
     const one = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
     eq([one?.permission?.request_id, one?.permission?.more ?? 0], ['turner-ask-2', 0], 'and what it asks next is one prompt, the host\'s own, with none of the hook\'s in front of it');
     const yes = await fetch(`${HOST}/api/floor/permission`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'turner', request_id: one?.permission?.request_id, decision: 'allow', option: 1 }) });
-    eq(yes.status, 200, 'so the first press answers it');
+    const after = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
+    eq([yes.status, one?.permission?.request_id, after?.permission ?? null], [200, 'turner-ask-2', null], 'so the first press answers the host\'s own ask, and nothing is left asking');
     await ev({ type: 'ask', request_id: 'turner-ask-2', gone: true }, { type: 'state', state: 'idle' });
     await reg({ turns: true }, [{ ...TD, outside_pid: 5252, holders: 1 }]);
     await ev(again);

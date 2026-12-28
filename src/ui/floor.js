@@ -8407,10 +8407,18 @@
     // The next save waits for this one, so this one does not wait for good.
     post('./api/floor/meeting/participants', body, { within: 15_000 })
       .then((got) => {
+        m.saidAgain = false;
         for (const a of remove) m.removed.delete(a);
         if (got?.room) meetingFollowRecord(got.room.participants.filter((p) => !p.absent).map((p) => p.agent), got.room.rev ?? 0, true);
       })
-      .catch(() => {})
+      // No answer: the board may have taken them out all the same, so one that
+      // is back here by now is said again (a second time does no harm).
+      // And one taken in is said once more: nothing else would say it before
+      // the next change, and Resume before that lost it.
+      .catch(() => {
+        for (const a of remove) m.recorded.delete(a);
+        if (add.length && !m.saidAgain) { m.saidAgain = true; m.saveAgain = true; }
+      })
       .finally(() => {
         m.saving -= 1;
         if (!m.saveAgain) return;
@@ -9411,9 +9419,10 @@
       partsEl.dataset.sig = partsSig;
       // Boxes that moved up into a gap: the second press of a double one on a
       // ✕ is not for the box that has just arrived under it (m-remove).
-      // One that joins stands last and moves nobody.
+      // One that joins stands last and moves nobody, and so does the last
+      // one leaving: the next press after that is meant.
       const who = m.parts.map((x) => x.agent);
-      if (m.drawnWho?.some((a, i) => a !== who[i])) m.movedAt = performance.now();
+      if (m.drawnWho?.some((a, i) => a !== who[i] && who.includes(a))) m.movedAt = performance.now();
       m.drawnWho = who;
       // The row is drawn whole, and a poll redraws it whenever a desk's
       // state changes, so focus inside it is put back on the same control

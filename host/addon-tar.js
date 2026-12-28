@@ -24,8 +24,8 @@ export const MOST_UNPACKED = 9 * MB;
 /** The most files an archive may hold: the manifest, the connector, the view, the icon, LICENSE and README.md. */
 export const MOST_FILES = 6;
 
-/** A file's name inside the folder: the same rule addon.json holds an entry_point to. A device's name on Windows (`nul`, `CON.js`) is no file there, so it is none anywhere. */
-const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Z0-9_][A-Z0-9._-]{0,63}$/i;
+/** A file's name inside the folder: the same rule addon.json holds an entry_point to. A device's name on Windows (`nul`, `CON.js`) is no file there, and one that ends in a dot is the file without it, so both are none anywhere. */
+const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Z0-9_][A-Z0-9._-]{0,63}(?<!\.)$/i;
 /** The folder's name: an add-on's id. */
 const FOLDER = /^[a-z][a-z0-9-]{0,23}$/;
 

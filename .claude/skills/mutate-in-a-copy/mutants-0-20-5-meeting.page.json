@@ -5,5 +5,9 @@
   ["the unread badge no wider than the others", "src/ui/styles.css", ".m-pill-unread { grid-column: 1; width: 33px; }", ".m-pill-unread { grid-column: 1; width: 24px; }"],
   ["hidden takes room in the name's row", "src/ui/styles.css", ".m-part .m-off-word { position: absolute;", ".m-part .m-off-word { position: static;"],
   ["the second press of a double one on a ✕ takes the next one out", "src/ui/floor.js", "if (ui.meeting?.movedAt && performance.now() - ui.meeting.movedAt < MEET_MOVED_MS) return;", ""],
-  ["two saves of a room at once", "src/ui/floor.js", "if (m.saving > 0) { m.saveAgain = true; return; }", ""]
+  ["two saves of a room at once", "src/ui/floor.js", "if (m.saving > 0) { m.saveAgain = true; return; }", ""],
+  ["the last box leaving counts as a move", "src/ui/floor.js", "a !== who[i] && who.includes(a)", "a !== who[i]"],
+  ["a save with no answer still counts as heard", "src/ui/floor.js", "for (const a of remove) m.recorded.delete(a);", ""],
+  ["a lost save of one taken in is not said again", "src/ui/floor.js", "if (add.length && !m.saidAgain) {", "if (false) {"],
+  ["and one is said for ever", "src/ui/floor.js", "if (add.length && !m.saidAgain) {", "if (add.length) {"]
 ]

@@ -385,14 +385,27 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
   finds no working span open (an error came first, a subagent's prompt stands
   on, the board was away) they go on the desk's newest working span, if that
   has none (`noteUsage`); 0.20.3 dropped them. `usage.turn` names the turn,
-  so events sent again after a lost answer are counted once. A computer
+  so events sent again after a lost answer are counted once. A host from
+  before 0.20.5 names none, and a turn whose start and end were both in the
+  batch it sends again is counted twice (known, left so). A computer
   sends them only while it holds a reading add-on itself: a desk on another
   of the owner's computers has spans and no figures.
-- **A backup's open span ends no later than the file was written**
-  (`cutFile`). Closed at the computer's `last_seen` like any other, a file
-  taken in the middle of a turn billed every hour since: 120 of them in the
-  review that found it. One floor of a file brings that floor's rows that are
-  not here, beside the ones that are.
+- **A tab that goes away without a word begins nothing.** Closed or killed
+  in the middle of its turn, it leaves the desk reading `working`, and the
+  holder change to nobody began a span that ran until the next registration
+  said idle, up to a minute. So a holder change begins one only when the
+  floor is the holder (`setHostedHolder`). And its prompt goes with it, and
+  the wait: `asks-and-notices.md`, "Whose prompt it is, and when it goes".
+- **A restore in the middle of a turn** ends the file's open span, and the
+  desk, which is not the file's, goes on in one of its own from then.
+- **A span that ends before it began is mended** at a start and after a
+  restore (`work.mend`): 0.20.3 wrote such ones, and its files hold them.
+- **A backup's open span ends no later than the file was written**, nor than
+  now, should the file's clock have been ahead (`cutFile`, `restoreFloor`).
+  Closed at the computer's `last_seen` like any other, a file taken in the
+  middle of a turn billed every hour since: 120 of them in the review that
+  found it. One floor of a file brings that floor's rows that are not here,
+  beside the ones that are.
 - **Old rows go at a start, and daily, reader or none** (0.20.5). A floor deleted takes its rows; a floor or an agent renamed keeps
   them (`src/rename.js`).
 - **A guest's desk on the owner's floor is recorded** (costmo: "Record
@@ -406,6 +419,18 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
 - **`can`** is from the manifest (`canOf`), on a row and in `init`.
 - **`reads` and `events` are each a kind in `says`**: the page takes an
   update at once unless a kind it shows is new (`aoAsked`).
+
+## A new rule is for an add, never for what is there
+
+`validateManifest` is asked in two ways. At an add and a Replace every rule
+stands. An add-on already in the store is read with `held: true`
+(`installed`), and a rule made after it was added does not refuse it. 0.20.5's
+two rules (a hidden character, a device's name) were applied to both at first.
+Walked with add-ons added on the released 0.20.3 and opened by the next
+version: "Its files are missing" in Settings, its tools gone from the agent,
+and Add again refused with the new rule's words, so there was no way back.
+**A rule added to the manifest goes behind `held` too**, with its case in the
+row "what an earlier version took" in `test/addons.mjs`.
 
 ## A zip or a folder of the person's
 

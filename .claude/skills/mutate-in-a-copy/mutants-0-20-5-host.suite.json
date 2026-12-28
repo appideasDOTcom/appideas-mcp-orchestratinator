@@ -11,5 +11,10 @@
   ["a start is told twice", "addon-host", "host/desk.js", "if (began) this.tell('work.started');", "this.tell('work.started');"],
   ["the figures name no turn", "addon-host", "host/desk.js", "{ usage: { ...usage, turn: randomUUID() } }", "{ usage }"],
   ["an archive may hold a device of Windows", "addon-host", "host/addon-tar.js", "(?!(?:con|prn|aux|nul|com\\d|lpt\\d)(?:\\.|$))", ""],
-  ["so may what a board gives", "addon-host", "host/addons.js", "(?!(?:con|prn|aux|nul|com\\d|lpt\\d)(?:\\.|$))", ""]
+  ["so may what a board gives", "addon-host", "host/addons.js", "(held || !/^(?:con|prn|aux|nul|com\\d|lpt\\d)(?:\\.|$)|\\.$/i.test(v))", "(held || !/\\.$/i.test(v))"],
+  ["one in the store is held to the later rules", "addon-host", "host/addons.js", "this.readFolder(dir, { held: true })", "this.readFolder(dir)"],
+  ["and its files' names", "addon-host", "host/addons.js", "(fileName(v, held) ? v : null)", "(fileName(v) ? v : null)"],
+  ["an archive may hold a name that ends in a dot", "addon-host", "host/addon-tar.js", "{0,63}(?<!\\.)$/i", "{0,63}$/i"],
+  ["and so may a board's list", "addon-host", "host/addons.js", "(?:\\.|$)|\\.$/i.test(v)", "(?:\\.|$)/i.test(v)"],
+  ["the stop does not ask the file workers", "host", "host/index.js", "    await this.workersAnswer(2000);\n", ""]
 ]

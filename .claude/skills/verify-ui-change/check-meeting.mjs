@@ -534,9 +534,19 @@ await m.shot(`${shots}/meeting-form.png`, null, { scale: 1 });
   await m.press(at); await sleep(700);
   const left = await parts(m);
   ok(under === 'typist2' && !left.includes('typist') && left.includes('typist2'), 'a double press on Typist\'s ✕ takes Typist out and leaves the next one, whose ✕ is now under the pointer', JSON.stringify([under, left]));
+  // The last box taken out moves nobody, so the next press, at once and on another box, is meant.
+  await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'typist')`, { timeout: 8000 }).catch(() => {});
+  await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'typist'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await m.waitFor(`[...document.querySelectorAll('.m-part')].at(-1)?.dataset.forAgent === 'typist'`, { timeout: 5000 }).catch(() => {});
+  await sleep(700);
+  const two = (await parts(m)).slice(-2);
+  const [last, next] = [await spot('.m-part[data-for-agent="typist"] [data-act="m-remove"]'), await spot('.m-part[data-for-agent="typist2"] [data-act="m-remove"]')];
+  await m.press(last); await sleep(150);
+  await m.press(next); await sleep(700);
+  const after = await parts(m);
+  ok(JSON.stringify(two) === '["typist2","typist"]' && !after.includes('typist') && !after.includes('typist2'), 'the last box taken out and then, at once, the one before it: both go', JSON.stringify([two, after]));
+  if (after.includes('typist2')) { await m.click('.m-part[data-for-agent="typist2"] [data-act="m-remove"]'); await sleep(700); }
 }
-await m.click('.m-part[data-for-agent="typist2"] [data-act="m-remove"]');
-await sleep(700);
 formSeed.kill();
 formSeed2.kill();
 
@@ -614,6 +624,34 @@ ok(msg && /you → everyone \(Bo, Ed\)/i.test(msg.who), 'so the next message goe
   await sleep(3500);
   ok(await m.evalJs(`(() => { window.fetch = window.__fetch; return window.__saves; })()`) >= 1, 'the fixture: and it was told since');
   ok(JSON.stringify(await parts(m)) === '["bo","ed"]' && await inRecord() === '["bo","ed"]', 'taken out and added straight back, Ed is in the room and in the record Resume reads', JSON.stringify([await parts(m), await inRecord()]));
+  // The board hears that he was taken out, and its answer is lost.
+  await m.evalJs(`(() => { const f = window.fetch; window.__fetch = f; window.__lost = 0; window.fetch = (u, o) => (/meeting\\/participants/.test(String(u?.url ?? u)) && !window.__lost++ ? f(u, o).then(() => new Promise((r) => setTimeout(r, 1500))).then(() => { throw new TypeError('Failed to fetch'); }) : f(u, o)); return 1; })()`);
+  await sleep(700);
+  await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]');
+  await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 900, every: 20 }).catch(() => {});
+  await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await sleep(500);
+  const heard = await inRecord();
+  await sleep(3000);
+  const lost = await m.evalJs(`(() => { window.fetch = window.__fetch; return window.__lost; })()`);
+  ok(heard === '["bo"]' && lost >= 2, 'the fixture: the board took him out, its answer was lost, and the window saved again', JSON.stringify([heard, lost]));
+  ok(JSON.stringify(await parts(m)) === '["bo","ed"]' && await inRecord() === '["bo","ed"]', 'with the answer lost, Ed added straight back is in the record too', JSON.stringify([await parts(m), await inRecord()]));
+  // Taken in, and that never reaches the board: said once more, and no more than once.
+  await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]'); await sleep(1500);
+  const without = await inRecord();
+  await m.evalJs(`(() => { const f = window.fetch; window.__fetch = f; window.__asked = 0; window.__let = 1; window.fetch = (u, o) => (/meeting\\/participants/.test(String(u?.url ?? u)) && window.__asked++ < window.__let ? Promise.reject(new TypeError('Failed to fetch')) : f(u, o)); return 1; })()`);
+  const takeEd = () => m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  const offers = () => m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {});
+  await offers(); await takeEd(); await sleep(1500);
+  ok(without === '["bo"]' && await inRecord() === '["bo","ed"]', 'Ed taken in and the save lost: he is in the record by the next one', JSON.stringify([without, await inRecord()]));
+  await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]'); await sleep(1500);
+  await m.evalJs('window.__asked = 0; window.__let = 99; 1');
+  await offers(); await takeEd(); await sleep(1500);
+  const tried = await m.evalJs('window.__asked');
+  await m.evalJs('window.fetch = window.__fetch; 1');
+  ok(tried === 2, 'a board that answers nothing is asked twice, not for ever', String(tried));
+  await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]'); await sleep(1500);
+  await offers(); await takeEd(); await sleep(1500);
 }
 
 console.log('\na second room cannot take a desk this one holds');

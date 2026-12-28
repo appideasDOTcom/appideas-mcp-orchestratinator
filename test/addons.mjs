@@ -79,6 +79,12 @@ console.log('the manifest: what is taken');
   const keys = ['zeta', 'alpha', 'Mid-1', 'b_2', 'a1'];
   const ordered = validateManifest(MAN({ user_config: Object.fromEntries(keys.map((k) => [k, { type: 'string', title: 'T' }])), server: server({}).server }), SIZES);
   eq(Object.keys(ordered.manifest.user_config), keys, 'settings keep the order the manifest writes them in');
+  // 0.20.3 took each of these, and an add-on that is on a computer already goes on being one.
+  const soft = 'Co\u00adop';
+  const before = MAN({ id: 'nul', name: soft, description: soft, author: { name: soft }, license: soft, user_config: { k: { type: 'string', title: soft, description: soft, options: [soft], help_label: soft } }, server: server({ entry_point: 'aux.js' }).server, view: { entry_point: 'con.html', scope: 'board' } });
+  const was = validateManifest(before, SIZES, { held: true });
+  eq([was.ok, was.fault ?? null, was.manifest?.id, was.manifest?.server?.entry_point, validateManifest(before, SIZES).ok], [true, null, 'nul', 'aux.js', false], 'what an earlier version took is read, once it is held, in every line the later rules are on; and is refused at an add');
+  eq([validateManifest(MAN({ name: 'a\nb' }), SIZES, { held: true }).ok, validateManifest(MAN({ id: 'A' }), SIZES, { held: true }).ok, validateManifest(MAN(server({ entry_point: '../c.js' })), SIZES, { held: true }).ok], [false, false, false], 'and every rule it was taken under still holds');
 }
 
 console.log('\nthe manifest: each limit, one that is taken and one that is refused');
@@ -90,6 +96,8 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['an id with a hyphen and a digit, starting with a letter', { id: 'a-1' }, { id: '1a' }, /^id is not lower case/],
     ['an id in lower case', { id: 'jira' }, { id: 'Jira' }, /^id is not lower case/],
     ['an id that is not the board\'s own name', { id: 'orchestratinator-x' }, { id: 'orchestratinator' }, /^id cannot be "orchestratinator"\.$/],
+    ['an id that only begins as a device', { id: 'com10' }, { id: 'com1' }, /^id is a name Windows keeps for a device\.$/],
+    ['and one with a device in it', { id: 'aux-2' }, { id: 'aux' }, /^id is a name Windows keeps for a device\.$/],
     ['a name of 40', { name: x(40) }, { name: x(41) }, /^name is longer than 40 characters\.$/],
     ['a name with something in it', { name: 'J' }, { name: '  ' }, /^name is empty\.$/],
     ['a name on one line', { name: 'Jira Cloud' }, { name: 'Jira\nCloud' }, /^name has a line break/],
@@ -98,6 +106,9 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['a name in Arabic', { name: 'جیرا' }, { name: 'Ji\u202Era' }, /^name has a hidden character in it\.$/],
     ['a name whose joiner its letters need', { name: 'می\u200cخواهم' }, { name: 'Jira\u200b' }, /^name has a hidden character in it\.$/],
     ['an emoji held together by a joiner', { name: 'Dev 👨\u200d💻' }, { name: 'Ji\u200dra' }, /^name has a hidden character in it\.$/],
+    ['a joiner between two letters that use it, not one at the end', { name: 'می\u200dخ' }, { name: 'جیرا\u200d' }, /^name has a hidden character in it\.$/],
+    ['nor one at the start', { name: 'خ\u200cم' }, { name: '\u200cجیرا' }, /^name has a hidden character in it\.$/],
+    ['a flag spelled with tags, not a tag alone', { name: 'Golf \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}' }, { name: 'Ji\u{e0061}ra' }, /^name has a hidden character in it\.$/],
     ['a description in Hebrew', { description: 'שלום לכולם' }, { description: 'Reads\u2066 issues' }, /^description has a hidden character in it\.$/],
     ['an author in Hindi', { author: { name: 'क्\u200dष' } }, { author: { name: 'APPideas\u3164' } }, /^author\.name has a hidden character in it\.$/],
     ['an author', { author: { name: x(40) } }, { author: { name: x(41) } }, /^author\.name is longer than 40 characters\.$/],
@@ -2322,6 +2333,58 @@ try {
       eq(kinds(at), [['working', null, 'closed', null]], 'and so when a registration is what says it is held');
       await W.register(TURNS); await state('alpha', 'idle');
 
+      // That tab, gone without a word (its window closed, or killed): the desk still reads as its last hook left it.
+      at = last();
+      await holder({ holder: 'editor', pid: 4712 });
+      await hook('UserPromptSubmit'); await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+      await holder({ holder: null, holders: 0 });
+      const left = kinds(at);
+      await again('idle');
+      eq([left, kinds(at)], [[], []], 'a tab that goes away in the middle of its turn begins no work: nobody runs the conversation then');
+      await holder({ holder: 'editor', pid: 4713 });
+      await hook('UserPromptSubmit'); await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+      const asked = await standing();
+      await holder({ holder: null, holders: 0 });
+      await again('idle'); await again('idle');
+      eq([!!asked, await standing(), kinds(at)], [true, null, []], 'and one that goes away with its prompt up takes the prompt with it: nothing waits on it for good');
+      await holder({ holder: 'editor', pid: 4717 });
+      await hook('UserPromptSubmit'); await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+      const asked2 = await standing();
+      // A new run of the host registers before it has looked who holds the desk, and says so in the event after.
+      await W.register({ ...TURNS, boot: 'bench-run-3' });
+      await again('idle');
+      eq([!!asked2, (await standing()) === asked2, kinds(at)], [true, true, []], 'a computer\'s program that has just started has not looked yet: the prompt stands, and is no wait of the floor\'s');
+      await holder({ holder: null, holders: 0 });
+      eq([await standing(), kinds(at)], [null, []], 'and when it has, and that tab went meanwhile, the prompt goes');
+      // Another conversation than the desk's: a second tab, or a /resume typed inside one (every order, on a real host: test/host.mjs).
+      await W.send([{ type: 'session', channel: 'alpha', agent: 'dev', session_id: 's-w1' }]);
+      await holder({ holder: 'editor', pid: 4718 });
+      await hook('UserPromptSubmit', { session_id: 's-tab2' }); await hook('PermissionRequest', { session_id: 's-tab2', tool_name: 'Bash', tool_input: { command: 'ls' } });
+      const asked3 = await standing();
+      await holder({ holder: null, holders: 0 });
+      eq([asked3?.split(':')[0], await standing(), kinds(at)], ['s-tab2', null, []], 'and so one asked under another conversation\'s id than the desk\'s: no wait is left open by it');
+      await holder({ holder: 'floor', window: 'proc:4243', window_open: 'proc:4243' }); await state('alpha', 'working'); await asks('w-own');
+      const wait = kinds(at);
+      await hook('SessionEnd', { session_id: 's-tab2' });
+      eq([await standing(), kinds(at)], ['w-own', wait], 'a second conversation that ends in the folder leaves the floor\'s ask on the desk, and its wait open');
+      eq(wait.at(-1), ['waiting', 'permission', 'open', null], '(the fixture: it was being waited for)');
+      await asks('w-own', { gone: true }); await state('alpha', 'working');
+      const work = kinds(at);
+      await hook('SessionEnd', { session_id: 's-tab3' });
+      eq([work.at(-1)[2], kinds(at)], ['open', work], 'and its work going on');
+      await state('alpha', 'idle'); await holder({ holder: null, holders: 0 });
+      at = last();
+      await holder({ holder: 'editor', pid: 4714 });
+      await hook('UserPromptSubmit'); await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+      await holder({ holder: 'editor', pid: 4715, holders: 2 });
+      eq(!!(await standing()), true, 'while a tab still holds it, its prompt stands');
+      await holder({ holder: null, holders: 0 }); await again('idle');
+      // The floor's own, taken up while a turn is said to run, is recorded from there.
+      await holder({ holder: 'editor', pid: 4716 }); await state('alpha', 'working');
+      await holder({ holder: 'floor', window: 'proc:4243', window_open: 'proc:4243' });
+      eq(kinds(at), [['working', null, 'open', null]], 'a conversation the floor holds again, at work, is recorded from then');
+      await W.register(TURNS); await state('alpha', 'idle');
+
       // Its folder taken off the floor with a prompt up: the host no longer names the desk.
       at = last();
       await state('alpha', 'working'); await asks('w-g1');
@@ -2427,6 +2490,12 @@ try {
       edit("UPDATE work_spans SET started_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+1 hour') WHERE ended_at IS NULL AND channel = 'alpha'");
       await state('alpha', 'idle');
       eq(since(at).map((r) => r.ended_at === r.started_at), [true], 'a clock set back ends no span before it began');
+      edit(`DELETE FROM work_spans WHERE id > ${at} AND channel = 'alpha'`);
+
+      // What 0.20.3 wrote in such a case, found by the board that starts on it.
+      edit("INSERT INTO work_spans (channel, agent, host_id, kind, started_at, ended_at) VALUES ('alpha', 'dev', 'bench', 'working', '2026-12-20 10:00:00.000', '2026-12-20 09:00:00.000')");
+      await W.stop(); await down(srv); srv = start(WENV); assert(await up(), '(the board started on a record 0.20.3 kept)'); await W.register(TURNS); await again('idle'); W.run();
+      eq(since(at).map((r) => [r.started_at, r.ended_at]), [['2026-12-20 10:00:00.000', '2026-12-20 10:00:00.000']], 'a span an earlier version ended before it began is no time at all, and no less');
       edit(`DELETE FROM work_spans WHERE id > ${at} AND channel = 'alpha'`);
 
       // A floor whose last desk has moved off it.
@@ -2606,6 +2675,29 @@ try {
         const rf = await post('/api/admin/backup/restore-floor', { confirm: 'alpha', channel: 'alpha', backup: aged });
         const got = spans("channel = 'alpha'");
         eq([rf.status === 200 ? 200 : JSON.stringify(rf.body).slice(0, 300), got.length - here, spans("channel != 'alpha'").length - other, got.find((r) => r.started_at === more.started_at)?.ended_at, got.filter((r) => r.started_at === open.started_at).map((r) => [r.ended_at, r.cut])], [200, 2, 0, more.ended_at, [[text(taken), 1]]], 'one floor of a backup brings that floor\'s hours: the ones that are not here, beside the ones that are, and one the file left open ends when the file was written');
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      }
+      // A file whose clock was ahead, and one with a span 0.20.3 ended before it began.
+      {
+        const ahead = JSON.parse(JSON.stringify(doc));
+        ahead.created_at = new Date(Date.now() + 30 * 86_400_000).toISOString();
+        const [first] = ahead.tables.work_spans.filter((r) => r.channel === 'alpha');
+        ahead.tables.work_spans.push({ ...first, id: 900001, started_at: '2026-12-20 10:00:00.000', ended_at: null, cut: 0 }, { ...first, id: 900002, started_at: '2026-12-19 10:00:00.000', ended_at: '2026-12-19 09:00:00.000', cut: 0 });
+        const got = () => { const now = new Date().toISOString().replace('T', ' ').replace('Z', ''); return ['2026-12-20 10:00:00.000', '2026-12-19 10:00:00.000'].map((t) => spans("channel = 'alpha'").filter((r) => r.started_at === t).map((r) => (r.ended_at === r.started_at ? 'none' : r.ended_at <= now ? 'to now' : 'past now'))); };
+        await post('/api/admin/backup/restore-floor', { confirm: 'alpha', channel: 'alpha', backup: ahead });
+        const one = got();
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: ahead });
+        eq([one, got()], [[['to now'], ['none']], [['to now'], ['none']]], 'a file dated ahead of this board, one floor of it or whole: a span it left open ends no later than now, and one it ends before its start is no time');
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      }
+      // Restored in the middle of a turn: the turn goes on, and is recorded from then.
+      {
+        await state('alpha', 'working');
+        const during = (await get('/api/admin/backup')).body;
+        const its = spans("channel = 'alpha'").at(-1).id;
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: during });
+        await state('alpha', 'idle', { usage: { ...USAGE, tokens_in: 31 } });
+        eq(spans(`channel = 'alpha' AND id >= ${its}`).map((r) => [r.kind, r.cut, r.tokens_in, r.ended_at === null]), [['working', 1, null, false], ['working', 0, 31, false]], 'a restore in the middle of a turn: the work goes on in a span of its own, with the turn\'s figures');
         await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
       }
       // A file with no reader in it: the record stops.

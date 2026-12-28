@@ -74,13 +74,37 @@
   [
     "a slash stays in the name",
     "src/ui/addon.js",
-    ".replace(/[\\s/\\\\]+/g, ' ')",
-    ".replace(/\\s+/g, ' ')"
+    ".replace(/[\\s/\\\\:*?\"<>|]+/g, ' ')",
+    ".replace(/[\\s:*?\"<>|]+/g, ' ')"
+  ],
+  [
+    "what Windows takes in no name stays",
+    "src/ui/addon.js",
+    ":*?\"<>|]+/g, ' ')",
+    "]+/g, ' ')"
+  ],
+  [
+    "characters nobody sees stay",
+    "src/ui/addon.js",
+    "\\p{Cs}\\p{Cf}]/gu",
+    "\\p{Cs}\\p{Bidi_Control}]/gu"
+  ],
+  [
+    "COM¹ and CONIN$ go as they are",
+    "src/ui/addon.js",
+    "|conin\\$|conout\\$|(?:com|lpt)[0-9¹²³])",
+    "|(?:com|lpt)[0-9])"
+  ],
+  [
+    "a space before the dot hides a device's name",
+    "src/ui/addon.js",
+    "(?= *(?:\\.|$))/i",
+    "(?=\\.|$)/i"
   ],
   [
     "control and direction characters stay",
     "src/ui/addon.js",
-    ".replace(/[\\p{Cc}\\p{Cs}\\p{Bidi_Control}]/gu, '')",
+    ".replace(/[\\p{Cc}\\p{Cs}\\p{Cf}]/gu, '')",
     ""
   ],
   [

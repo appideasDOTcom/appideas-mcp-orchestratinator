@@ -4423,13 +4423,14 @@ say({ type: 'ready', api: 1 });
 
   const NAMED_AS = [
     [{ name: '../../up.csv' }, 'up.csv'], [{ name: 'a/b\\c.csv' }, 'a b c.csv'], [{ name: 'run.command' }, 'run.command.csv'], [{ name: 'gpj\u202Egnp\u0007.csv' }, 'gpjgnp.csv'],
-    [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: ' . ' }, 'Hours_ all.csv'], [{ name: 'CON.json', mime: 'application/json' }, '_CON.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
+    [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: ' . ' }, 'Hours all.csv'], [{ name: 'CON.json', mime: 'application/json' }, '_CON.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
+    [{ name: '10:30 "a|b"\u200B.csv' }, '10 30 a b.csv'], [{ name: 'LPT².csv' }, '_LPT².csv'],
+    [{ name: 'con .old.csv' }, '_con .old.csv'],
   ];
   const as = [];
   // A press each, and its second after it.
   for (const [m] of NAMED_AS) { await sleep(700); as.push(...names(await onPress([m], 400, 1))); }
-  // The colon in the add-on's own name is the browser's to turn into what a file may be called.
-  eq(as.sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending: no path, no control or direction characters, no dot in front, 120 bytes, none that Windows keeps for itself, the add-on\'s name when nothing is left');
+  eq(as.sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending: no path, nothing Windows takes in no name, no character that is not seen, no dot in front, 120 bytes, none that Windows keeps for itself, the add-on\'s name when nothing is left');
 
   // The press is in the view, and the cover comes while it is fresh and has brought nothing.
   await sleep(700);

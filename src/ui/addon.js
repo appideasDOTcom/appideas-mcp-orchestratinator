@@ -84,7 +84,7 @@
   /** The most of a view's name for a file that is kept, in bytes, before its ending. A disk stops at 255, and past it the desktop app saved nothing and said nothing. */
   const NAME_MOST = 120;
   /** Names Windows keeps for itself, whatever follows their first dot. */
-  const NOT_A_NAME = /^(con|nul|prn|aux|com[1-9]|lpt[1-9])(?=\.|$)/i;
+  const NOT_A_NAME = /^(con|nul|prn|aux|conin\$|conout\$|(?:com|lpt)[0-9¹²³])(?= *(?:\.|$))/i;
   /** The spinner is drawn only for a load slower than this. */
   const SPIN_MS = 400;
 
@@ -625,15 +625,17 @@ document.currentScript.remove(); })()</script>`;
 
   /**
    * A plain file name for what a view called its file, ending as its type
-   * does. A slash is a space, as any white space is; control characters and
-   * the ones that turn the direction of writing are dropped (they can make
-   * one ending read as another), and so are dots at the start. A name
+   * does. A slash is a space, as any white space is, and so is what Windows
+   * takes in no name (: * ? " < > |); control characters and the ones that
+   * show nothing or turn the direction of writing are dropped (they can make
+   * one ending read as another), and so are dots at the start. A joiner
+   * inside a Persian word goes too: Chromium writes _ for one it is given. A name
    * Windows keeps for itself gets a _ before it. With nothing left, the
    * add-on's own name.
    */
   function fileName(name, ending) {
     const tidy = (s) => {
-      const t = String(typeof s === 'string' ? s : '').replace(/[\s/\\]+/g, ' ').replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, '').trim();
+      const t = String(typeof s === 'string' ? s : '').replace(/[\s/\\:*?"<>|]+/g, ' ').replace(/[\p{Cc}\p{Cs}\p{Cf}]/gu, '').trim();
       const own = t.toLowerCase().endsWith(`.${ending}`) ? t.slice(0, -ending.length - 1) : t;
       let kept = '';
       let size = 0;

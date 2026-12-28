@@ -144,7 +144,7 @@ export const FETCH_MS = 30_000;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 
 /** A file's name in an add-on's folder: the archive reader's rule (NAME in host/addon-tar.js, which is another repository's file and exports none) and the validator's. */
-const fileName = (v) => typeof v === 'string' && v.length <= 64 && /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Z0-9_][A-Z0-9._-]*$/i.test(v) && !v.includes('..');
+const fileName = (v, held = false) => typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..') && (held || !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|\.$/i.test(v));
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -996,8 +996,11 @@ export class Addons {
    * holds. A named file must be a plain file of the folder's own: a link is
    * refused, since `view.html` linked to a file elsewhere would be read
    * here and sent to the board as the view.
+   *
+   * `held`: it is in the store, so it is read by the rules it was added
+   * under (validateManifest), its files' names too.
    */
-  readFolder(path) {
+  readFolder(path, { held = false } = {}) {
     const none = (detail) => ({ ok: false, error: 'addon_none', detail });
     const invalid = (detail) => ({ ok: false, error: 'addon_invalid', detail });
     let source;
@@ -1013,12 +1016,12 @@ export class Addons {
     try { text = readFileSync(join(source, 'addon.json'), 'utf8'); obj = JSON.parse(text); } catch { return invalid('addon.json is not JSON.'); }
     // The three names, before the manifest is believed: a name only, never a path.
     // (the validator's own rule for a file's name, so a name it takes is measured here)
-    const named = (v) => (fileName(v) ? v : null);
+    const named = (v) => (fileName(v, held) ? v : null);
     const names = { connector: named(obj?.server?.entry_point), view: named(obj?.view?.entry_point), icon: named(obj?.icon) };
     for (const n of Object.values(names)) if (n && linked(n)) return invalid(`${n} is a link, not a file.`);
     const sizes = Object.fromEntries(Object.entries(names).map(([k, n]) => [k, n ? plain(n) : null]));
     // (`local`: a suite's stand-in service, by the same word as host/addon-signin.js)
-    const v = validateManifest(obj, sizes, { local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1' });
+    const v = validateManifest(obj, sizes, { local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1', held });
     if (!v.ok) return invalid(v.fault);
     const m = v.manifest;
     const files = { 'addon.json': Buffer.from(text, 'utf8') };
@@ -1034,7 +1037,7 @@ export class Addons {
     if (store) {
       try {
         const dir = realpathSync(join(store, id));
-        const r = this.readFolder(dir);
+        const r = this.readFolder(dir, { held: true });
         if (r.ok && r.manifest.id === id) found = { manifest: r.manifest, dir };
         else if (!r.ok && r.error !== 'addon_none') warn(`add-on ${id}: its files here no longer read as an add-on (${r.detail})`);
       } catch { found = null; }

@@ -3042,6 +3042,33 @@ function toolSummary(toolName, toolInput) {
 }
 
 /**
+ * Prompts that nobody can answer any more leave a desk: every one `which`
+ * says, and the next still open comes forward. The desk's mark goes only with
+ * the last of them, after `done`: a desk left reading `awaiting` with nothing
+ * asked is one at work (noteWork), so a desk nobody runs is said idle first.
+ */
+function dropPrompts(store, live, { channel, agent, key, sessionId }, which, done = () => {}) {
+  const over = live.pending.all(key).filter(which);
+  const sessions = new Set();
+  for (const r of over) {
+    const { was } = live.pending.remove(key, r.request_id);
+    if (r.session_id) sessions.add(r.session_id);
+    if (was === 'shown') live.publish(key, { type: 'permission', request_id: r.request_id, decision: 'gone', resolved: true });
+  }
+  const next = live.pending.get(key);
+  if (!next) done();
+  if (!over.length) return;
+  if (next) {
+    store.setAwaiting(next.session_id ?? sessionId, 'permission_request', next.summary);
+    live.publish(key, { type: 'permission', request: next });
+  } else {
+    for (const id of sessions) store.clearAwaiting(id);
+    store.clearAwaiting(sessionId);
+    store.clearDeskAwaiting(channel, agent);
+  }
+}
+
+/**
  * Apply one hook event from the workstation plugin.
  *
  * Every event upserts the session first, because any event at all is proof the
@@ -3148,7 +3175,7 @@ export function ingestHookEvent(store, body, live = null) {
   const late = (s) => (s === 'working' && hostTurn === 'idle') || (s === 'idle' && hostTurn === 'working');
   const state = (s) => {
     if (!hosted) return;
-    if ((event === 'UserPromptSubmit' || event === 'PreToolUse' || event === 'Stop') && late(s)) return;
+    if (['UserPromptSubmit', 'PreToolUse', 'Stop', 'SessionEnd'].includes(event) && late(s)) return;
     store.setHostedState(channel, agent, s);
     live?.publish(key, { type: 'state', state: s });
   };
@@ -3245,11 +3272,20 @@ export function ingestHookEvent(store, body, live = null) {
       }
       break;
 
-    case 'SessionEnd':
+    // Its own prompts go with it, and no other's: any conversation that ended
+    // in the folder (a tab closed) took the floor's standing ask off the desk
+    // and set a working one idle, until the host's next registration said both
+    // again, up to a minute (0.20.5). What the desk's own Claude Code asks is
+    // its host's to take back, while that host is heard (`gone`, case 'ask').
+    case 'SessionEnd': {
       store.endSession(sessionId);
-      live?.pending.delete(key);
-      state('idle');
+      if (live) dropPrompts(store, live, { channel, agent, key, sessionId }, (r) => (r.host_ask ? !mirrored : true) && (!r.session_id || r.session_id === sessionId));
+      const open = live?.pending.get(key);
+      // The end took the mark off the conversation's row; an ask on it stands.
+      if (open?.session_id === sessionId) store.setAwaiting(sessionId, 'permission_request', open.summary);
+      if (!open && !(hostAsks && hosted.sdk_session_id !== sessionId)) state('idle');
       break;
+    }
 
     /**
      * The window is compacting. From PreCompact to PostCompact the desk is
@@ -4157,26 +4193,9 @@ function applyHostEvent(store, live, hostId, ev) {
    * hook through is not known (4 later runs, 16 asks, never again), so this
    * does not depend on it: an ended process takes its prompts.
    */
-  const dropEndedPrompts = () => {
+  const dropEndedPrompts = (done) => {
     const sid = desk.sdk_session_id && !String(desk.sdk_session_id).startsWith('host:') ? desk.sdk_session_id : null;
-    const ours = live.pending.all(key).filter((r) => !sid || !r.session_id || r.session_id === sid);
-    if (!ours.length) return 0;
-    const sessions = new Set();
-    for (const r of ours) {
-      const { was } = live.pending.remove(key, r.request_id);
-      if (r.session_id) sessions.add(r.session_id);
-      if (was === 'shown') live.publish(key, { type: 'permission', request_id: r.request_id, decision: 'gone', resolved: true });
-    }
-    const next = live.pending.get(key);
-    if (next) {
-      store.setAwaiting(next.session_id ?? sessionId, 'permission_request', next.summary);
-      live.publish(key, { type: 'permission', request: next });
-    } else {
-      for (const id of sessions) store.clearAwaiting(id);
-      store.clearAwaiting(sessionId);
-      store.clearDeskAwaiting(channel, agent);
-    }
-    return ours.length;
+    dropPrompts(store, live, { channel, agent, key, sessionId }, (r) => r.host_ask || !sid || !r.session_id || r.session_id === sid, done);
   };
   /**
    * A model or effort change the window did not make: what the floor asked
@@ -4220,7 +4239,19 @@ function applyHostEvent(store, live, hostId, ev) {
       // one in its place): its prompts go with it (dropEndedPrompts). Every
       // end says this, a SIGTERM's included, which sends no agent_exited.
       const was = String(desk.window_id ?? '');
-      if (was.startsWith('proc:') && !(ev.holder === 'floor' && str(ev.window) === was)) dropEndedPrompts();
+      // With nothing running its conversation, whatever turn a hook last spoke
+      // of is over too: that was said at the next registration, up to a minute on.
+      const over = () => { if (!ev.holder && ['working', 'awaiting'].includes(desk.state)) state('idle'); };
+      if (was.startsWith('proc:') && !(ev.holder === 'floor' && str(ev.window) === was)) dropEndedPrompts(over);
+      // And a tab's or a terminal's prompt (a hook's) goes once no such
+      // Claude Code is left: it was on its own screen, nobody can answer it
+      // now, and it stood on the desk, and was counted as waiting, for good.
+      // Whichever conversation it names: a second tab, or a /resume typed
+      // inside one, asks under an id the desk never had. While any holds the
+      // desk it stays, since the host names one of them and not which asks.
+      // Not at the end of the desk's own (above): that is said before the
+      // host has looked who else is in the folder, and its next look says.
+      else if (ev.holder !== 'editor') dropPrompts(store, live, { channel, agent, key, sessionId }, (r) => !r.host_ask, over);
       store.setHostedHolder(channel, agent, {
         windowId: ev.holder === 'floor' ? (str(ev.window) ?? null) : null,
         outsidePid: ev.holder === 'editor' ? (Number(ev.pid) || null) : null,
@@ -4756,7 +4787,10 @@ function applyHostEvent(store, live, hostId, ev) {
       // and it is a person it waits for.
       // And an idle one with an error standing is waiting on, which nothing
       // else would say after a restart.
-      if (desk.state === s || live.pending.get(key)) store.noteWork?.(channel, agent);
+      // A tab's prompt is not its wait: a host that has just started says
+      // idle before it has looked who holds the desk.
+      const open = live.pending.get(key);
+      if (open ? open.host_ask || s === 'working' : desk.state === s) store.noteWork?.(channel, agent);
       if (desk.state === s || live.pending.get(key)) break;
       // Never over offline: a desk the host stopped naming went offline at
       // its registration, and a turn said in the same events before the

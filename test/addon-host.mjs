@@ -1238,6 +1238,7 @@ try {
         ['a file a level down', rawTgz([man, file('lib/x.js')]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['a name that climbs', rawTgz([man, { path: 'sample/../../x.js', data: Buffer.from('x') }]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['a file named for a device of Windows', rawTgz([man, file('nul')]), 'addon_invalid', /not a name a file in an add-on can have/],
+        ['a file whose name ends in a dot, which Windows drops', rawTgz([man, file('connector.js.')]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['one with an ending', rawTgz([man, file('Aux.html')]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['a file outside any folder', rawTgz([{ path: 'addon.json', data: man.data }]), 'addon_invalid', /not inside a folder named for the add-on\.$/],
         ['two folders', rawTgz([man, { path: 'other/connector.js', data: Buffer.from('x') }]), 'addon_invalid', /holds two folders, sample and other/],
@@ -1445,7 +1446,7 @@ try {
         ['no files', { give: [] }, 'addon_changed', /gave no files/],
         ['files that are not a list', { give: { 'addon.json': 'x' }, sha256: E1.sha256 }, 'addon_changed', /gave no files/],
         ['a file with no name', { give: [...man, { data: 'eA==' }], sha256: E1.sha256 }, 'addon_changed', /gave no files/],
-        ['a name that climbs', named('../../x.js'), 'addon_invalid', badName], ['a name that is a device of Windows', named('LPT1.png'), 'addon_invalid', badName], ['a name with a folder in it', named('lib/x.js'), 'addon_invalid', badName], ['a name with a backslash', named('..\\x.js'), 'addon_invalid', badName],
+        ['a name that climbs', named('../../x.js'), 'addon_invalid', badName], ['a name that is a device of Windows', named('LPT1.png'), 'addon_invalid', badName], ['a name that ends in a dot', named('connector.js.'), 'addon_invalid', badName], ['a name with a folder in it', named('lib/x.js'), 'addon_invalid', badName], ['a name with a backslash', named('..\\x.js'), 'addon_invalid', badName],
         ['a name with a drive', named('C:x.js'), 'addon_invalid', badName], ['a whole path', named(`${FIX}/x.js`), 'addon_invalid', badName], ['a name with two dots in it', named('a..js'), 'addon_invalid', badName], ['a hidden file', named('.env'), 'addon_invalid', badName],
         ['an empty name', named(''), 'addon_invalid', badName], ['a name of 65 characters', named('x'.repeat(65)), 'addon_invalid', badName],
         ['one name twice on a disk that folds case', { give: [...man, x('a.js'), x('A.js')] }, 'addon_invalid', /twice/],
@@ -1503,6 +1504,16 @@ try {
       rmSync(`${STORE_AT}/view.html`, { force: true });
       writeFileSync(`${STORE_AT}/view.html`, readFileSync(`${FIXTURES}/sample/view.html`));
       assert(new Addons(shim, opts).installed('sample')?.manifest.id === 'sample', '(and with the file itself there it reads)');
+      // Added on 0.20.3, which took a hidden character and a device's name: both rules came with 0.20.5.
+      {
+        const was = readFileSync(`${STORE_AT}/addon.json`);
+        const m = JSON.parse(was);
+        writeFileSync(`${STORE_AT}/aux.js`, readFileSync(`${STORE_AT}/${m.server.entry_point}`));
+        writeFileSync(`${STORE_AT}/addon.json`, JSON.stringify({ ...m, description: 'A co\u00adoperative one.', server: { ...m.server, entry_point: 'aux.js' } }));
+        eq([new Addons(shim, opts).installed('sample')?.manifest.server.entry_point ?? null, ad.readFolder(STORE_AT).error], ['aux.js', 'addon_invalid'], 'one an earlier version added, which a later rule would refuse, is still an add-on here; the same files are refused at an add');
+        rmSync(`${STORE_AT}/aux.js`);
+        writeFileSync(`${STORE_AT}/addon.json`, was);
+      }
       // What a host killed in the middle of an add leaves, and a new run of it.
       mkdirSync(`${FETCHED}/sample.dead0000`, { recursive: true, mode: 0o700 });
       writeFileSync(`${FETCHED}/sample.dead0000/connector.js`, 'left by a host that was killed');

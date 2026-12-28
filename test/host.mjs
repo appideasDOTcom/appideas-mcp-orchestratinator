@@ -5044,6 +5044,112 @@ if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
     const took = await h2.stop();
     assert(took !== null, `the host still stops (${took} ms)`, h.log.slice(-600));
     eq(await filed(b, 'HELD-LAST'), 1, 'and what was written just before the stop is filed');
+    // Held since the last heartbeat, so only the stop itself can find it out: a process whose workers are held does not leave by itself.
+    rmSync(`${FIX}/hold-now`); rmSync(`${FIX}/hold-now.pipe`, { force: true });
+    const h3 = await hungDesks('held5', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '600000' });
+    writeFileSync(`${FIX}/hold-now`, '');
+    await sleep(1000);
+    assert(!/file workers have not answered/.test(h3.h.log), 'the fixture: no heartbeat has asked since they were held');
+    h3.say(h3.b, 'HELD-SINCE');
+    const left = await h3.stop();
+    eq([left !== null, await h3.filed(h3.b, 'HELD-SINCE')], [true, 1], `a host stopped before a heartbeat has found them held stops too, its last words filed (${left} ms)`);
+  }
+
+  /* ── a prompt of the floor's and one of a tab's, in every order (0.20.5) ────
+   * Two rounds of readers each found one more order in which a prompt stood on
+   * a desk for good, or went while it was still asked, so the orders are a
+   * table, each on a desk of its own under a real host. `floor` is an ask of
+   * the desk's own Claude Code; a tab is a Claude Code of a person's in the
+   * folder, whose hooks the plugin posts. Read after each step: which prompt
+   * stands on the desk, and the desk's state. Down here, with the shared host
+   * gone: the board counts this one as answering for a minute after it stops,
+   * and a search waits for every host that answers. */
+  console.log('\n  a prompt of the floor\'s and one of a tab\'s, in every order (0.20.5)');
+  {
+    const root = `${FIX}/orders-root`;
+    const desk = (agent) => {
+      const dir = `${root}/${agent}`;
+      const o = { agent, dir, said: [], rid: null, sid: null };
+      const hook = (id, event, extra = {}) => json('/api/ingest', { channel: CH, agent, session_id: id, hook_event_name: event, cwd: dir, ...extra });
+      o.read = async (ms = 1800) => {
+        await sleep(ms);
+        const d = deskOf(await floor(), agent);
+        const p = d?.permission ?? null;
+        // `on`: working or awaiting, which a hook's PreToolUse turns one into the other of (0.20.2).
+        o.said.push(`${!p ? 'none' : p.request_id === o.rid ? 'floor' : p.request_id.split(':')[0]} ${d?.hosted?.state === 'idle' ? 'idle' : 'on'}`);
+      };
+      o.words = async (text) => { const mark = await lastId(agent); const r = await chat(agent, text); return { status: r.status, body: await r.json(), reply: (re, ms = 15000) => until(async () => (await newRows(mark, agent)).find((x) => x.role === 'assistant' && re.test(x.text ?? ''))?.text ?? null, ms) }; };
+      o.asks = async (text = 'PERMIT Bash') => { await chat(agent, text); o.rid = (await until(async () => deskOf(await floor(), agent)?.permission ?? null, 15000))?.request_id ?? null; };
+      // `hears`: the conversation its hooks name, when it is not the one the roster has (a /resume typed inside).
+      o.tab = async (id, hears = id) => {
+        const p = spawn('sleep', ['300'], { stdio: 'ignore' });
+        await sleep(20);
+        rosterEntry(p.pid, realpathSync(dir), id, 'a tab');
+        const gone = () => { p.kill('SIGKILL'); dropRosterEntry(p.pid); };
+        tabs.push(gone);
+        await hook(hears, 'SessionStart', { source: 'startup' });
+        return {
+          asks: async () => { await hook(hears, 'UserPromptSubmit'); await hook(hears, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } }); },
+          works: async () => { await hook(hears, 'UserPromptSubmit'); await hook(hears, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }); },
+          ends: async () => { await hook(hears, 'SessionEnd', { reason: 'other' }); gone(); },
+          killed: gone,
+        };
+      };
+      o.held = (by, id) => heldBy(agent, by, id, 10000);
+      o.quit = () => quitByHand(dir, agent);
+      return o;
+    };
+    const tabs = [];
+    // Each: its name, whether the desk's own Claude Code runs, what happens, and what is read.
+    const FLOOR = [
+      ['a tab asks and ends while the floor asks', async (o) => { await o.asks(); const t = await o.tab('t-1'); await t.asks(); await o.read(); await t.ends(); await o.read(); }, ['floor on', 'floor on']],
+      ['a tab asks and is killed while the floor asks', async (o) => { await o.asks(); const t = await o.tab('t-1'); await t.asks(); t.killed(); await o.read(); }, ['floor on']],
+      ['a tab on the floor\'s own conversation ends while the floor asks', async (o) => { await o.asks(); const t = await o.tab(o.sid); await sleep(700); await t.ends(); await o.read(); }, ['floor on']],
+      ['a tab ends while a subagent of the floor\'s asks, its turn over', async (o) => { await o.asks('BGSUB'); const t = await o.tab('t-1'); await t.ends(); await o.read(); }, ['floor on']],
+      ['a tab ends while the floor works', async (o) => { await chat(o.agent, 'QUIET 12000'); await until(async () => (deskOf(await floor(), o.agent)?.hosted?.state === 'working' ? true : null), 8000); const t = await o.tab('t-1'); await t.ends(); await o.read(); }, ['none on']],
+      ['the floor\'s own is killed while it asks', async (o) => { await o.asks(); await o.quit(); await o.read(); }, ['none idle']],
+    ];
+    const TAB = [
+      ['a tab asks and ends', async (o) => { const t = await o.tab('t-1'); await o.held('editor', 't-1'); await t.asks(); await o.read(); await t.ends(); await o.read(); }, ['t-1 on', 'none idle']],
+      ['a tab asks and is killed', async (o) => { const t = await o.tab('t-1'); await o.held('editor', 't-1'); await t.asks(); t.killed(); await o.read(); }, ['none idle']],
+      ['one that went to another conversation inside asks and is killed', async (o) => { const t = await o.tab('t-1', 't-1b'); await o.held('editor', 't-1'); await t.asks(); await o.read(); t.killed(); await o.read(); }, ['t-1b on', 'none idle']],
+      ['a second tab asks and is killed, then the first is', async (o) => { const a = await o.tab('t-1'); await o.held('editor', 't-1'); const b = await o.tab('t-2'); await b.asks(); await o.read(); b.killed(); await sleep(700); a.killed(); await o.read(); }, ['t-2 on', 'none idle']],
+      ['a second tab asks, the first ends, then the second is killed', async (o) => { const a = await o.tab('t-1'); await o.held('editor', 't-1'); const b = await o.tab('t-2'); await b.asks(); await a.ends(); await o.held('editor', 't-2'); await o.read(); b.killed(); await o.read(); }, ['t-2 on', 'none idle']],
+      ['a tab asks and a second one ends', async (o) => { const a = await o.tab('t-1'); await o.held('editor', 't-1'); await a.asks(); const b = await o.tab('t-2'); await b.ends(); await o.read(); }, ['t-1 on']],
+      ['a tab asks and is killed, and the floor takes the conversation back', async (o) => { const t = await o.tab('t-1'); await o.held('editor', 't-1'); await t.asks(); const no = await o.words('while it asks'); o.said.push(no.body.code); t.killed(); await o.held(null); o.said.push(await (await o.words('and back')).reply(/^ECHO:and back/)); await o.read(); }, ['held_by_editor', 'ECHO:and back', 'none idle']],
+    ];
+    const AWAY = [
+      ['a tab asks and is killed while the host is not running', async (o) => { o.t = await o.tab('t-1'); await o.held('editor', 't-1'); await o.t.asks(); }, (o) => o.t.killed(), ['none idle']],
+      ['and one on another conversation inside', async (o) => { o.t = await o.tab('t-1', 't-1b'); await o.held('editor', 't-1'); await o.t.asks(); }, (o) => o.t.killed(), ['none idle']],
+      ['a tab asks and is there all along', async (o) => { o.t = await o.tab('t-1'); await o.held('editor', 't-1'); await o.t.asks(); }, () => {}, ['t-1 on']],
+      ['the floor asks as the host is killed', async (o) => { await o.words('its own'); await o.asks(); }, () => {}, ['none idle']],
+      ['a tab opens, asks and is killed, all while the host is not running', async () => {}, async (o) => { const t = await o.tab('t-1'); await t.asks(); t.killed(); }, ['none idle']],
+    ];
+    const all = [...FLOOR, ...TAB, ...AWAY].map((c, i) => ({ c, o: desk(`order-${i + 1}`) }));
+    for (const { o } of all) { mkdirSync(o.dir, { recursive: true }); writeFileSync(`${o.dir}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': o.agent, 'X-Orchestratinator-Key': KEY } } } })); }
+    let h = startHost('host-test-orders', { ORCH_HOST_ROOTS: root });
+    const live = () => until(async () => { const f = await floor(); return all.every(({ o }) => deskOf(f, o.agent)?.hosted?.live) ? true : null; }, 30000);
+    assert(await live(), 'the fixture: a desk for each order');
+    const run = (list, fn) => Promise.all(list.map((x) => fn(x).catch((e) => { x.o.said.push(`stopped: ${e.message}`); })));
+    // Every desk has had a turn from the floor, so each has a conversation of its own.
+    await run(all, async ({ o }) => { await (await o.words('first words')).reply(/^ECHO:first words/); o.sid = deskOf(await floor(), o.agent)?.hosted?.session_id; });
+    assert(all.every(({ o }) => o.sid && !o.sid.startsWith('host:')), 'the fixture: each with a conversation of its own');
+    const [floors, others] = [all.slice(0, FLOOR.length), all.slice(FLOOR.length)];
+    await run(others, ({ o }) => o.quit());
+    await run([...floors, ...others.slice(0, TAB.length)], ({ c, o }) => c[1](o));
+    const away = others.slice(TAB.length);
+    await run(away, ({ c, o }) => c[1](o));
+    h.kill('SIGKILL');
+    await new Promise((r) => h.once('exit', r));
+    await run(away, async ({ c, o }) => c[2](o));
+    h = startHost('host-test-orders', { ORCH_HOST_ROOTS: root });
+    assert(await until(() => (/registered|desks?/.test(h.log) ? true : null), 15000), 'the fixture: the host is back');
+    await sleep(4000);
+    await run(away, ({ o }) => o.read(0));
+    for (const { c, o } of all) eq(o.said, c.at(-1), c[0]);
+    h.kill('SIGTERM');
+    await new Promise((r) => h.once('exit', r));
+    for (const gone of tabs) gone();
   }
 
   /* ── the protocol probe on a Claude Code version not checked (task 351) ──────

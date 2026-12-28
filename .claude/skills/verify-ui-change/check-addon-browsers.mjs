@@ -91,7 +91,10 @@ const NAMED_AS = [
   [{ name: `${'x'.repeat(300)}.csv` }, `${'x'.repeat(120)}.csv`], [{ name: '' }, 'Saver.csv'], [{ name: 'Report.JSON', mime: 'application/json' }, 'Report.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
   [{ name: 'line\nbreak.csv' }, 'line break.csv'], [{ name: '.hidden' }, 'hidden.csv'], [{ name: 'page.html' }, 'page.html.csv'], [{ name: '...' }, 'Saver.csv'],
   [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: 'con.csv' }, '_con.csv'], [{ name: 'LPT1.old.csv' }, '_LPT1.old.csv'], [{ name: 'console.csv' }, 'console.csv'],
+  [{ name: 'C:\\Reports\\10:30 "draft"? <a|b>*.csv' }, 'C Reports 10 30 draft a b.csv'], [{ name: 'a\u200B\u00ADb\u{E0041}.csv' }, 'ab.csv'], [{ name: 'COM¹.csv' }, '_COM¹.csv'], [{ name: 'conin$ .old.csv' }, '_conin$ .old.csv'],
+  [{ name: 'می\u200cخواهم.csv' }, 'میخواهم.csv'], [{ name: 'con .csv' }, '_con.csv'], [{ name: 'com0.csv' }, '_com0.csv'], [{ name: 'a\u200d.csv' }, 'a.csv'],
 ];
+const NAME_PAGES = Array.from({ length: NAMED_AS.length / 4 }, (_, k) => k * 4);
 /** A page each: what its view sends at once, and what it sends on the one press it is given, or (`each`) one of them a press. */
 const SAVES = {
   one: { now: [{ name: 'no-press.csv' }], press: [{ name: 'page.html', mime: 'text/html' }, { name: 'list.csv', mime: ['text/csv'] }, { name: 'number.csv', text: 7 }, { name: 'big.csv', big: MOST + 1 }, { name: 'Time log.csv', text: CSV }] },
@@ -118,7 +121,7 @@ const SAVES = {
   // A view that writes its document over again (and leaves it open: closed, it loads twice and is taken away) takes the page's ears off. A press then counts once the last can no longer be fresh.
   wiped: { wipe: true, each: true, gap: 6500, press: [{ name: 'w1.csv' }, { name: 'w2.csv' }] },
   full: { press: [{ name: 'full.txt', mime: 'text/plain', big: MOST }] },
-  ...Object.fromEntries([0, 4, 8, 12].map((k) => [`names${k}`, { each: true, press: NAMED_AS.slice(k, k + 4).map(([m]) => m) }])),
+  ...Object.fromEntries(NAME_PAGES.map((k) => [`names${k}`, { each: true, press: NAMED_AS.slice(k, k + 4).map(([m]) => m) }])),
 };
 /** What a view can try, so that one press looks like many: run before it says `ready`, and again on the press. */
 const FORGE = `
@@ -264,7 +267,7 @@ async function saves(b, ok) {
   same([names('bar'), r.bar.opened, r.bar.asks], [[], 0, null], 'a press on the board\'s own bar is none in the view: no file and no link from it');
   ok(r.double.apart < 900 && names('double').join() === 'one.csv', 'a double click is one file', [names('double'), `${r.double.apart} ms apart`]);
   same(names('wiped'), ['w1.csv', 'w2.csv'], 'a view that writes its document over again still saves, a press at a time');
-  same([0, 4, 8, 12].flatMap((k) => names(`names${k}`)).sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending');
+  same(NAME_PAGES.flatMap((k) => names(`names${k}`)).sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending');
 }
 /* ---------- the rows ---------- */
 let red = 0; let missing = 0; let rows = 0;

@@ -1431,6 +1431,9 @@ export function makeStore(db) {
       `UPDATE work_spans SET cut = 1, ended_at = MAX(started_at, MIN(COALESCE(@at, started_at), ${NOW_MS}))
         WHERE ended_at IS NULL AND (@channel IS NULL OR channel = @channel)`
     ),
+    // 0.20.3 ended a span before it began when the board's clock was set
+    // back, and its rows, and its backup files, still hold such ones.
+    mend: db.prepare('UPDATE work_spans SET ended_at = started_at WHERE ended_at < started_at'),
     // A computer last heard HOST_STALE_SECONDS ago or more.
     away: db.prepare(
       `SELECT 1 FROM hosts WHERE host_id = ?
@@ -1593,6 +1596,7 @@ export function makeStore(db) {
   }
   // A board that starts finds the spans the last run left open: nobody saw them end.
   work.cut.run({ host_id: null });
+  work.mend.run();
   workRefresh();
 
   const q = {
@@ -2955,7 +2959,12 @@ export function makeStore(db) {
     }
     if (Array.isArray(tables.work_spans)) work.cutFile.run({ at: sqlTimeOf(at), channel: null });
     work.cut.run({ host_id: null });
+    work.mend.run();
     workRefresh();
+    // The desks are not the file's: one at work goes on, in a span of its
+    // own from now. Without it the turn's figures went on the span the file
+    // left open, days old perhaps, and the rest of the turn on none.
+    if (work.on) for (const d of db.prepare('SELECT d.channel, d.agent FROM hosted_desks d JOIN hosts h ON h.host_id = d.host_id').all()) noteWork(d.channel, d.agent);
     return report;
   });
 
@@ -3115,19 +3124,21 @@ export function makeStore(db) {
     // the ones it does, which stay. Hours are nobody's copy of anything, so
     // neither side is dropped and none is a reason to refuse. Numbered here:
     // a row's id is this board's. One the file left open ends no later than
-    // the file was written.
+    // the file was written, nor than now, should that computer's clock have
+    // been ahead (as work.cutFile).
     if (Array.isArray(tables.work_spans)) {
       const is = (x) => `${x.agent}|${x.kind}|${x.started_at}`;
       const here = new Set(hereOf('work_spans').map(is));
       const rows = rowsOf('work_spans').filter((x) => !here.has(is(x))).sort((a, b) => Number(a.id) - Number(b.id));
       const cols = tableInfo('work_spans').columns.filter((c) => c !== 'id' && rows.some((x) => c in x));
-      const end = sqlTimeOf(at);
+      const end = [sqlTimeOf(at) ?? '', work.now.get().at].sort()[0];
       if (rows.length) {
         const put = db.prepare(`INSERT INTO work_spans (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`);
         for (const x of rows) {
           const open = x.ended_at === null || x.ended_at === undefined;
-          put.run(Object.fromEntries(cols.map((c) => [c, bindable(open && c === 'cut' ? 1 : open && c === 'ended_at' ? (end && end > x.started_at ? end : x.started_at) : x[c])])));
+          put.run(Object.fromEntries(cols.map((c) => [c, bindable(open && c === 'cut' ? 1 : open && c === 'ended_at' ? (end > x.started_at ? end : x.started_at) : x[c])])));
         }
+        work.mend.run();
       }
       report.work_spans = { removed: 0, inserted: rows.length };
     }
@@ -4059,7 +4070,10 @@ export function makeStore(db) {
     listHosts: () => q.listHosts.all(),
     setHostedHolder: (channel, agent, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, clients = 0 } = {}) => {
       const n = q.setHostedHolder.run({ channel, agent, window_id: windowId, outside_pid: outsidePid, window_open: windowOpen, holders, clients }).changes;
-      if (work.on) noteWork(channel, agent);
+      // Work begins at this only when the floor is the holder. A tab that
+      // went away without a word leaves the desk reading `working`, and with
+      // nobody holding it that was work until the next registration.
+      if (work.on) noteWork(channel, agent, null, { endOnly: !windowId });
       return n;
     },
     hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null, keepState = false } = {}) => {

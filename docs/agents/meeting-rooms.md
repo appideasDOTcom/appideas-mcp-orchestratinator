@@ -460,11 +460,14 @@ the state word, a badge, the word "hidden". So:
 - **And it stays small**: about 164px for a short name, five in a row of
   900px. The first fix kept everything at its own size and was 217px.
 - **A ✕ takes no press for 0.6 s after a box has left** (`MEET_MOVED_MS`):
-  equal boxes put the next ✕ exactly under a removed one. One that joins
-  stands last and moves nobody, so it does not count.
+  equal boxes put the next ✕ exactly under a removed one. It counts only
+  when a box that stays has moved: one that joins stands last, and the last
+  one leaving moves nobody.
 - **One save of the room at a time** (`meetingSave`, `saveAgain`), each with
   15 s: an agent taken out and added back inside one request stood in the
-  window and not in the record, and Resume lost it.
+  window and not in the record, and Resume lost it. A save with no answer
+  forgets that those it took out were recorded, so one added back is sent,
+  and says one taken in once more.
 
 Rows in check-meeting, by a real pointer pressed twice; the mutants are
 `mutants-0-20-5-meeting.page.json`.

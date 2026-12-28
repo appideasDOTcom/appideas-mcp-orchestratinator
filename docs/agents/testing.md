@@ -631,6 +631,11 @@ operator's live floor.
 
 ### What 0.20.5 taught about rows (2026-12-27)
 
+- **A section of test:host that runs a host of its own goes after "when the
+  host is gone"**, unless it must share the first one. The board counts a
+  host that has stopped as answering for a minute, and a history search waits
+  for every one that answers: a new section turned "a search replaced by a
+  newer one" red a hundred lines on (2026-12-28).
 - **A red that is gone on the next run is read all the same.** Six rows of
   check-meeting went red once in five runs. "Ed" was in the window and not
   in the room's record: a real race, there since 0.16.3. The way to prove it

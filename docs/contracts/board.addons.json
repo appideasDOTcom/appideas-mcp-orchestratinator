@@ -15,7 +15,7 @@
   "addon.json, manifest_version 1": {
     "note": "Field names follow the MCP Bundle manifest (modelcontextprotocol/mcpb) wherever the two overlap, so an author who knows one knows the other. Nothing here depends on that format. A field the board does not know is ignored by the board and refused by the validator.",
     "manifest_version": "1. Required.",
-    "id": "Required. Lower case letters, digits and hyphens, starting with a letter, 24 at most: ^[a-z][a-z0-9-]{0,23}$ . Not \"orchestratinator\". The template makes it from the name. A person reads it in a permission prompt. Adding a folder whose id is already added is a Replace (see POST /api/addons/add).",
+    "id": "Required. Lower case letters, digits and hyphens, starting with a letter, 24 at most: ^[a-z][a-z0-9-]{0,23}$ . Not \"orchestratinator\", and not a name Windows keeps for a device (con, prn, aux, nul, com1, lpt1; 0.20.5). The template makes it from the name. A person reads it in a permission prompt. Adding a folder whose id is already added is a Replace (see POST /api/addons/add).",
     "name": "Required. 40 characters at most. Drawn as text. Not a name another add-on on this board already has (addon_name_taken): two rows and two prompts reading the same could not be told apart.",
     "version": "Required. Three numbers, 1.2.3.",
     "description": "Required. One sentence, 160 characters at most.",
