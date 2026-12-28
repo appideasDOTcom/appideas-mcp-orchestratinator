@@ -829,6 +829,25 @@ review; the Lead's part was three things.
 - **Say what nobody asked for**: the GitHub Release is written on costmo's
   word, so the close tells him the Releases page is one version behind.
 
+### What 0.20.5's QA round added (2026-12-28, core's side)
+
+- **All of a review's findings went back as one patch** on the PR's head, with
+  one reply in each thread and nothing in the tree until QA's order. A
+  corrected patch gets a new sha256, and the message says which one it
+  replaces.
+- **A mutant counts only when it was run on the text that ships.** "19 of 20"
+  went out with two not rerun since their lines had changed. Rerun the list
+  after the last edit, then write the number.
+- **A contract that changed is published after QA's PASS, not at the merge.**
+  It says what the released board does. `node scripts/contract.mjs diff <key>`
+  first (it exits 1 when they differ), check the file is the tag's, `set`, then
+  `diff` again, and send QA the version. Tell QA before the release that the
+  step exists.
+- **QA's closing cards are read by the lane they are about** (**jira-cards**,
+  "Reading a card about your own code"). Four of core's five had a wrong line.
+- The order that day: PASS, contract, "STOP" before costmo's own app updates,
+  answer IDLE, then the "Released as" lines, scratch and memory.
+
 ## Done
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the

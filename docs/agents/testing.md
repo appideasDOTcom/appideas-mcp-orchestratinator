@@ -654,6 +654,10 @@ operator's live floor.
   few seconds, as check-meeting's End meeting does.
 - **A mutant that only makes something slower is dropped, with the reading**
   that says so in the round's record, not kept as a known survivor.
+- **A row about a stop starts the host again before it counts.** "What was
+  written just before the stop is filed, and once" was green from the day it
+  was written while the next start filed it a second time (OR-196). It counted
+  after the stop, and the person sees the floor after the next start.
 - The section "a turn's state across registrations" of test/floor.mjs does
   not stand alone (`HK`).
 

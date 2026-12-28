@@ -142,6 +142,33 @@ that carries the rules above, and their cards get the same cold read.
 Before creating, search so a rerun makes no duplicate. Other cards, and
 costmo's own (OR-2 to OR-5), are not touched.
 
+## Reading a card about your own code (0.20.5, 2026-12-28)
+
+QA wrote five cards from its readers' notes and asked core to read them. Four
+had a wrong line, each of a kind that reads well:
+
+- **A comment in the code is not a reading.** OR-196 said a quit loses an
+  agent's last words, which is what a comment in `stop()` implies. That
+  comment had been out of date since 0.19.7. Run on a real host the words were
+  late, not lost, and the same run showed a fault nobody had seen: another
+  desk's last words twice. **A card that says something is lost, or never
+  comes, is run before it is believed** (**mutate-in-a-copy**, "A question put
+  to a real host").
+- **"Cured" and "no longer needed" are different.** OR-197 said the release
+  had cured what held the workers. It had stopped depending on them.
+- **Work already tried and taken out** (OR-200). Search the code's comments
+  and the round's record for the card's own noun first.
+- **A step nobody can do**: "if no computer runs 0.20.3 any more". There is no
+  telemetry.
+
+Answer one line a card: CORRECT, or WRONG with the right statement and the
+file, and say of each whether it was run or only read.
+
+**A card written from a reader's notes goes to that lane's developer as a
+draft before it is created**, for two or three cards too (QA's rule since that
+day). And "Seen" holds only what was read or run; reasoning goes under "Not
+known".
+
 ## A round's leftovers (0.20.3, 2026-12-27)
 
 - Five cards from nine backlog lines and QA's notes. Findings with one cure

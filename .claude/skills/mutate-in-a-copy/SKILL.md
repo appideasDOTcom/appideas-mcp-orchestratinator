@@ -766,6 +766,19 @@ in the bodies of its registrations.
   .claude/skills/mutate-in-a-copy/mutants-0-19-4.suite.json
 ```
 
+**A question put to a real host** (0.20.5): "what happens when it quits and
+starts again?" takes a minute to answer, not a theory. In a copy
+(`copy-repo.sh`), put a section of your own before another in `test/host.mjs`:
+`console.log('\n  <words>')`, then `hungDesks(name, env)`, which gives a host
+with two desks, `say(agent, text)` (a line in its transcript),
+`filed(agent, text)` (how many times the floor has it) and `stop()`. Start it
+again with `startHost` on the same name and the same root. Print the
+readings, and end with an `eq` that states what should be true: a red is the
+answer. `host-section.sh` shows only the lines beginning ✓ and ✗, so in the
+copy's own script print the lines with your word in them too. Then run it
+again with nothing special about it, as the control: that is what turned a
+rare case into "every quit".
+
 **`section-mutants.mjs` runs `test/floor.mjs`'s mutants on one section**, 20 to
 60 s each in place of 200 s, with a control first:
 
