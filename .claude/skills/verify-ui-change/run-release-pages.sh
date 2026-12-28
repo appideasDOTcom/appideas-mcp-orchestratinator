@@ -78,6 +78,10 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # eight minutes. It takes PORT to PORT+4.
 ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting scroll panel-stick addons"
 LIST="${*:-$ALL}"
+# Three lists side by side (0.20.5): `--offset 0 <some>`, `--offset 100 <others>`
+# and `--offset 200 <the rest>`, each on ports and in a copy of its own. More
+# than three at once, and checks with a clock in them go red on this Mac.
+OFF=0; [ "${1:-}" = --offset ] && { OFF="${2:?--offset <number>}"; shift 2; LIST="${*:-$ALL}"; }
 # A copy of its own for every run (0.19.7, T2): with one name for all, a
 # red one run again while the gate was still going, or two lanes' runs on
 # one Mac, made the copy anew under the other run's checks. ORCH_PAGES_COPY
@@ -101,7 +105,7 @@ cdp_taken() { curl -s -m 1 -o /dev/null "localhost:$1/json/version"; [ $? -ne 7 
 port_taken() { local p; for p in "$1" $(($1 + 20)) $(($1 + 30)) $(($1 + 40)); do curl -s -m 1 -o /dev/null "localhost:$p/health"; [ $? -ne 7 ] && return 0; done; return 1; }
 n=0; red=0
 for c in $LIST; do
-  n=$((n + 1)); PORT=$((8940 + n)); CDP=$((9310 + n)); LOG="$OUT/$c.log"
+  n=$((n + 1)); PORT=$((8940 + OFF + n)); CDP=$((9310 + OFF + n)); LOG="$OUT/$c.log"
   # The Chrome a check launches is written here by drive.mjs and ended by
   # its pid (own-pids.sh); a run-check-*.sh names its own file.
   export ORCH_CDP_PIDFILE="$OUT/$c.chrome.pids"

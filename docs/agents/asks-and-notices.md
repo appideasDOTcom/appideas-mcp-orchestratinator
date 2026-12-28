@@ -172,3 +172,31 @@ How it is tested: `test:host` ("Claude Code signed out on this
 machine", the stand-in answers `auth status` and `auth login` from files),
 `test:floor` ("Claude Code signed out on a host"), and **check-signin.mjs**
 in **verify-ui-change**, with `mutants-signin.page.json` beside it.
+
+## Whose prompt it is, and when it goes (0.20.5)
+
+Two sources put a prompt on a desk: the desk's own Claude Code, by its host
+(`host_ask`), and a tab's or a terminal's in the same folder, by the plugin's
+hook. Four readers in turn found one more order in which one stood for good or
+went while it was still asked. So the orders are a table of eighteen, each on
+a desk of its own under a real host: test/host.mjs, "a prompt of the floor's
+and one of a tab's, in every order". Thirteen were wrong before it. **A change
+to any of this begins by running that section** (`host-section.sh "a prompt of
+the floor"`, about 40 s), and a new order is a line in it.
+
+- **A tab's prompt goes when the host says no such Claude Code holds the desk**
+  (`case 'holder'`), whatever conversation it names: a second tab, or a
+  `/resume` typed inside one, asks under an id the desk never had. The desk
+  is said idle in the same word when nothing runs its conversation.
+- **Never on a registration.** A host that has just started registers before
+  its first look, with nobody as the holder. The first cut of this took a live
+  tab's prompt there, at every restart of the host; its row was green, because
+  the stand-in host said what the author believed.
+- **Nor at the end of the desk's own Claude Code**, which is said before the
+  look too: only its own prompts go then (`dropEndedPrompts`).
+- **`SessionEnd` takes the ending conversation's prompts and no others**, and
+  never the floor's own while its host is heard: any tab closed in the folder
+  took the floor's question off the desk, and set a working one idle, until
+  the next registration, up to a minute.
+- Left so: a second tab killed while the first still holds the desk leaves its
+  prompt until the first goes too. The host names one of them.

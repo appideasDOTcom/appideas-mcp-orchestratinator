@@ -1,0 +1,37 @@
+[
+ [
+  "held 1: a transcript is read through the workers, as until 0.20.5",
+  "host",
+  "host/claude.js",
+  "  const { size } = statSync(path);\n  if (size <= after)",
+  "  const { size } = await (await import('node:fs/promises')).stat(path);\n  if (size <= after)"
+ ],
+ [
+  "held 2: whether VS Code can open it is read through the workers",
+  "host",
+  "host/claude.js",
+  "    const headBuf = Buffer.alloc(Math.min(size, EDITOR_CHUNK));",
+  "    await (await import('node:fs/promises')).stat(path);\n    const headBuf = Buffer.alloc(Math.min(size, EDITOR_CHUNK));"
+ ],
+ [
+  "held 3: a host whose workers are held leaves as any other",
+  "host",
+  "host/index.js",
+  "    if (host.workersHeld) process.kill(process.pid, 'SIGKILL');\n",
+  ""
+ ],
+ [
+  "held 4: said at every heartbeat",
+  "host",
+  "host/index.js",
+  "if (held && !this.workersHeld) warn(",
+  "if (held) warn("
+ ],
+ [
+  "held 5: not said",
+  "host",
+  "host/index.js",
+  "    if (held && !this.workersHeld) warn(",
+  "    if (false) warn("
+ ]
+]

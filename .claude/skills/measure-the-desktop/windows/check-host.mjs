@@ -85,6 +85,8 @@ function forWindows(text) {
   const ho = s.indexOf("console.log('\\n  which file keeps a host\\'s handoffs');");
   if (ho >= 0 && !s.slice(ho, ho + 1500).includes("join(gdir, 'b1.handed.json')")) { const to = s.indexOf("\n  console.log('\\n  ", ho); s = s.slice(0, ho) + s.slice(ho, to).replace(/\beq\(/g, 'eqPath(') + s.slice(to);
     sub('const rmDb = ', "const slash = (v) => JSON.parse(JSON.stringify(v ?? null).replaceAll('\\\\\\\\', '/'));\nconst eqPath = (a, b, m) => eq(slash(a), slash(b), m);\nconst rmDb = "); }
+  // A section that gives its host a NODE_OPTIONS of its own keeps the preload this checker runs on.
+  s = s.replaceAll('NODE_OPTIONS: `--import ${pathToFileURL(', 'NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? \'\'} --import ${pathToFileURL(');
   if (flag('--whole')) {
     // A symbolic link needs a right this account has not (EPERM): its two rows are left out, said as NO-LINK.
     sub('    ln(real, link);\n', "    let linked = true; try { ln(real, link); } catch (e) { linked = false; console.log('NO-LINK ' + e.code); }\n    if (linked) {\n");
@@ -93,7 +95,7 @@ function forWindows(text) {
   }
   // No mkfifo: four long pbkdf2 hold Node's four file workers instead.
   if (s.includes("execFileSync('mkfifo', ['${dir}/pipe']);")) {
-    const at = s.indexOf("execFileSync('mkfifo'"), from = s.lastIndexOf("if (process.platform !== 'win32') {", at);
+    const at = s.indexOf("execFileSync('mkfifo', ['${dir}/pipe']);"), from = s.lastIndexOf("if (process.platform !== 'win32') {", at);
     s = `${s.slice(0, from)}{${s.slice(from + "if (process.platform !== 'win32') {".length)}`
       .replace("execFileSync('mkfifo', ['${dir}/pipe']);", "const { pbkdf2 } = await import('node:crypto');")
       .replace("fs.open('${dir}/pipe', 'r', () => {});", "pbkdf2('a', 'b', 2e9, 64, 'sha512', () => {});");

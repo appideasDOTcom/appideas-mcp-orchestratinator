@@ -56,6 +56,10 @@ const boxOf = (room, key) => room?.boxes.find((b) => b.key === String(key));
 const inside = (hit, f, tol = 0.75) => !!hit && !!f && hit.l >= f.l - tol && hit.r <= f.r + tol && hit.t >= f.t - tol && hit.b <= f.b + tol;
 const work = () => readFileSync(WORK, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const workSince = (n) => work().slice(n);
+// What the person sent, without the board's own notes. noticeSessions tells
+// qa and qa-2 of each other on the board's five-second timer, and once
+// (0.20.5's end) that fell between a send and its row, which read four chats.
+const sentSince = (n) => workSince(n).filter((x) => x.kind === 'chat' && !x.payload?.notice);
 const api = async () => (await fetch(`${base}/api/floor`)).json();
 const deskNow = async (ch, a) => (await api()).channels.find((c) => c.channel === ch)?.desks.find((d) => d.agent === a) ?? null;
 const meetings = async () => (await (await fetch(`${base}/api/floor/meetings`)).json()).rows;
@@ -168,14 +172,14 @@ await floor.shot(`${shots}/two-rooms.png`, 'svg.room[data-channel="lab"]', { sca
 console.log('\neach room speaks to its own session');
 let w2 = work().length;
 await say(B.m, 'for the second room only');
-await until(() => workSince(w2).filter((x) => x.kind === 'chat').length >= 2);
-ok(JSON.stringify(workSince(w2).filter((x) => x.kind === 'chat').map((x) => x.agent).sort()) === JSON.stringify(['ops', 'qa-2']), 'a message from the second room is typed to its two desks, the second session among them', JSON.stringify(workSince(w2).map((x) => [x.kind, x.agent])));
+await until(() => sentSince(w2).length >= 2);
+ok(JSON.stringify(sentSince(w2).map((x) => x.agent).sort()) === JSON.stringify(['ops', 'qa-2']), 'a message from the second room is typed to its two desks, the second session among them', JSON.stringify(workSince(w2).map((x) => [x.kind, x.agent])));
 await B.m.waitFor(`[...document.querySelectorAll('.t-assistant')].some((n) => /qa-2 heard: for the second room only/.test(n.textContent))`, { timeout: 10000 });
 ok(!(await A.m.evalJs(`document.querySelector('#floor-panel')?.innerText ?? ''`)).includes('for the second room only'), 'and none of it is in the first room\'s transcript');
 w2 = work().length;
 await say(A.m, 'for the first room only');
-await until(() => workSince(w2).filter((x) => x.kind === 'chat').length >= 2);
-ok(JSON.stringify(workSince(w2).filter((x) => x.kind === 'chat').map((x) => x.agent).sort()) === JSON.stringify(['dev', 'qa']), 'a message from the first room is typed to the agent\'s first session', JSON.stringify(workSince(w2).map((x) => [x.kind, x.agent])));
+await until(() => sentSince(w2).length >= 2);
+ok(JSON.stringify(sentSince(w2).map((x) => x.agent).sort()) === JSON.stringify(['dev', 'qa']), 'a message from the first room is typed to the agent\'s first session', JSON.stringify(workSince(w2).map((x) => [x.kind, x.agent])));
 c = await openCard(floor, 'lab', 'qa-2');
 ok(c.name === 'Qa · 2' && c.buttons.every((b) => b.disabled), 'the second session\'s card names it by number, and is dimmed like any desk in a meeting room', JSON.stringify(c));
 await closeCard(floor);

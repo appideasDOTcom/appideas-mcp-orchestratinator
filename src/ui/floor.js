@@ -1875,6 +1875,8 @@
   const REFUSED_MS = 2500;
   /** The word a bell types. One literal, because the bubble is matched on it. */
   const NUDGE_WORD = 'nudge';
+  /** How long after the boxes of a meeting moved up a ✕ takes no press: as app.js's AO_CONFIRM_MS, for the second press of a double one. */
+  const MEET_MOVED_MS = 600;
 
   const deskBell = (channel, agent) =>
     document.querySelector(`.desk[data-channel="${CSS.escape(channel)}"][data-agent="${CSS.escape(agent)}"] .bell`);
@@ -8383,26 +8385,46 @@
    * window added that this one has not joined yet is in neither, so it is
    * left alone. The answer is the record as it now stands, which this
    * window then follows (meetingFollowRecord).
+   *
+   * One at a time (0.20.5): a desk taken out and added back before the first
+   * save was answered was still in `recorded`, so no save said it was here,
+   * and it stood in the window and not in the record that Resume reads.
    */
   function meetingSave() {
     const m = ui.meeting;
     if (!m?.id || m.phase === 'ended' || m.held) return;
+    if (m.saving > 0) { m.saveAgain = true; return; }
     // A desk still being reopened is saved as the record had it (absent):
     // what its desk is on until the reopen lands is not this room's
     // conversation, and if the reopen fails the record would keep that.
     const agents = m.parts.filter((p) => !p.reopen).map((p) => p.agent);
     const absent = [...m.absent, ...m.parts.filter((p) => p.reopen).map((p) => p.agent)].filter((a) => !agents.includes(a));
     const add = agents.filter((a) => !m.recorded.has(a));
+    for (const a of agents) m.removed.delete(a);
     const remove = [...m.removed];
     const body = { id: m.id, window: POP_ID, add, remove, ...(absent.length ? { absent } : {}) };
     m.saving = (m.saving ?? 0) + 1;
-    post('./api/floor/meeting/participants', body)
+    // The next save waits for this one, so this one does not wait for good.
+    post('./api/floor/meeting/participants', body, { within: 15_000 })
       .then((got) => {
+        m.saidAgain = false;
         for (const a of remove) m.removed.delete(a);
         if (got?.room) meetingFollowRecord(got.room.participants.filter((p) => !p.absent).map((p) => p.agent), got.room.rev ?? 0, true);
       })
-      .catch(() => {})
-      .finally(() => { m.saving -= 1; });
+      // No answer: the board may have taken them out all the same, so one that
+      // is back here by now is said again (a second time does no harm).
+      // And one taken in is said once more: nothing else would say it before
+      // the next change, and Resume before that lost it.
+      .catch(() => {
+        for (const a of remove) m.recorded.delete(a);
+        if (add.length && !m.saidAgain) { m.saidAgain = true; m.saveAgain = true; }
+      })
+      .finally(() => {
+        m.saving -= 1;
+        if (!m.saveAgain) return;
+        m.saveAgain = false;
+        if (ui.meeting === m) meetingSave();
+      });
   }
 
   /**
@@ -9395,6 +9417,13 @@
     const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, m.lead === x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
     if (partsEl.dataset.sig !== partsSig) {
       partsEl.dataset.sig = partsSig;
+      // Boxes that moved up into a gap: the second press of a double one on a
+      // ✕ is not for the box that has just arrived under it (m-remove).
+      // One that joins stands last and moves nobody, and so does the last
+      // one leaving: the next press after that is meant.
+      const who = m.parts.map((x) => x.agent);
+      if (m.drawnWho?.some((a, i) => a !== who[i] && who.includes(a))) m.movedAt = performance.now();
+      m.drawnWho = who;
       // The row is drawn whole, and a poll redraws it whenever a desk's
       // state changes, so focus inside it is put back on the same control
       // of the same desk afterwards. Without that, Enter on a box worked
@@ -11240,6 +11269,10 @@
     // No "· N need you" since 0.17.7: the Needs you button says it (spec v1, (a)).
     $('floor-totals').textContent =
       `${t.channels ?? 0} floor${t.channels === 1 ? '' : 's'} · ${t.desks ?? 0} desk${t.desks === 1 ? '' : 's'} · ${t.live ?? 0} here`;
+    // History reads every desk's conversations, which are the owner's: relay.js
+    // refuses a guest each route behind it, so a guest is offered no button (0.20.5).
+    // Until the first answer nobody knows who is asking.
+    $('history').hidden = !floorRead || floor.viewer?.role === 'guest';
     renderPanel();
   }
 
@@ -11891,6 +11924,7 @@
       if (!act.disabled) await sendMeeting(NUDGE_WORD, { nudge: true });
     } else if (act.dataset.act === 'm-remove') {
       const to = targetOf(act);
+      if (ui.meeting?.movedAt && performance.now() - ui.meeting.movedAt < MEET_MOVED_MS) return;
       if (to) meetingRemove(to.agent, `${meetPersona(to.agent)} went back to the floor.`);
     } else if (act.dataset.act === 'm-show') {
       // A participant's box, clicked outside its buttons: which desks' parts
@@ -12190,8 +12224,8 @@
     const c = roomOf(channel);
     return c ? checkedDesks(floorRows(c).drawn, ui.select.get(channel)) : [];
   };
-  const post = async (path, body) => {
-    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const post = async (path, body, { within = null } = {}) => {
+    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(within && { signal: AbortSignal.timeout(within) }) });
     const got = await r.json().catch(() => ({}));
     if (!r.ok) {
       // The board's code goes with its words, so a caller can say a refusal

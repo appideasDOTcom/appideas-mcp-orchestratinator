@@ -27,6 +27,8 @@ const LIMITS = {
 };
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
+/** A device's name on Windows, alone or before an ending: no file or folder there, so none anywhere. */
+const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const TOOL = /^[a-z0-9_]{1,40}$/;
@@ -41,6 +43,16 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REF = /\$\{user_config\.([^}]*)\}/g;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+/**
+ * Characters nobody sees, in a line of text the board draws: the ones that
+ * turn the direction of writing, those with no width, blank fillers and tags. With one in
+ * it a name draws the same as another add-on's and is not the same name.
+ * The two joiners are letters' business in Arabic and Indic scripts and hold
+ * emoji together, so they are refused only beside a letter, a digit, a mark
+ * or a space of the scripts that never use them, and at either end; a tag,
+ * only outside a flag.
+ */
+const HIDDEN = /[\p{Bidi_Control}\u00ad\u034f\u115f\u1160\u180e\u200b\u2060-\u2064\u3164\ufeff\uffa0]|(?:^|[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Z}])[\u200c\u200d]|[\u200c\u200d](?:$|[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Z}])|(?<![\u{1f3f4}\u{e0020}-\u{e007f}])[\u{e0000}-\u{e007f}]/u;
 
 /** What a view may read of the board's (`reads`). The list is the board's and only grows. */
 export const READS = ['work'];
@@ -86,12 +98,13 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const count = (s) => [...s].length;
 
 /** A line of text the board draws: trimmed, with a character on it, no line break or control character, `max` at most. */
-function line(v, what, max, { required = true } = {}) {
+function line(v, what, max, { required = true, held = false } = {}) {
   if (v === undefined || v === null) return required ? { fault: `${what} is missing.` } : { value: undefined };
   if (typeof v !== 'string') return { fault: `${what} is not text.` };
   const s = v.trim();
   if (!s) return { fault: `${what} is empty.` };
   if (CONTROL.test(s)) return { fault: `${what} has a line break or a control character in it.` };
+  if (!held && HIDDEN.test(s)) return { fault: `${what} has a hidden character in it.` };
   if (count(s) > max) return { fault: `${what} is longer than ${max} characters.` };
   return { value: s };
 }
@@ -127,10 +140,10 @@ function remoteUrl(v, sites, local) {
   return url;
 }
 
-/** A file's name in the add-on's own folder: no folder in it, ending as `ends` says. */
-function fileName(v, what, ends) {
+/** A file's name in the add-on's own folder: no folder in it, ending as `ends` says, and not one of a device's on Windows (`nul`, `CON.js`), which is no file there. */
+function fileName(v, what, ends, held) {
   if (typeof v !== 'string' || !v) return { fault: `${what} is missing.` };
-  if (v.length > LIMITS.file || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) || v.includes('..')) {
+  if (v.length > LIMITS.file || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) || v.includes('..') || (!held && DEVICE.test(v))) {
     return { fault: `${what} is not the name of a file in the add-on's own folder.` };
   }
   if (!ends.some((e) => v.toLowerCase().endsWith(e))) return { fault: `${what} does not end in ${ends.join(', ').replace(/, ([^,]*)$/, ' or $1')}.` };
@@ -161,15 +174,15 @@ export function siteCovers(site, host) {
   return !!s && !!h && (h === s || h.endsWith(`.${s}`));
 }
 
-function settingOf(key, v) {
+function settingOf(key, v, held) {
   const what = `user_config.${key}`;
   if (!isObject(v)) return { fault: `${what} is not an object.` };
   if (!['string', 'number', 'boolean'].includes(v.type)) return { fault: `${what}.type is not "string", "number" or "boolean".` };
   const out = { type: v.type };
-  const title = line(v.title, `${what}.title`, LIMITS.title);
+  const title = line(v.title, `${what}.title`, LIMITS.title, { held });
   if (title.fault) return title;
   out.title = title.value;
-  const description = line(v.description, `${what}.description`, LIMITS.settingDescription, { required: false });
+  const description = line(v.description, `${what}.description`, LIMITS.settingDescription, { required: false, held });
   if (description.fault) return description;
   if (description.value !== undefined) out.description = description.value;
   for (const flag of ['required', 'sensitive']) {
@@ -182,7 +195,7 @@ function settingOf(key, v) {
     if (v.options.length > LIMITS.options) return { fault: `${what}.options has more than ${LIMITS.options} choices.` };
     const options = [];
     for (const o of v.options) {
-      const text = line(o, `A choice in ${what}.options`, LIMITS.option);
+      const text = line(o, `A choice in ${what}.options`, LIMITS.option, { held });
       if (text.fault) return text;
       if (options.includes(text.value)) return { fault: `${what}.options has "${text.value}" twice.` };
       options.push(text.value);
@@ -202,7 +215,7 @@ function settingOf(key, v) {
     if (url.fault) return url;
     out.help_url = url.value;
   }
-  const label = line(v.help_label, `${what}.help_label`, LIMITS.helpLabel, { required: false });
+  const label = line(v.help_label, `${what}.help_label`, LIMITS.helpLabel, { required: false, held });
   if (label.fault) return label;
   if (label.value !== undefined) out.help_label = label.value;
   return { value: out };
@@ -228,8 +241,14 @@ function valueFault(setting, value) {
  * contract says the board does; strictFaults names them for the public list.
  *
  * `local` is for a suite's stand-in service (remoteUrl).
+ *
+ * `held` is for an add-on that is on the computer already: what an earlier
+ * version took is not refused by a rule made since (0.20.5's: a hidden
+ * character, a device's name). Refused, an add-on that worked read "Its
+ * files are missing" after an update, and adding it again was refused too.
+ * A rule added here later goes behind it as well.
  */
-export function validateManifest(obj, sizes, { local = false } = {}) {
+export function validateManifest(obj, sizes, { local = false, held = false } = {}) {
   const bad = (fault) => ({ ok: false, fault });
   if (!isObject(obj)) return bad('addon.json is not a JSON object.');
   if (obj.manifest_version !== MANIFEST_VERSION) return bad(`manifest_version is not ${MANIFEST_VERSION}.`);
@@ -237,22 +256,23 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
 
   if (typeof obj.id !== 'string' || !obj.id) return bad('id is missing.');
   if (!ID.test(obj.id)) return bad(`id is not lower case letters, digits and hyphens, starting with a letter, ${LIMITS.id} at most.`);
+  if (!held && DEVICE.test(obj.id)) return bad('id is a name Windows keeps for a device.');
   if (obj.id === 'orchestratinator') return bad('id cannot be "orchestratinator".');
   m.id = obj.id;
 
-  const name = line(obj.name, 'name', LIMITS.name);
+  const name = line(obj.name, 'name', LIMITS.name, { held });
   if (name.fault) return bad(name.fault);
   m.name = name.value;
 
   if (typeof obj.version !== 'string' || !VERSION.test(obj.version)) return bad('version is not three numbers, as in 1.2.3.');
   m.version = obj.version;
 
-  const description = line(obj.description, 'description', LIMITS.description);
+  const description = line(obj.description, 'description', LIMITS.description, { held });
   if (description.fault) return bad(description.fault);
   m.description = description.value;
 
   if (!isObject(obj.author)) return bad('author is missing.');
-  const author = line(obj.author.name, 'author.name', LIMITS.author);
+  const author = line(obj.author.name, 'author.name', LIMITS.author, { held });
   if (author.fault) return bad(author.fault);
   m.author = { name: author.value };
   if (obj.author.url !== undefined) {
@@ -262,7 +282,7 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
   }
 
   if (obj.license !== undefined) {
-    const license = line(obj.license, 'license', 64);
+    const license = line(obj.license, 'license', 64, { held });
     if (license.fault) return bad(license.fault);
     m.license = license.value;
   }
@@ -313,7 +333,7 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
       // What the host keeps for itself is under such a key, beside the
       // sensitive settings (the sign-in, host/addon-signin.js).
       if (key.startsWith('_')) return bad(`A user_config key, "${key}", starts with an underscore.`);
-      const setting = settingOf(key, obj.user_config[key]);
+      const setting = settingOf(key, obj.user_config[key], held);
       if (setting.fault) return bad(setting.fault);
       config[key] = setting.value;
     }
@@ -349,7 +369,7 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
       // service is given the sign-in and nothing else.
       if (m.user_config && (obj.view === undefined || obj.view === null)) return bad('user_config goes with a "remote" server only when the add-on has a view.');
     } else {
-      const entry = fileName(s.entry_point, 'server.entry_point', ['.js', '.cjs', '.mjs']);
+      const entry = fileName(s.entry_point, 'server.entry_point', ['.js', '.cjs', '.mjs'], held);
       if (entry.fault) return bad(entry.fault);
       server.entry_point = entry.value;
     }
@@ -414,7 +434,7 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
   if (obj.view !== undefined) {
     const v = obj.view;
     if (!isObject(v)) return bad('view is not an object.');
-    const entry = fileName(v.entry_point, 'view.entry_point', ['.html']);
+    const entry = fileName(v.entry_point, 'view.entry_point', ['.html'], held);
     if (entry.fault) return bad(entry.fault);
     if (v.scope !== 'board' && v.scope !== 'floor') return bad('view.scope is not "board" or "floor".');
     m.view = { entry_point: entry.value, scope: v.scope };

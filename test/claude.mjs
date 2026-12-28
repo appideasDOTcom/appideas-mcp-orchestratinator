@@ -646,11 +646,14 @@ export async function startTimes(pids) {
     const home = `${FIX}/join-home`, cwd = `${home}/w`;
     mkdirSync(cwd, { recursive: true });
     const script = `
-      import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
-      const real = fs.promises.stat; let gate = null;
-      // A Windows path ends \\one.jsonl, so a hold names its file with slashes and the stat compares that way.
-      fs.promises.stat = async (p, ...a) => { const g = gate; if (g && g.left > 0 && String(p).replaceAll('\\\\', '/').endsWith(g.name)) { g.left--; const r = await real(p, ...a); g.met(); await g.open; return r; } return real(p, ...a); };
-      syncBuiltinESMExports();
+      import fs from 'node:fs'; import { registerHooks } from 'node:module';
+      let gate = null;
+      // A Windows path ends \\one.jsonl, so a hold names its file with slashes and the size read compares that way.
+      globalThis.sizeRead = async (p) => { const g = gate; if (g && g.left > 0 && String(p).replaceAll('\\\\', '/').endsWith(g.name)) { g.left--; g.met(); await g.open; } };
+      // The two places a file's size is read wait here after it. The files are read at once since 0.20.5 (openFile), so the
+      // gap a tick lands in is put into the source; both must be found, or the rows would pass with nothing held.
+      const gaps = [['    return statSync(path).size;', '    const n = statSync(path).size; await globalThis.sizeRead(path); return n;'], ['  const { size } = statSync(path);', '  const { size } = statSync(path); await globalThis.sizeRead(path);']];
+      registerHooks({ load(u, c, next) { const r = next(u, c); if (!u.endsWith('/host/claude.js')) return r; let t = String(r.source); for (const [was, now] of gaps) { if (t.split(was).length !== 2) throw new Error('no such line in host/claude.js: ' + was); t = t.replace(was, now); } return { ...r, source: t }; } });
       const hold = (name) => { let open, met; const g = { name, left: 1, open: new Promise((r) => { open = r; }), reached: new Promise((r) => { met = r; }) }; g.met = met; gate = g; return { reached: g.reached, release: () => { gate = null; open(); } }; };
       const { Desk } = await import(${JSON.stringify(new URL('../host/desk.js', import.meta.url).href)});
       const W = await import(${JSON.stringify(new URL('../host/claude.js', import.meta.url).href)});

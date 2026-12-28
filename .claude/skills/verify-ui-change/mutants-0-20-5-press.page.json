@@ -1,0 +1,19 @@
+[
+  ["a press is never used up", "src/ui/addon.js", "return st.pressed[what].length > 0 || now", "return true || now"],
+  ["a file leaves its press unspent", "src/ui/addon.js", "st.pressed[what].shift(); ", ""],
+  ["a link is not spent", "src/ui/addon.js", "    spend('open');\n    const host", "    const host"],
+  ["a link needs no press of its own", "src/ui/addon.js", "(!ua.isActive || !paid('open'))", "!ua.isActive"],
+  ["any word is believed", "src/ui/addon.js", "      if (m.word !== st.word) return;\n", ""],
+  ["the word is left in the view's document", "src/ui/addon.js", "\ndocument.currentScript.remove(); })()", "\n})()"],
+  ["the view's own events count", "src/ui/addon.js", "addEventListener('pointerdown', (e) => { if (e.isTrusted && ", "addEventListener('pointerdown', (e) => { if ("],
+  ["the mouse is read as the view has made it", "src/ui/addon.js", "apply(mouse, e, []) !== 'mouse'", "e.pointerType !== 'mouse'"],
+  ["a mouse is not heard", "src/ui/addon.js", "addEventListener('pointerdown', (e) => { if (e.isTrusted && apply(mouse, e, []) === 'mouse') say(); }, true);\n", ""],
+  ["a finger is not heard", "src/ui/addon.js", "addEventListener('pointerup', (e) => { if (e.isTrusted && apply(mouse, e, []) !== 'mouse') say(); }, true);\n", ""],
+  ["a press it cannot see never counts", "src/ui/addon.js", " || now - spentAt[what] > PRESS_MS;", ";"],
+  ["the last press is called gone while it is fresh", "src/ui/addon.js", "PRESS_MS = 5250", "PRESS_MS = 3000"],
+  ["a press on the board's own bar counts for the view", "src/ui/addon.js", "window.addEventListener(type, () => { st.pressed = { open: [], save: [] }; spend('open'); spend('save'); }, true);", "window.addEventListener(type, () => {}, true);"],
+  ["a key is not heard", "src/ui/addon.js", "addEventListener('keydown', (e) => { if (e.isTrusted) say(apply(again, e, [])); }, true);\n", ""],
+  ["a key held down is many presses", "src/ui/addon.js", "say(apply(again, e, []))", "say()"],
+  ["two presses waiting are one", "src/ui/addon.js", "l.push(performance.now())", "l.splice(0, 9, performance.now())"],
+  ["old presses are saved up", "src/ui/addon.js", "    st.pressed[what] = st.pressed[what].filter((at) => now - at < PRESS_MS);\n", ""]
+]

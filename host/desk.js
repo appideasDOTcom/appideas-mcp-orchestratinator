@@ -18,6 +18,7 @@ import * as W from './claude.js';
 import * as M from './mcp.js';
 import { Agent, usageOf } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -31,6 +32,9 @@ const TAIL_MAX_BYTES = Number(process.env.ORCH_TAIL_MAX_BYTES ?? 4 * 1024 * 1024
 // The suites' seam: a read held this long between the file and the filing of
 // it, so a stop always lands inside one (Host.watch, one read at a time).
 const READ_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_READ_GAP_MS ?? 0) || 0);
+// And, for the suites too, a file naming the one desk it is for: none while the file is absent.
+const READ_GAP_FOR = process.env.ORCH_HOST_READ_GAP_FOR ?? null;
+const gapNames = (agent) => { try { return readFileSync(READ_GAP_FOR, 'utf8').trim() === agent; } catch { return false; } };
 
 /** Commands the floor sends that Claude Code takes as a control request, not as words. */
 /**
@@ -104,9 +108,18 @@ export function permissionRows(ask) {
  * be done by shortening its long texts, wherever they are in it. A plain cut
  * at 300 hid what came after a long text: a page's words first, and "is_skill:
  * true" past the cut (notion-addon, 2026-12-26). A shortened text ends in "…".
+ *
+ * A value that is only an id is said after the others (Jira OR-184): every
+ * Jira call begins with `cloudId`, 36 characters of which site, and the
+ * issue and the words the person is deciding on came after it. Nothing is
+ * left out, and the rest keep Claude Code's order.
  */
+const ONLY_AN_ID = /^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32})$/i;
 function argumentsSaid(input) {
-  const said = (cap) => Object.entries(input).map(([k, v]) =>
+  const isId = ([, v]) => typeof v === 'string' && ONLY_AN_ID.test(v);
+  const all = Object.entries(input);
+  const inOrder = [...all.filter((e) => !isId(e)), ...all.filter(isId)];
+  const said = (cap) => inOrder.map(([k, v]) =>
     `${k}: ${JSON.stringify(v, (_, x) => (typeof x === 'string' && x.length > cap ? `${x.slice(0, cap)}…` : x))}`).join(', ');
   let line = '';
   for (const cap of [Infinity, 160, 80, 40, 20]) { line = said(cap); if (line.length <= 300) break; }
@@ -440,7 +453,8 @@ export class Desk {
     // `turnState` keeps the last of the two, which every registration says
     // again (Host.register, `turn_state`): the board's record of it is reset
     // by nothing a host does in between.
-    proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); this.tell('work.started'); });
+    // A /clear says it twice in one turn, and the turn began once.
+    proc.on('init', () => { const began = this.turnState !== 'working'; this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); if (began) this.tell('work.started'); });
     // Its add-ons' tools, looked at again at each turn's start and end
     // (Addons.deskUp): nothing is sent unless they changed since its start.
     proc.on('init', () => this.host.addons?.deskUp(this, proc));
@@ -451,8 +465,10 @@ export class Desk {
       // What the turn used goes with it, only while an add-on that reads the
       // work record is added here (Addons.reads): with none it is not even
       // counted, and the event is what it was before there were any.
+      // `turn` names the turn: events whose answer was lost are sent again,
+      // and its figures are counted once (noteUsage, src/db.js).
       const usage = this.host.addons?.reads ? usageOf(m.used) : null;
-      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage } : {}) }, true);
+      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage: { ...usage, turn: randomUUID() } } : {}) }, true);
       this.tell('work.ended');
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
@@ -598,9 +614,12 @@ export class Desk {
     if (act === 'allow') r = this.proc.allow(requestId);
     else if (act === 'always') r = this.proc.allow(requestId, null, ask.suggestions ?? null);
     else if (act === 'deny') r = this.proc.deny(requestId, reason?.trim() ? reason.trim() : 'The operator said no.');
-    else if (act === 'cancel') { r = this.proc.deny(requestId, 'The operator cancelled this.'); if (r.ok) await this.proc.control('interrupt'); }
+    else if (act === 'cancel') r = this.proc.deny(requestId, 'The operator cancelled this.');
     else return { ok: false, code: 'bad_decision', error: `"${decision}" is not an answer to that` };
+    // Said before the turn is stopped: its end can come with the interrupt's
+    // own reply, and the ask was over first.
     if (r.ok && this.asks.delete(requestId)) this.tell('ask.closed', ask);
+    if (r.ok && act === 'cancel') await this.proc?.control('interrupt');
     return r;
   }
 
@@ -936,8 +955,13 @@ export class Desk {
   /**
    * A watch tick: who else holds the conversation (an editor or a terminal,
    * from Claude Code's roster), and every new turn of the transcript.
+   *
+   * `look` is the host's record of this read (Host.lookAt): `at` names what is
+   * waited on, for the log, and `dropped` is set on one that never came back
+   * and was begun again. A dropped read that comes back after all changes
+   * nothing, or it would file its turns a second time.
    */
-  async watch(live = []) {
+  async watch(live = [], look = {}) {
     // An earlier run's leftover finishing its turn is this desk's own (Host.adoptLeftover).
     const mine = this.proc?.pid ?? this.leftover?.pid ?? null;
     const others = live.filter((s) => s.pid !== mine);
@@ -953,7 +977,9 @@ export class Desk {
     const othersKey = others.map((s) => s.pid).sort().join(',');
     if (!this.running && others.length && othersKey !== this.othersSeen) {
       this.othersSeen = othersKey;
+      look.at = 'its folder\'s binding';
       if (await this.host.letGoIfReleased?.(this, 'a window came up in its folder')) return;
+      if (look.dropped) return;
     }
     if (!others.length) this.othersSeen = '';
     // A desk whose own conversation is still empty steps aside for one begun
@@ -974,8 +1000,9 @@ export class Desk {
     // and by name: the newest of the others may be one nobody spoke in.
     if (this.running && !this.stopping && others.length) {
       const started = this.proc.startedAt ?? Infinity;
+      look.at = 'another conversation in its folder';
       const pick = await this.newestSpoken(others.filter((s) => (s.startedAt ?? 0) > started));
-      if (pick && await this.idleOwn()) {
+      if (pick && await this.idleOwn() && !look.dropped) {
         log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
         await this.stop();
         await this.followOther(pick.heard);
@@ -986,6 +1013,7 @@ export class Desk {
         // old conversation) the desk moved to that one (QA, 0.18.6's review).
         this.handOff(pick.sessionId);
       }
+      if (look.dropped) return;
     }
     for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);
     // A conversation taken up somewhere else while this desk has none running
@@ -999,15 +1027,19 @@ export class Desk {
       const pinned = this.joining ?? this.lastSessionId;
       const pinnedOther = others.find((s) => s.sessionId === pinned);
       if (handed && pinnedOther) handed.pid = pinnedOther.pid;
+      look.at = 'another conversation in its folder';
       const its = handed && !pinnedOther ? others.find((s) => s.pid === handed.pid && s.sessionId) : null;
       if (handed && !pinnedOther && !its) {
         const pick = await this.newestSpoken(others, () => ({ since: handed.at, roles: ['user'] }));
-        if (pick) await this.followOther(pick.heard);
+        if (pick && !look.dropped) await this.followOther(pick.heard);
       } else {
         const newest = pinnedOther ?? its ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
         if (its && handed.id !== its.sessionId) this.keepHanded({ ...handed, id: its.sessionId });
+        look.joins = true;
         if (newest.sessionId && newest.sessionId !== pinned) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
       }
+      if (look.dropped) return;
+      look.joins = false;
     }
     const outside = others.find((s) => s.sessionId === this.lastSessionId) ?? null;
     // An earlier host's tmux window on the conversation (0.14.x, left by an
@@ -1023,24 +1055,34 @@ export class Desk {
     this.report();
     if (!this.lastSessionId) return;
     const path = W.transcriptPath(this.cwd, this.lastSessionId);
+    look.at = 'the start of its transcript';
     await this.noteEditor(path);
+    if (look.dropped) return;
     // The place this tick reads from, taken in one go: a follow may move the
     // desk while it reads. What was read is still filed, under the
     // conversation it was read from, and the new place is left as it is.
     const { lastSessionId: sid, subOffsets, joinedAt } = this;
     if (!sid) return;
     const at = W.transcriptPath(this.cwd, sid);
+    look.at = 'its transcript';
     const r = await W.readTranscript(at, { after: this.offset });
     if (!r.ok) return;
-    if (READ_GAP_MS && r.turns.length) await sleep(READ_GAP_MS);
-    if (subOffsets === this.subOffsets) this.offset = r.offset;
+    if (READ_GAP_MS && r.turns.length && (!READ_GAP_FOR || gapNames(this.agent))) await sleep(READ_GAP_MS);
     const turns = [...r.turns];
+    const read = new Map();
+    look.at = 'its subagents\' transcripts';
     for (const sub of await W.subagentTranscripts(at)) {
       const s = await W.readTranscript(sub.path, { after: subOffsets.get(sub.path) ?? 0, via: sub.label });
       if (!s.ok) continue;
-      subOffsets.set(sub.path, s.offset);
+      read.set(sub.path, s.offset);
       turns.push(...s.turns);
     }
+    if (look.dropped) return;
+    // Every place read to is moved here, with what was read filed below and
+    // nothing awaited between: a read dropped halfway has moved none of them,
+    // so the one begun in its stead reads the same turns.
+    if (subOffsets === this.subOffsets) this.offset = r.offset;
+    for (const [file, offset] of read) subOffsets.set(file, offset);
     if (turns.every((t) => Number.isFinite(Date.parse(t.at)))) turns.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     for (const turn of turns) {
       if (turn.model && !turn.via && turn.model !== this.model) {

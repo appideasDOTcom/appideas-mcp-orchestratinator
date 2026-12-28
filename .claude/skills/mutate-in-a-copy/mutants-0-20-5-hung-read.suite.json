@@ -1,0 +1,37 @@
+[
+ [
+  "hung 1: a desk's read is waited for with no limit, as until 0.20.5",
+  "host",
+  "host/index.js",
+  "    await Promise.race([look.done, new Promise((r) => { timer = setTimeout(r, limit); })]);",
+  "    await look.done;"
+ ],
+ [
+  "hung 2: a read that never comes back is never begun again",
+  "host",
+  "host/index.js",
+  "      if (ms < LOOK_STUCK_MS) return;",
+  "      return;"
+ ],
+ [
+  "hung 3: a dropped read that comes back files what it read",
+  "host",
+  "host/desk.js",
+  "    if (look.dropped) return;\n    // Every place read to",
+  "    // Every place read to"
+ ],
+ [
+  "hung 5: the log does not say it",
+  "host",
+  "host/index.js",
+  "        warn(`${desk.label}: reading ${was.at",
+  "        void (`${desk.label}: reading ${was.at"
+ ],
+ [
+  "hung 4: the place read to is moved before the read is over",
+  "host",
+  "host/desk.js",
+  "    if (READ_GAP_MS && r.turns.length && (",
+  "    if (subOffsets === this.subOffsets) this.offset = r.offset;\n    if (READ_GAP_MS && r.turns.length && ("
+ ]
+]

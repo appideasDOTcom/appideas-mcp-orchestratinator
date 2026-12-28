@@ -179,7 +179,7 @@ export function applyBackup({ store, doc }) {
   const missing = BACKUP_TABLES.filter((t) => !(t in tables));
   if (missing.length) notes.push(`left untouched (absent from the backup): ${missing.join(', ')}`);
 
-  const report = store.restoreBackup(tables);
+  const report = store.restoreBackup(tables, { at: doc.created_at });
 
   // After the restore, not inside it: the file's own tables land whole either
   // way, and a fault here must read as a note on a finished restore, never as
@@ -245,5 +245,5 @@ export function applyFloor({ store, doc, channel }) {
   }
   const tables = {};
   for (const t of BACKUP_TABLES) if (Array.isArray(doc.tables[t])) tables[t] = doc.tables[t];
-  return store.restoreFloor(channel, tables);
+  return store.restoreFloor(channel, tables, { at: doc.created_at });
 }

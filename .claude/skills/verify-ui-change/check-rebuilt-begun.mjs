@@ -77,7 +77,15 @@ try {
   const reloaded = (timeout) => page.waitFor(`window.__mark === undefined && document.readyState === 'complete'`, { timeout }).then(() => true, () => false);
   const hit = async (sel) => { await page.press(sel); await sleep(300); };
   const noCursor = () => ev(`document.activeElement === document.body`);
-  const view = async (v) => { await page.click(`#view-switch [data-view="${v}"]`); await sleep(600); };
+  // Pressed until the page has it: the switch is in the page before floor.js
+  // is loaded and hears it, and a press in between is nobody's (QA proved it
+  // on 0.20.4 and on 0.20.3 alike).
+  const view = async (v) => {
+    const on = `document.querySelector('#view-switch [data-view="${v}"]')?.getAttribute('aria-pressed') === 'true'`;
+    for (let i = 0; i < 20 && !(await ev(on)); i++) { await page.click(`#view-switch [data-view="${v}"]`); await sleep(250); }
+    if (!(await ev(on))) throw new Error(`the ${v} view was pressed 20 times and is not on`);
+    await sleep(600);
+  };
   const openBo = async () => {
     await page.waitFor(`!!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="bo"]')`, { timeout: 15000 });
     if (await ev(`document.getElementById('floor-panel')?.dataset.agent`) !== 'bo') await page.click('svg.room[data-channel="lab"] .desk[data-agent="bo"] .deskHit');

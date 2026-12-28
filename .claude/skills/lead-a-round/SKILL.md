@@ -613,6 +613,38 @@ ready 3:40). How:
   order for all of them once. Four lanes took the slot in turn in 35 minutes
   with no word from the lead.
 
+## What 0.20.5 added (2026-12-27, repairs to 0.20.3, four agents then six, one day)
+
+costmo stopped 0.20.4: a feature two suites and 150 mutants were green on
+had about 30 faults, and then four more after those were fixed. What got it
+right, in the order to do it:
+
+- **Readers who did not write it, before QA.** Three, each a third of the
+  feature, told to break it. The hand that wrote the code wrote its rows.
+- **Two proofs a fault**: a row red without the fix, and the same act by hand
+  in the packaged app, the released version beside the new one. Keep them in
+  one table (`docs/.private/<version>-proof.md`), "row only" where that is so,
+  from the first day: written at the end it is from memory.
+- **Compare with what people have.** Read the public feed first. This round
+  measured against 0.20.4 all day, and nobody had it.
+- **The person who fixes is not the one who says it is fixed.** Each of my
+  fixes to the meeting's boxes was refuted by the desktop agent's walk, twice.
+  Send the walk's script with its cases, and expect a "not right yet".
+- **A sentence that excuses a case is the case to try next.** "Hidden takes
+  its room, that is the person's own press" was in the comment, and it was
+  the fault.
+- **One cumulative patch on one base, renumbered, with a sha256**, and say
+  which files differ from the last one. Each lane then knows which of its
+  readings stand. At the end the same `git diff <base> -- <paths> | shasum`
+  proves that what was committed is what was tested.
+- **No message to an agent outside the room.** costmo deletes them. Put the
+  files and the exact words ready in one folder, and ask once for the agent.
+- **A yes is quoted whole, question and choice included**, to the agent it is
+  for, with how you read it and what it does not say. Two of this round's
+  stops were that agent asking, rightly.
+- **Say little.** He had said "prove it or do not talk to me". One question at
+  the end of all lanes, and a report that names what is not proven.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

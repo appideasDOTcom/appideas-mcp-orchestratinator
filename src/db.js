@@ -1385,18 +1385,20 @@ export function makeStore(db) {
   const work = {
     on: false,
     heard: new Set(),
-    // (channel, agent) => 'question' | 'permission': the prompt standing on a desk, as the floor holds it.
+    // (channel, agent) => 'question' | 'permission' | null: the prompt standing on a desk, as the floor holds it.
     askOf: null,
     // The computers heard since this board started (heardHost).
     seen: new Set(),
+    // desk -> the last turn whose figures it was told (noteUsage).
+    told: new Map(),
     desk: db.prepare(
-      `SELECT d.state, d.host_id, d.sdk_session_id,
+      `SELECT d.state, d.host_id, d.outside_pid, d.sdk_session_id,
               (SELECT s.session_id || char(10) || COALESCE(s.awaiting_kind, '') FROM agent_sessions s
                 WHERE s.channel = d.channel AND s.agent = d.agent
                 ORDER BY (s.ended_at IS NULL) DESC, s.updated_at DESC LIMIT 1) AS newest
          FROM hosted_desks d WHERE d.channel = ? AND d.agent = ?`
     ),
-    open: db.prepare('SELECT id, kind, ask FROM work_spans WHERE channel = ? AND agent = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1'),
+    open: db.prepare('SELECT id, host_id, kind, ask, started_at FROM work_spans WHERE channel = ? AND agent = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1'),
     begin: db.prepare(
       `INSERT INTO work_spans (channel, agent, host_id, session_id, kind, ask, started_at)
        VALUES (@channel, @agent, @host_id, @session_id, @kind, @ask, @at)`
@@ -1404,7 +1406,12 @@ export function makeStore(db) {
     // One reading of the clock for a span's end and the next one's start: they touch.
     now: db.prepare(`SELECT ${NOW_MS} AS at`),
     // Every open one of the desk, should there ever be two: one desk has one open span.
-    end: db.prepare('UPDATE work_spans SET ended_at = ? WHERE channel = ? AND agent = ? AND ended_at IS NULL'),
+    // Never before its start, should the board's clock have been set back.
+    end: db.prepare('UPDATE work_spans SET ended_at = MAX(started_at, ?) WHERE channel = ? AND agent = ? AND ended_at IS NULL'),
+    last: db.prepare(
+      `SELECT id, host_id, tokens_in, tokens_out, cost_usd, model FROM work_spans
+        WHERE channel = ? AND agent = ? AND kind = 'working' ORDER BY started_at DESC, id DESC LIMIT 1`
+    ),
     usage: db.prepare('UPDATE work_spans SET tokens_in = @tokens_in, tokens_out = @tokens_out, cost_usd = @cost_usd, model = @model WHERE id = @id'),
     desksOf: db.prepare('SELECT channel, agent FROM hosted_desks WHERE host_id = ?'),
     sessionDesk: db.prepare('SELECT channel, agent FROM agent_sessions WHERE session_id = ?'),
@@ -1416,6 +1423,17 @@ export function makeStore(db) {
               ended_at = MAX(started_at, COALESCE((SELECT h.last_seen FROM hosts h WHERE h.host_id = work_spans.host_id), started_at))
         WHERE ended_at IS NULL AND (@host_id IS NULL OR host_id = @host_id)`
     ),
+    // A backup's: nothing after the file was written is known to it. Closed by
+    // `cut` alone, a span the file left open ran to the last time its computer
+    // was heard, which is now: a file taken in the middle of a turn and
+    // restored five days later billed the five days.
+    cutFile: db.prepare(
+      `UPDATE work_spans SET cut = 1, ended_at = MAX(started_at, MIN(COALESCE(@at, started_at), ${NOW_MS}))
+        WHERE ended_at IS NULL AND (@channel IS NULL OR channel = @channel)`
+    ),
+    // 0.20.3 ended a span before it began when the board's clock was set
+    // back, and its rows, and its backup files, still hold such ones.
+    mend: db.prepare('UPDATE work_spans SET ended_at = started_at WHERE ended_at < started_at'),
     // A computer last heard HOST_STALE_SECONDS ago or more.
     away: db.prepare(
       `SELECT 1 FROM hosts WHERE host_id = ?
@@ -1434,32 +1452,82 @@ export function makeStore(db) {
   /**
    * A desk's row may have changed: its open span is made to agree with it.
    * `usage` is the turn's figures, when the call that got here was a turn's
-   * end; they go on the working span this closes, and nowhere when it
-   * closes none.
+   * end; they go on the working span this closes, or, when it closes none,
+   * on the desk's newest working span if that has none yet (noteUsage).
+   * `endOnly`: a registration, which ends what is no longer the desk's and
+   * begins nothing (hostDesk).
    */
-  function noteWork(channel, agent, usage = null) {
+  function noteWork(channel, agent, usage = null, { endOnly = false } = {}) {
+    const closed = agree(channel, agent, endOnly);
+    if (usage) noteUsage(channel, agent, usage, closed);
+  }
+  /**
+   * A turn's figures, kept on one span. The turn's end does not always find
+   * its working span open: an error ends it a moment before (the span open
+   * then is the wait), a board that was down when the turn ended cut it as
+   * it started, and a computer that registers before its held word of the
+   * end has had it cut. In each the figures belong to the desk's newest
+   * working span, and only while that one has none: two reports of one end
+   * are one turn's figures.
+   */
+  function noteUsage(channel, agent, usage, id = null) {
+    const u = usageOf(usage);
+    if (Object.values(u).every((v) => v === null)) return;
+    // Said already: a computer sends its events again when the answer to them
+    // was lost, and the turn's start with them, which began a second span.
+    if (typeof usage.turn === 'string') {
+      const desk = `${channel}\n${agent}`;
+      if (work.told.get(desk) === usage.turn) return;
+      work.told.set(desk, usage.turn);
+    }
+    if (id === null) {
+      const l = work.last.get(channel, agent);
+      if (!l || [l.tokens_in, l.tokens_out, l.cost_usd, l.model].some((v) => v !== null)) return;
+      if (l.host_id !== (work.desk.get(channel, agent)?.host_id ?? null)) return;
+      id = l.id;
+    }
+    work.usage.run({ id, ...u });
+  }
+  /** noteWork's own work on the spans: the id of the working span it closed, or null. */
+  function agree(channel, agent, endOnly) {
     const d = work.desk.get(channel, agent);
     // Not heard for too long: what is open ended when it last was, and the
     // next begins when it is heard again (heardHost). A tab's own hook can
     // get here first after a sleep, and would close the span as of now.
-    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return; }
-    const [session, ask] = String(d?.newest ?? '').split('\n');
-    // `awaiting` is waiting only while something is asked. An answer ends
-    // the ask and leaves the state as it was until the turn says more
-    // (src/floor.js, the answer route), and the agent is working on by then.
+    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return null; }
+    const [session, mark] = String(d?.newest ?? '').split('\n');
+    // The prompt standing on the desk, asked of the floor, which holds it: a
+    // prompt's mark in the rows is on one conversation, and says neither that
+    // a second Claude Code in the folder has none (its row is the newer one,
+    // and the wait became work), nor that the prompt went with a board that
+    // restarted (the mark stayed, and the next turn was a wait). With no
+    // floor on the store there is only the mark.
     //
-    // And `working` is waiting while a prompt stands. A real Claude Code's
-    // PreToolUse hook, for the very tool that asks, reaches the board about
-    // 55 ms after the host's ask and sets the desk back to `working`
-    // (ingestHookEvent, as 0.20.2 does for every page and phone, and left
-    // so); the prompt's mark is kept through it (CLEARS_AWAITING there).
-    // Read by the state, a permission left open 15 s was 0.06 s of waiting
-    // and 15.76 s of work (desktop-dev, 2.1.358; no stand-in runs a hook).
-    // Only a prompt: an error's mark under `working` is a turn that started.
-    const prompt = ask === 'permission_request' || ask === 'permission_prompt';
-    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')
-      : d?.state === 'working' ? (prompt ? 'waiting' : 'working')
-        : null;
+    // While one stands the time is waiting whatever state the desk reads. A
+    // real Claude Code's PreToolUse hook, for the very tool that asks,
+    // reaches the board about 55 ms after the host's ask and sets the desk
+    // back to `working` (ingestHookEvent, as 0.20.2 does for every page and
+    // phone, and left so). Read by the state, a permission left open 15 s
+    // was 0.06 s of waiting and 15.76 s of work (desktop-dev, 2.1.358; no
+    // stand-in runs a hook).
+    const marked = mark === 'permission_request' || mark === 'permission_prompt';
+    const prompt = work.askOf ? work.askOf(channel, agent) : marked && d?.state !== 'idle' ? 'permission' : null;
+    // An error that stands is a wait too, and the desk reads idle through it
+    // (src/floor.js, case 'error'): it ends when the next turn starts, which
+    // is what takes the error off the desk.
+    const error = mark === 'error' && d?.state !== 'working';
+    // Otherwise `awaiting` is waiting only while something is asked. An
+    // answer ends the ask and leaves the state as it was until the turn says
+    // more (src/floor.js, the answer route), and the agent is working on by then.
+    //
+    // A conversation an editor's tab or a terminal holds is the person's own
+    // and is not recorded (contract, "what is recorded"): its hooks set the
+    // desk's state like any other, and nobody says when it is closed, so one
+    // was at work for as long as the board ran.
+    const kind = !d || d.state === 'offline' || d.outside_pid ? null
+      : prompt || error ? 'waiting'
+        : d.state === 'awaiting' ? (mark ? 'waiting' : 'working')
+          : d.state === 'working' ? 'working' : null;
     const open = work.open.get(channel, agent);
     // Another thing asked, with nothing between (a prompt, then an error),
     // is another wait: the first span ends and the next begins at the same
@@ -1473,20 +1541,18 @@ export function makeStore(db) {
     // floor's standing prompt knows which (its tool, src/floor.js), so the
     // name is made here, when the span is written, and never at a read: a
     // backup carries the word, and a read after a restart could not make it.
-    const said = !ask ? null
-      : ask === 'permission_request' || ask === 'permission_prompt' ? (work.askOf?.(channel, agent) === 'question' ? 'question' : 'permission')
-        : ask;
-    if ((open?.kind ?? null) === kind && (kind !== 'waiting' || (open.ask ?? null) === said)) return;
+    const said = kind !== 'waiting' ? null : error ? 'error' : prompt ?? (marked ? 'permission' : mark);
+    // A desk another computer runs now is another span: each names its own.
+    const moved = !!open && !!d && open.host_id !== d.host_id;
+    if (!moved && (open?.kind ?? null) === kind && (kind !== 'waiting' || (open.ask ?? null) === said)) return null;
+    if (endOnly && !moved && kind) return null;
     const { at } = work.now.get();
-    if (open) {
-      work.end.run(at, channel, agent);
-      if (open.kind === 'working' && usage) {
-        const u = usageOf(usage);
-        if (Object.values(u).some((v) => v !== null)) work.usage.run({ id: open.id, ...u });
-      }
+    if (open) work.end.run(at, channel, agent);
+    if (kind && !endOnly) {
+      const own = d.sdk_session_id && !d.sdk_session_id.startsWith('host:') ? d.sdk_session_id : null;
+      work.begin.run({ channel, agent, host_id: d.host_id, session_id: own ?? (session || d.sdk_session_id || null), kind, ask: said, at: open && open.started_at > at ? open.started_at : at });
     }
-    if (!kind) return;
-    work.begin.run({ channel, agent, host_id: d.host_id, session_id: session || d.sdk_session_id || null, kind, ask: kind === 'waiting' ? said : null, at });
+    return open?.kind === 'working' ? open.id : null;
   }
   /** The same, for a call that names a conversation and not its desk. */
   function noteSession(sessionId) {
@@ -1530,6 +1596,7 @@ export function makeStore(db) {
   }
   // A board that starts finds the spans the last run left open: nobody saw them end.
   work.cut.run({ host_id: null });
+  work.mend.run();
   workRefresh();
 
   const q = {
@@ -2838,7 +2905,7 @@ export function makeStore(db) {
    * One transaction over every table: a half-restored board is worse than a
    * refused one, and better-sqlite3 rolls the lot back if any insert throws.
    */
-  const restoreBackup = db.transaction((tables) => {
+  const restoreBackup = db.transaction((tables, { at = null } = {}) => {
     const report = {};
     for (const [table, rows] of Object.entries(tables)) {
       if (!BACKUP_TABLES.includes(table)) { report[table] = { skipped: 'unknown table' }; continue; }
@@ -2878,11 +2945,26 @@ export function makeStore(db) {
     // guard: a mutant dropping it survives test:service by design.
     ensureDefaultBuilding(db);
     // The add-ons are the file's now. What a view kept goes with an add-on
-    // the file does not have; a span the file left open is closed, since
-    // nobody saw it end; and whether the record is kept is read again.
+    // the file does not have; a span the file left open is closed no later
+    // than the file was written, since nobody saw it end (work.cutFile); and
+    // whether the record is kept is read again.
     db.prepare('DELETE FROM addon_store WHERE addon_id NOT IN (SELECT id FROM addons)').run();
+    // A file from before the record (0.20.2) leaves its rows as they were:
+    // a floor the restore took off this board takes its rows with it, as one
+    // that is deleted does, or a floor made later under the same id would be
+    // shown another's hours.
+    if (!Array.isArray(tables.work_spans)) {
+      const here = new Set(q.listAllChannels.all().map((r) => r.channel));
+      for (const { channel } of db.prepare('SELECT DISTINCT channel FROM work_spans').all()) if (!here.has(channel)) db.prepare('DELETE FROM work_spans WHERE channel = ?').run(channel);
+    }
+    if (Array.isArray(tables.work_spans)) work.cutFile.run({ at: sqlTimeOf(at), channel: null });
     work.cut.run({ host_id: null });
+    work.mend.run();
     workRefresh();
+    // The desks are not the file's: one at work goes on, in a span of its
+    // own from now. Without it the turn's figures went on the span the file
+    // left open, days old perhaps, and the rest of the turn on none.
+    if (work.on) for (const d of db.prepare('SELECT d.channel, d.agent FROM hosted_desks d JOIN hosts h ON h.host_id = d.host_id').all()) noteWork(d.channel, d.agent);
     return report;
   });
 
@@ -2924,7 +3006,9 @@ export function makeStore(db) {
     contract_history: (r) => `${r.key}|${r.version}|${r.updated_at}`,
     admin_events: (r) => `${r.action}|${r.actor ?? ''}|${r.target ?? ''}|${r.created_at}|${r.detail ?? ''}`,
   };
-  const restoreFloor = db.transaction((channel, tables) => {
+  /** A file's own time as SQLite's text, UTC to the millisecond; null when it has none that can be read. */
+  const sqlTimeOf = (at) => { const ms = Date.parse(at ?? ''); return Number.isFinite(ms) ? new Date(ms).toISOString().replace('T', ' ').replace('Z', '') : null; };
+  const restoreFloor = db.transaction((channel, tables, { at = null } = {}) => {
     const rowsOf = (t) => (Array.isArray(tables[t]) ? tables[t] : []).filter((r) => r && r.channel === channel);
     const hereOf = (t) => db.prepare(`SELECT * FROM ${t} WHERE channel = ?`).all(channel);
 
@@ -3034,6 +3118,29 @@ export function makeStore(db) {
     if (hereBuilding) {
       db.prepare(`INSERT INTO channel_flags (channel, building_id) VALUES (?, ?)
                   ON CONFLICT(channel) DO UPDATE SET building_id = excluded.building_id`).run(channel, hereBuilding);
+    }
+
+    // The work record: the file's rows the floor does not have here, beside
+    // the ones it does, which stay. Hours are nobody's copy of anything, so
+    // neither side is dropped and none is a reason to refuse. Numbered here:
+    // a row's id is this board's. One the file left open ends no later than
+    // the file was written, nor than now, should that computer's clock have
+    // been ahead (as work.cutFile).
+    if (Array.isArray(tables.work_spans)) {
+      const is = (x) => `${x.agent}|${x.kind}|${x.started_at}`;
+      const here = new Set(hereOf('work_spans').map(is));
+      const rows = rowsOf('work_spans').filter((x) => !here.has(is(x))).sort((a, b) => Number(a.id) - Number(b.id));
+      const cols = tableInfo('work_spans').columns.filter((c) => c !== 'id' && rows.some((x) => c in x));
+      const end = [sqlTimeOf(at) ?? '', work.now.get().at].sort()[0];
+      if (rows.length) {
+        const put = db.prepare(`INSERT INTO work_spans (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`);
+        for (const x of rows) {
+          const open = x.ended_at === null || x.ended_at === undefined;
+          put.run(Object.fromEntries(cols.map((c) => [c, bindable(open && c === 'cut' ? 1 : open && c === 'ended_at' ? (end > x.started_at ? end : x.started_at) : x[c])])));
+        }
+        work.mend.run();
+      }
+      report.work_spans = { removed: 0, inserted: rows.length };
     }
 
     // Profiles are per agent: taken only for an agent with none here.
@@ -3347,7 +3454,8 @@ export function makeStore(db) {
 
     // --- backup / restore -----------------------------------------------------
     dumpTable: (table) => tableInfo(table).selectAll.all(),
-    restoreBackup: (tables) => { const report = restoreBackup(tables); spellGenders(db); return report; },
+    /** `at`: when the file was written, which is as late as anything in it can have ended. */
+    restoreBackup: (...args) => { const report = restoreBackup(...args); spellGenders(db); return report; },
     restoreFloor: (...args) => { const report = restoreFloor(...args); spellGenders(db); return report; },
     /**
      * Take on names a legacy backup kept per desk — see applyBackup, which is
@@ -3922,6 +4030,10 @@ export function makeStore(db) {
     workRefresh: () => { workRefresh(); return work.on; },
     /** A desk's open span made to agree with its row as it stands (src/addons.js, at the first reader's add). Nothing while the record is not kept. */
     noteWork: (channel, agent) => { if (work.on) noteWork(channel, agent); },
+    /** A turn's figures, when its end changed nothing on the desk (src/floor.js, 'state'). */
+    noteUsage: (channel, agent, usage) => { if (work.on && usage) noteUsage(channel, agent, usage); },
+    /** The floors that have a record: one can outlive the last desk that was on it. */
+    workFloors: () => db.prepare('SELECT DISTINCT channel FROM work_spans').all().map((r) => r.channel),
     /** Told when that changes, with the new word. */
     onWork: (fn) => { work.heard.add(fn); },
     /** How the floor says which kind of prompt stands on a desk (noteWork): a permission and a question are one word in the rows. */
@@ -3956,8 +4068,14 @@ export function makeStore(db) {
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,
     listHosts: () => q.listHosts.all(),
-    setHostedHolder: (channel, agent, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, clients = 0 } = {}) =>
-      q.setHostedHolder.run({ channel, agent, window_id: windowId, outside_pid: outsidePid, window_open: windowOpen, holders, clients }).changes,
+    setHostedHolder: (channel, agent, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, clients = 0 } = {}) => {
+      const n = q.setHostedHolder.run({ channel, agent, window_id: windowId, outside_pid: outsidePid, window_open: windowOpen, holders, clients }).changes;
+      // Work begins at this only when the floor is the holder. A tab that
+      // went away without a word leaves the desk reading `working`, and with
+      // nobody holding it that was work until the next registration.
+      if (work.on) noteWork(channel, agent, null, { endOnly: !windowId });
+      return n;
+    },
     hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null, keepState = false } = {}) => {
       const n = q.upsertHostedDesk.run({
         channel, agent, host_id: hostId, cwd, window_id: windowId, outside_pid: outsidePid,
@@ -3969,7 +4087,9 @@ export function makeStore(db) {
       // that follow (`turn_state`, src/floor.js), which opens it. Opened here,
       // a desk a crash left reading working got a span of a few hundredths
       // of a second at the next start, until its computer said idle.
-      if (work.on && !keepState) noteWork(channel, agent);
+      // It ends one, though: a conversation an editor holds now, or a desk
+      // that is another computer's.
+      if (work.on) noteWork(channel, agent, null, { endOnly: keepState });
       return n;
     },
     setHostedSession: (channel, agent, sdkSessionId) =>

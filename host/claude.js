@@ -16,7 +16,7 @@
  *   - the handoffs: VS Code (openInEditor) and a terminal (openInTerminal).
  */
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, mkdirSync, statSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, win32 as pathWin32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,6 +28,40 @@ import { bounded } from './exec.js';
 import { claudeCommand } from './plan.js';
 
 const run = bounded;
+
+/**
+ * A transcript, read without Node's four file workers.
+ *
+ * Every read through `node:fs/promises` or a stream waits for one of them,
+ * and with all four held it never ends and never fails. That stopped an
+ * attachment and the whole line on costmo's Mac on 2026-12-16 (uploads.js),
+ * and it fits 2026-12-28, when no desk's words reached his floor until he
+ * restarted the app. What held them was not found either time. So what a
+ * desk wrote is read the way the roster and the settings are: at once, here.
+ * Do not put an asynchronous file read back in this file.
+ *
+ * Opened without waiting (O_NONBLOCK, which means nothing for a plain file,
+ * and does not exist on Windows): a pipe in a transcript's place would
+ * otherwise hold the whole host.
+ */
+const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+function openFile(path) {
+  const fd = openSync(path, READ_FLAGS);
+  return {
+    stat: () => fstatSync(fd),
+    read(buf, at, length, from) {
+      let got = 0;
+      while (got < length) {
+        const n = readSync(fd, buf, at + got, length - got, from + got);
+        if (!n) break;
+        got += n;
+      }
+      return { bytesRead: got };
+    },
+    close: () => closeSync(fd),
+  };
+}
+function readWhole(path) { return readFileSync(path, { encoding: 'utf8', flag: READ_FLAGS }); }
 
 /**
  * The board's key as this host holds it, for a window that cannot fill its
@@ -683,12 +717,15 @@ export async function leftoverDesks(file) {
 /**
  * When a process started, as `ps` words it (`lstart`, a second coarse and
  * the same words however long after it is asked), or null: no `ps` on
- * Windows, a pid that is gone. Asked in one locale, so two runs of a host
- * started in different ones read the same words.
+ * Windows, a pid that is gone. Asked in one locale and one time zone, so
+ * two runs of a host read the same words: `lstart` is local time, and a
+ * laptop that crossed a zone between a crash and the next start no longer
+ * knew its own leftover. A record from before 0.20.5 has local words; where
+ * they differ nothing is ended, as for any that does not match.
  */
 export async function startWords(pid) {
   if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return null;
-  const said = await bounded('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }).then((r) => String(r.stdout).trim(), () => '');
+  const said = await bounded('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' } }).then((r) => String(r.stdout).trim(), () => '');
   return said || null;
 }
 
@@ -1540,11 +1577,10 @@ export async function sessionsIn(cwd, { limit = 30, ours = new Set() } = {}) {
   const dir = projectDir(here);
   let names;
   try { names = readdirSync(dir).filter((f) => f.endsWith('.jsonl')); } catch { return []; }
-  const { stat } = await import('node:fs/promises');
   const files = [];
   for (const name of names) {
     try {
-      const st = await stat(join(dir, name));
+      const st = statSync(join(dir, name));
       if (st.isFile()) files.push({ name, size: st.size, mtime: st.mtime });
     } catch { /* gone between readdir and stat */ }
   }
@@ -1648,14 +1684,13 @@ const MODE_TAIL_BYTES = 4 * 1024 * 1024;
  * started it in, which is not the person's choice.
  */
 export async function conversationMode(path) {
-  const { open } = await import('node:fs/promises');
   let fh;
-  try { fh = await open(path, 'r'); } catch { return null; }
+  try { fh = openFile(path); } catch { return null; }
   try {
-    const { size } = await fh.stat();
+    const { size } = fh.stat();
     for (const from of size > MODE_TAIL_BYTES ? [size - MODE_TAIL_BYTES, 0] : [0]) {
       const buf = Buffer.alloc(size - from);
-      await fh.read(buf, 0, buf.length, from);
+      fh.read(buf, 0, buf.length, from);
       const lines = buf.toString('utf8').split('\n');
       for (let i = lines.length - 1; i >= 0; i--) {
         if (!lines[i].includes('"permission-mode"')) continue;
@@ -1665,7 +1700,7 @@ export async function conversationMode(path) {
       }
     }
     return null;
-  } finally { await fh.close(); }
+  } finally { fh.close(); }
 }
 
 /**
@@ -1711,21 +1746,20 @@ export function editorOpensText(head, tail = '') {
   return true;
 }
 export async function editorOpens(path) {
-  const { open } = await import('node:fs/promises');
   let fh;
-  try { fh = await open(path, 'r'); } catch { return null; }
+  try { fh = openFile(path); } catch { return null; }
   try {
-    const { size } = await fh.stat();
+    const { size } = fh.stat();
     const headBuf = Buffer.alloc(Math.min(size, EDITOR_CHUNK));
-    await fh.read(headBuf, 0, headBuf.length, 0);
+    fh.read(headBuf, 0, headBuf.length, 0);
     let tail = '';
     if (size > EDITOR_CHUNK) {
       const tailBuf = Buffer.alloc(EDITOR_CHUNK);
-      await fh.read(tailBuf, 0, EDITOR_CHUNK, size - EDITOR_CHUNK);
+      fh.read(tailBuf, 0, EDITOR_CHUNK, size - EDITOR_CHUNK);
       tail = tailBuf.toString('utf8');
     } else tail = headBuf.toString('utf8');
     return editorOpensText(headBuf.toString('utf8'), tail);
-  } catch { return null; } finally { await fh.close(); }
+  } catch { return null; } finally { fh.close(); }
 }
 
 /**
@@ -1756,13 +1790,12 @@ function clipTitle(s) {
  */
 async function transcriptMeta(path, size) {
   const out = { custom: null, ai: null, prompt: null, startedAt: null, lastAt: null, branch: null, model: null };
-  const { open } = await import('node:fs/promises');
   let fh;
-  try { fh = await open(path, 'r'); } catch { return out; }
+  try { fh = openFile(path); } catch { return out; }
   try {
     const headLen = Math.min(size, SESSIONS_HEAD_BYTES);
     const head = Buffer.alloc(headLen);
-    await fh.read(head, 0, headLen, 0);
+    fh.read(head, 0, headLen, 0);
     const whole = size <= SESSIONS_HEAD_BYTES;
     const headLines = head.toString('utf8').split('\n');
     if (!whole) headLines.pop();   // a line cut by the byte limit is not a record
@@ -1770,7 +1803,7 @@ async function transcriptMeta(path, size) {
     if (!whole) {
       const tailLen = Math.min(size, SESSIONS_TAIL_BYTES);
       const tail = Buffer.alloc(tailLen);
-      await fh.read(tail, 0, tailLen, size - tailLen);
+      fh.read(tail, 0, tailLen, size - tailLen);
       tailLines = tail.toString('utf8').split('\n');
       if (tailLen < size) tailLines.shift();   // the partial first line an arbitrary offset lands in
     }
@@ -1821,7 +1854,7 @@ async function transcriptMeta(path, size) {
     scan(later);
     if (!whole) scan(headLines);
   } finally {
-    await fh.close();
+    fh.close();
   }
   return out;
 }
@@ -1844,15 +1877,14 @@ function personText(content) {
  */
 /** When a conversation was begun, in ms: the first time written in its file; null when none is in its first 64 KB. */
 export async function conversationBegan(path) {
-  const { open } = await import('node:fs/promises');
   let fh;
-  try { fh = await open(path, 'r'); } catch { return null; }
+  try { fh = openFile(path); } catch { return null; }
   try {
     const buf = Buffer.alloc(64 * 1024);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    const { bytesRead } = fh.read(buf, 0, buf.length, 0);
     const at = Date.parse(/"timestamp"\s*:\s*"([^"]+)"/.exec(buf.toString('utf8', 0, bytesRead))?.[1] ?? '');
     return Number.isFinite(at) ? at : null;
-  } catch { return null; } finally { await fh.close(); }
+  } catch { return null; } finally { fh.close(); }
 }
 /**
  * Where to start reading a conversation's recent past (Desk.follow's
@@ -1878,8 +1910,7 @@ export async function tailFrom(path, size, { turns = 20, from = 256 * 1024, max 
 
 export async function transcriptSize(path) {
   try {
-    const { stat } = await import('node:fs/promises');
-    return (await stat(path)).size;
+    return statSync(path).size;
   } catch {
     return 0;
   }
@@ -1945,13 +1976,15 @@ function reduceToolInput(input) {
  */
 export async function readTranscript(path, { after = 0, via = null } = {}) {
   if (!existsSync(path)) return { ok: false, error: 'no transcript yet', turns: [], offset: after };
-  const { readFile, stat } = await import('node:fs/promises');
-  const { size } = await stat(path);
+  const { size } = statSync(path);
   if (size <= after) return { ok: true, turns: [], offset: size };
-  const buf = await readFile(path);
-  // Start at the previous offset, but never mid-line: a JSONL file being
-  // appended to can be read between the write and its newline.
-  const slice = buf.subarray(after).toString('utf8');
+  // From the previous offset on, and no more of the file than that. Never
+  // mid-line: a JSONL file being appended to can be read between the write
+  // and its newline.
+  const fh = openFile(path);
+  const buf = Buffer.alloc(size - after);
+  let slice;
+  try { slice = buf.toString('utf8', 0, fh.read(buf, 0, buf.length, after).bytesRead); } finally { fh.close(); }
   // Splitting on the newline always leaves a final element that is not a
   // finished line — the empty string after a trailing newline, or the half of
   // a line that has been written so far. Either way it is not ours to consume.
@@ -2228,14 +2261,15 @@ export function subagentLabel(cwd, sessionId, agentId) {
 export async function subagentTranscripts(mainPath, { metaGraceMs = SUBAGENT_META_GRACE_MS } = {}) {
   const dir = `${String(mainPath).replace(/\.jsonl$/, '')}/subagents`;
   if (!existsSync(dir)) return [];
-  const { readdir, readFile } = await import('node:fs/promises');
-  const names = (await readdir(dir).catch(() => [])).filter((n) => /^agent-[^/]+\.jsonl$/.test(n)).sort();
+  let all = [];
+  try { all = readdirSync(dir); } catch { /* gone since */ }
+  const names = all.filter((n) => /^agent-[^/]+\.jsonl$/.test(n)).sort();
   const out = [];
   for (const name of names) {
     const id = name.slice('agent-'.length, -'.jsonl'.length);
     const path = join(dir, name);
     let meta = null;
-    try { meta = JSON.parse(await readFile(join(dir, `agent-${id}.meta.json`), 'utf8')); } catch { /* no meta yet */ }
+    try { meta = JSON.parse(readWhole(join(dir, `agent-${id}.meta.json`))); } catch { /* no meta yet */ }
     // The meta file usually lands in the same second as the transcript, but
     // not always: over 50 real pairs on one machine, two came meta-first and
     // one transcript came 52 seconds before its meta (QA, PR #3 review,

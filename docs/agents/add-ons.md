@@ -104,6 +104,20 @@ and Firefox 157, each part alone is not enough:
 - `frame-src 'self'` on the page stops that one. It must be on every answer of
   the page, a 304 included.
 
+**What still gets out** (0.20.5, 354 ways tried in Chrome 159; WebKit 27.2 and
+Firefox 162 on the four that leaked): WebRTC in all three, `prerender` in
+Chrome, `preconnect` in Chrome and WebKit, `dns-prefetch` in Chrome and
+Firefox. A script in the frame that takes `RTCPeerConnection` away does not
+hold: a nested `srcdoc` in a closed shadow root has a fresh one. No meta
+policy, attribute or header stops it in WebKit or Firefox. In Chrome 159 the
+response header `Connection-Allowlist: ()` on the *frame's own* answer does,
+which means a frame loaded from an address of the board's and written into,
+not `srcdoc`; on `/addon` itself it breaks the links people press. Not
+built: it covers one engine of three. In the app (Electron 45.2.3)
+`setWebRTCIPHandlingPolicy('disable_non_proxied_udp')` stops STUN over UDP and
+not TURN over TCP, so it was left out too. What holds is the reading before an
+add-on is listed (`read-submission.sh` names these), and what a view is told.
+
 A frame that loads a second time has navigated itself and is taken away. So is
 one whose add-on is off, missing or of another version: covering it would
 leave the old view running over the new version's tools.
@@ -116,6 +130,23 @@ engine (OR-187).
 
 A link in a view does nothing. The page opens it, https only, on a press, and
 asks first for a site the add-on does not name.
+
+**One press in the view brings one link and one file** (0.20.5, OR-138). A
+browser calls a press fresh for 5 s and cannot say which press it is, so until
+then one press on Save brought five files to a view that went on asking, in
+all three engines; 17 links in WebKit; and the site the bar's question named
+could change while it stood. A press on the board's own bar counted for the
+view too. The page counts the presses itself, by a script it puts at the head
+of the view's document (`HEAR` in `addon.js`). One it cannot hear (a screen
+reader's, or a view that wrote its document over again) counts once 5.25 s
+have gone by since the last. While the bar asks "Open <host>?" no other link
+is taken, and a long host is written to its end: the end is what tells it.
+
+**An open window follows its add-on** (0.20.5). Its floors, its files at the
+same version, and its being removed all reach it by its row (`view_floors`,
+`view_is`), and every read it makes of the board ends after 8 s: one that
+never ended had kept a window from learning anything until it was closed.
+Read by `PARTS=window` of check-addons; `mutants-0-20-5-window.page.json`.
 
 **Its window opens where the press was, and the header's list scrolls**
 (costmo, 2026-12-27: "the window opens on a different screen. It needs to
@@ -285,21 +316,30 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
   then an error) ends the span and begins the next at one reading of the
   clock, each with its own `ask` (the add-ons agent read the first cut
   keeping the first `ask` for both).
-- **`working` is waiting while a prompt stands.** A real Claude Code's
-  PreToolUse hook for the very tool that asks reaches the board about 55 ms
-  after the host's ask, and `ingestHookEvent` sets the desk `working` with
-  the prompt still up. That is 0.20.2's state for every page and phone and
-  stays. Read by the state, a permission left open 15 s was 0.06 s waiting
-  and 15.76 s working (desktop-dev, 2.1.358). The prompt's `awaiting_kind`
-  is kept through the hook (`CLEARS_AWAITING`), so `noteWork` counts
-  `working` under `permission_request` or `permission_prompt` as waiting,
-  and an `error` mark under `working` as work (mobile-dev's one line). Fixed
-  in the record, not the floor: a PreToolUse returning early made an agent
-  read idle after an Allow and refused Stop while a prompt was open. No
-  stand-in runs a hook, so the row posts one to `/api/ingest` itself. A
-  mark left behind with no prompt (a board restart whose host never raises
-  it again) counts the next turn as waiting until something clears it, as
-  the floor's own Needs you does.
+- **Whether a prompt stands is asked of the floor, never read from a mark**
+  (`work.askOf`, 0.20.5). While one stands the time is waiting whatever state
+  the desk reads: a real Claude Code's PreToolUse hook for the very tool that
+  asks reaches the board about 55 ms after the host's ask, and
+  `ingestHookEvent` sets the desk `working` with the prompt still up, so a
+  permission left open 15 s was 0.06 s waiting and 15.76 s working
+  (desktop-dev, 2.1.358). That is 0.20.2's state for every page and phone and
+  stays. 0.20.3 read `awaiting_kind` for it, which is on one conversation:
+  a second Claude Code in the folder has the newer row and turned the wait
+  into work, and a mark left by a board that was killed made the whole next
+  turn a wait (QA saw 12.8 s of work filed so). No stand-in runs a hook, so
+  the rows post one to `/api/ingest`.
+- **An error that stands is a wait until the next turn starts**, though the
+  desk reads idle through it: `case 'error'` sets idle as it marks the error,
+  so 0.20.3 ended the wait as it began.
+- **A conversation an editor or a terminal holds is not recorded**
+  (`outside_pid`): its hooks set the desk's state like any other and nobody
+  says when it is closed, so one was at work for as long as the board ran.
+  `setHostedHolder` and a registration each make the span agree.
+- **A process that has gone takes its prompts, a registration included.** A
+  host killed outright says no `holder`, and the next registration blanks
+  `window_id`, so the prompt stood for good, answered by nobody, and counted
+  as waiting. `/api/host/register` now says that change through `holder`
+  first.
 - **`ask` is "permission", "question" or "error", the words the host's
   `ask.opened` event uses, and it is made when the span is written**
   (the coordinator's ruling after the walks, before the format shipped).
@@ -341,12 +381,32 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
 - **A turn's figures** (`usage` on the host's `state: idle` event at a
   turn's `result`) go on the working span that word closes, each held to
   what it can be. A turn that stopped for a
-  person has several working spans and only the last has them. A computer
+  person has several working spans and only the last has them. When the word
+  finds no working span open (an error came first, a subagent's prompt stands
+  on, the board was away) they go on the desk's newest working span, if that
+  has none (`noteUsage`); 0.20.3 dropped them. `usage.turn` names the turn,
+  so events sent again after a lost answer are counted once. A host from
+  before 0.20.5 names none, and a turn whose start and end were both in the
+  batch it sends again is counted twice (known, left so). A computer
   sends them only while it holds a reading add-on itself: a desk on another
   of the owner's computers has spans and no figures.
-- **Old rows go at a start, and daily while a reader is added.** With none
-  added there is no timer, so rows a reader left behind wait for the next
-  start. A floor deleted takes its rows; a floor or an agent renamed keeps
+- **A tab that goes away without a word begins nothing.** Closed or killed
+  in the middle of its turn, it leaves the desk reading `working`, and the
+  holder change to nobody began a span that ran until the next registration
+  said idle, up to a minute. So a holder change begins one only when the
+  floor is the holder (`setHostedHolder`). And its prompt goes with it, and
+  the wait: `asks-and-notices.md`, "Whose prompt it is, and when it goes".
+- **A restore in the middle of a turn** ends the file's open span, and the
+  desk, which is not the file's, goes on in one of its own from then.
+- **A span that ends before it began is mended** at a start and after a
+  restore (`work.mend`): 0.20.3 wrote such ones, and its files hold them.
+- **A backup's open span ends no later than the file was written**, nor than
+  now, should the file's clock have been ahead (`cutFile`, `restoreFloor`).
+  Closed at the computer's `last_seen` like any other, a file taken in the
+  middle of a turn billed every hour since: 120 of them in the review that
+  found it. One floor of a file brings that floor's rows that are not here,
+  beside the ones that are.
+- **Old rows go at a start, and daily, reader or none** (0.20.5). A floor deleted takes its rows; a floor or an agent renamed keeps
   them (`src/rename.js`).
 - **A guest's desk on the owner's floor is recorded** (costmo: "Record
   them"), and a read gives its agent's and its computer's name.
@@ -359,6 +419,18 @@ rulings are in `docs/retired/private/0.20.3.md` (private).
 - **`can`** is from the manifest (`canOf`), on a row and in `init`.
 - **`reads` and `events` are each a kind in `says`**: the page takes an
   update at once unless a kind it shows is new (`aoAsked`).
+
+## A new rule is for an add, never for what is there
+
+`validateManifest` is asked in two ways. At an add and a Replace every rule
+stands. An add-on already in the store is read with `held: true`
+(`installed`), and a rule made after it was added does not refuse it. 0.20.5's
+two rules (a hidden character, a device's name) were applied to both at first.
+Walked with add-ons added on the released 0.20.3 and opened by the next
+version: "Its files are missing" in Settings, its tools gone from the agent,
+and Add again refused with the new rule's words, so there was no way back.
+**A rule added to the manifest goes behind `held` too**, with its case in the
+row "what an earlier version took" in `test/addons.mjs`.
 
 ## A zip or a folder of the person's
 

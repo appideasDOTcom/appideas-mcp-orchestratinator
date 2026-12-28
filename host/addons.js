@@ -144,7 +144,7 @@ export const FETCH_MS = 30_000;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 
 /** A file's name in an add-on's folder: the archive reader's rule (NAME in host/addon-tar.js, which is another repository's file and exports none) and the validator's. */
-const fileName = (v) => typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..');
+const fileName = (v, held = false) => typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..') && (held || !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|\.$/i.test(v));
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -349,6 +349,12 @@ class Fault extends Error {
  * stream was paused for good, so it is not started again here.
  */
 const TURN_MOST = 256 * 1024;
+/**
+ * What a line costs beside its length, in the same count: 64 KB of lines two
+ * characters long is 32,000 of them, and four such reads in one turn of the
+ * loop held every desk for up to two seconds.
+ */
+const LINE_COSTS = 32;
 function linesOf(stream, onLine, onLong, cut = () => false) {
   let rest = '';
   let over = false;
@@ -357,13 +363,14 @@ function linesOf(stream, onLine, onLong, cut = () => false) {
   stream.on('data', (chunk) => {
     if (!turn) setImmediate(() => { const much = turn > TURN_MOST; turn = 0; if (much && !over && !cut()) stream.resume(); });
     turn += chunk.length;
-    if (turn > TURN_MOST) stream.pause();
     let from = 0;
     for (let at = chunk.indexOf('\n'); at !== -1 && !over; at = chunk.indexOf('\n', from)) {
-      onLine(rest + chunk.slice(from, at));
+      if (at > from || rest) onLine(rest + chunk.slice(from, at));
       rest = '';
       from = at + 1;
+      turn += LINE_COSTS;
     }
+    if (turn > TURN_MOST) stream.pause();
     if (over) return;
     rest += chunk.slice(from);
     if (rest.length <= LINE_MOST) return;
@@ -374,6 +381,9 @@ function linesOf(stream, onLine, onLong, cut = () => false) {
   });
   stream.on('end', () => { if (rest) onLine(rest); });
 }
+
+/** A line as JSON, or null. One that does not begin as an object is not tried: a parse that throws costs a thousand times the look. */
+const answerOf = (line) => { if (!/^\s*\{/.test(line)) return null; try { return JSON.parse(line); } catch { return null; } };
 
 /**
  * One exchange with a connector of our own: started, spoken to by `talk`,
@@ -393,6 +403,7 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
   return new Promise((resolve) => {
     let child;
     try { child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); } catch (err) { resolve({ ok: false, why: 'spawn', error: err.message, said: null }); return; }
+    if (!child.stdin) { child.once('error', (err) => resolve({ ok: false, why: 'spawn', error: err.message, said: null })); return; }
     track?.add(child);
     let stderr = '';
     let gone = false;
@@ -406,26 +417,28 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
       child.once('error', (err) => { gone = true; closed = true; track?.delete(child); drop(new Fault('spawn', err.message)); done(); });
     });
     child.once('exit', (code, signal) => { gone = true; drop(new Fault('exited', `it ended (${signal ?? `code ${code}`}) before it answered`)); });
-    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); counted(d); });
     child.stdin.on('error', () => { /* written to after it left: its exit says so */ });
     linesOf(child.stdout, (line) => {
-      let m;
-      try { m = JSON.parse(line); } catch { return; }
-      const w = m && typeof m === 'object' && m.id !== undefined && m.method === undefined ? waits.get(m.id) : null;
+      const m = answerOf(line);
+      const w = m && m.id !== undefined && m.method === undefined ? waits.get(m.id) : null;
       if (w) { waits.delete(m.id); w.resolve(m); }
     // Killed first and its pipe closed after, or its last words are of the pipe we closed.
     }, () => { long = true; child.once('exit', () => child.stdout.destroy()); kill('SIGKILL'); drop(new Fault('protocol', LONG)); }, () => !!long);
-    // And all it writes has a limit, whatever its lines are (after linesOf, which sets the encoding).
+    // And all it writes has a limit, whatever its lines are and on either
+    // stream (stdout's after linesOf, which sets the encoding): a flood on
+    // stderr ran to the exchange's own limit, 235 MB of this host's memory
+    // (Jira OR-29).
     let wrote = 0;
-    child.stdout.on('data', (chunk) => {
+    const counted = (chunk) => {
       wrote += chunk.length;
       if (wrote <= WRITE_MOST || long) return;
       long = MUCH;
-      child.stdout.pause();
-      child.once('exit', () => child.stdout.destroy());
+      for (const s of [child.stdout, child.stderr]) { s.pause(); child.once('exit', () => s.destroy()); }
       kill('SIGKILL');
       drop(new Fault('protocol', MUCH));
-    });
+    };
+    child.stdout.on('data', counted);
     const write = (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } };
     const conn = {
       request: (method, params) => new Promise((res, rej) => {
@@ -506,7 +519,7 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
  * longer one to be told (Addons.ears). `offers(tools)`: whether its tools
  * are its manifest's, as every other copy is held to.
  */
-class Kept {
+export class Kept {
   constructor(id, { spec, offers, track, note = null, graceMs = GRACE_MS }) {
     Object.assign(this, { id, spec, offers, track, note, graceMs, queue: [], dropped: 0, seq: 0, copy: null, wait: 0, notBefore: 0, idle: null, retry: null, pending: false, gone: false, starts: 0, last: null });
   }
@@ -525,7 +538,7 @@ class Kept {
   }
 
   /** Whether a copy is up and has answered: a view's call goes to it (Addons.call). */
-  get open() { return !!this.copy?.open && !this.copy.ended; }
+  get open() { return !!this.copy?.open && !this.copy.ended && !this.copy.slow; }
 
   /** Start a copy, when none is running and the wait after the last one is over. */
   begin() {
@@ -549,8 +562,11 @@ class Kept {
   run({ command, args, env, cwd }) {
     let child;
     try { child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); } catch (err) { warn(`add-on ${this.id}: its connector could not be started for an event (${err.message})`); this.later(); return; }
+    // With no file handle left (EMFILE) spawn returns a child with no pipes
+    // and says why a moment later: a listener on its stdin ended the host.
+    if (!child.stdin) { child.once('error', (err) => { warn(`add-on ${this.id}: its connector could not be started for an event (${err.message})`); this.later(); }); return; }
     this.starts++;
-    const c = { child, open: false, ended: false, why: null, waits: new Map(), nextId: 0, wrote: 0, since: Date.now(), stderr: '', timers: [] };
+    const c = { child, open: false, ended: false, why: null, waits: new Map(), nextId: 0, wrote: 0, since: Date.now(), stderr: '', spoke: 0, talks: 0, slow: false, timers: [] };
     this.copy = c;
     this.track?.add(child);
     const left = () => { if (c.left) return; c.left = true; this.left(c); };
@@ -564,20 +580,21 @@ class Kept {
     child.once('exit', left);
     child.stdin.on('error', () => { /* written to after it left (EPIPE): its exit says so */ });
     child.stdin.on('drain', () => this.pump());
-    child.stderr.on('data', (d) => { c.stderr = (c.stderr + d).slice(-2000); });
+    child.stderr.on('data', (d) => { c.stderr = (c.stderr + d).slice(-2000); c.spoke = Date.now(); counted(d); });
     linesOf(child.stdout, (line) => {
-      let m;
-      try { m = JSON.parse(line); } catch { return; }
-      const w = m && typeof m === 'object' && m.id !== undefined && m.method === undefined ? c.waits.get(m.id) : null;
+      const m = answerOf(line);
+      const w = m && m.id !== undefined && m.method === undefined ? c.waits.get(m.id) : null;
       if (w) { c.waits.delete(m.id); w.resolve(m); }
     }, () => this.end(c, LONG, { fault: true }), () => c.cut);
     // After linesOf, which sets the encoding: what it wrote in all, whatever its lines are.
-    child.stdout.on('data', (chunk) => {
+    // On either stream.
+    const counted = (chunk) => {
       const now = Date.now();
       if (now - c.since > KEPT_WRITE_MS) { c.since = now; c.wrote = 0; }
       c.wrote += chunk.length;
       if (c.wrote > KEPT_WRITE_MOST && !c.ended) this.end(c, `it wrote more than ${Math.round(KEPT_WRITE_MOST / (1024 * 1024))} MB in ${KEPT_WRITE_MS / 1000}s`, { fault: true });
-    });
+    };
+    child.stdout.on('data', counted);
     const conn = this.conn(c);
     const limit = setTimeout(() => this.end(c, `it did not answer initialize within ${Math.round(KEPT_INIT_MS / 1000)}s`, { fault: true, kill: false }), KEPT_INIT_MS);
     limit.unref?.();
@@ -609,7 +626,7 @@ class Kept {
   /** Write what is in line, for as long as the pipe takes it. */
   pump() {
     const c = this.copy;
-    if (!c?.open || c.ended) return;
+    if (!c?.open || c.ended || c.slow) return;
     const stdin = c.child.stdin;
     while (this.queue.length && stdin.writable && !stdin.writableNeedDrain) {
       const p = this.queue.shift();
@@ -621,21 +638,26 @@ class Kept {
   /**
    * One exchange with the copy that is up, for a view's call: what `talk`
    * returned, or converse's `{ ok: false, why, error, said }`. A copy that
-   * did not answer in time is ended; the next event starts another.
+   * did not answer in time is ended, once the other calls it has in hand are
+   * answered or over (each has its own limit): nothing more is given to it
+   * meanwhile. The next event starts another. `said` is what it wrote on
+   * stderr during the call, or as it ended by itself, and not an old line.
    */
   talk(limitMs, talk) {
     const c = this.copy;
     const mine = new Set();
-    let late = false;
+    const began = Date.now();
+    c.talks++;
     const limit = setTimeout(() => {
-      late = true;
+      c.slow = true;
       for (const id of mine) { const w = c.waits.get(id); c.waits.delete(id); w?.reject(new Fault('timeout', `it did not answer within ${Math.round(limitMs / 1000)}s`)); }
     }, limitMs);
     return Promise.resolve().then(() => talk(this.conn(c, mine))).then((out) => out, (err) => ({ ok: false, why: err?.why ?? 'protocol', error: String(err?.message ?? err) })).then((out) => {
       clearTimeout(limit);
       for (const id of mine) c.waits.delete(id);
-      if (late) this.end(c, 'it did not answer a call', { fault: true, kill: false });
-      return out?.ok ? out : { ...out, said: c.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1) ?? null };
+      c.talks--;
+      if (c.slow && !c.talks) this.end(c, 'it did not answer a call', { fault: true, kill: false });
+      return out?.ok ? out : { ...out, said: !c.own && !(c.spoke >= began) ? null : c.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1) ?? null };
     });
   }
 
@@ -693,7 +715,7 @@ class Kept {
     if (!c.fault) { if (c.open) this.wait = 0; this.begin(); return; }
     const said = c.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
     this.later();
-    log(`add-on ${this.id}: its kept connector (pid ${c.child.pid}) ended: ${c.why}${said && c.own ? ` ("${blanked(said, this.secrets?.() ?? [])}")` : ''}; the next is started no sooner than ${Math.round(this.wait / 1000)}s from now`);
+    log(`add-on ${this.id}: its kept connector (pid ${c.child.pid}) ended: ${blanked(c.why, this.secrets?.() ?? [])}${said && c.own ? ` ("${blanked(said, this.secrets?.() ?? [])}")` : ''}; the next is started no sooner than ${Math.round(this.wait / 1000)}s from now`);
   }
 
   /** The wait before the next copy: twice the last, to KEPT_AGAIN_MOST. */
@@ -974,8 +996,11 @@ export class Addons {
    * holds. A named file must be a plain file of the folder's own: a link is
    * refused, since `view.html` linked to a file elsewhere would be read
    * here and sent to the board as the view.
+   *
+   * `held`: it is in the store, so it is read by the rules it was added
+   * under (validateManifest), its files' names too.
    */
-  readFolder(path) {
+  readFolder(path, { held = false } = {}) {
     const none = (detail) => ({ ok: false, error: 'addon_none', detail });
     const invalid = (detail) => ({ ok: false, error: 'addon_invalid', detail });
     let source;
@@ -991,12 +1016,12 @@ export class Addons {
     try { text = readFileSync(join(source, 'addon.json'), 'utf8'); obj = JSON.parse(text); } catch { return invalid('addon.json is not JSON.'); }
     // The three names, before the manifest is believed: a name only, never a path.
     // (the validator's own rule for a file's name, so a name it takes is measured here)
-    const named = (v) => (fileName(v) ? v : null);
+    const named = (v) => (fileName(v, held) ? v : null);
     const names = { connector: named(obj?.server?.entry_point), view: named(obj?.view?.entry_point), icon: named(obj?.icon) };
     for (const n of Object.values(names)) if (n && linked(n)) return invalid(`${n} is a link, not a file.`);
     const sizes = Object.fromEntries(Object.entries(names).map(([k, n]) => [k, n ? plain(n) : null]));
     // (`local`: a suite's stand-in service, by the same word as host/addon-signin.js)
-    const v = validateManifest(obj, sizes, { local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1' });
+    const v = validateManifest(obj, sizes, { local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1', held });
     if (!v.ok) return invalid(v.fault);
     const m = v.manifest;
     const files = { 'addon.json': Buffer.from(text, 'utf8') };
@@ -1012,7 +1037,7 @@ export class Addons {
     if (store) {
       try {
         const dir = realpathSync(join(store, id));
-        const r = this.readFolder(dir);
+        const r = this.readFolder(dir, { held: true });
         if (r.ok && r.manifest.id === id) found = { manifest: r.manifest, dir };
         else if (!r.ok && r.error !== 'addon_none') warn(`add-on ${id}: its files here no longer read as an add-on (${r.detail})`);
       } catch { found = null; }
@@ -2389,4 +2414,7 @@ export class Addons {
     // desk's Claude Code over it to end it, and would outlive this host.
     for (const kept of this.copies.values()) kept.kill();
   }
+
+  /** Every connector this host runs, killed at once: for process.on('exit') after an error nothing caught, where no stop has run and nothing can be waited for. */
+  endNow() { for (const child of this.children) { try { child.kill('SIGKILL'); } catch { /* gone */ } } }
 }

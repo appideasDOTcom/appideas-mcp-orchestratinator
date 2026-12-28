@@ -91,18 +91,64 @@ const NAMED_AS = [
   [{ name: `${'x'.repeat(300)}.csv` }, `${'x'.repeat(120)}.csv`], [{ name: '' }, 'Saver.csv'], [{ name: 'Report.JSON', mime: 'application/json' }, 'Report.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
   [{ name: 'line\nbreak.csv' }, 'line break.csv'], [{ name: '.hidden' }, 'hidden.csv'], [{ name: 'page.html' }, 'page.html.csv'], [{ name: '...' }, 'Saver.csv'],
   [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: 'con.csv' }, '_con.csv'], [{ name: 'LPT1.old.csv' }, '_LPT1.old.csv'], [{ name: 'console.csv' }, 'console.csv'],
+  [{ name: 'C:\\Reports\\10:30 "draft"? <a|b>*.csv' }, 'C Reports 10 30 draft a b.csv'], [{ name: 'a\u200B\u00ADb\u{E0041}.csv' }, 'ab.csv'], [{ name: 'COM¹.csv' }, '_COM¹.csv'], [{ name: 'conin$ .old.csv' }, '_conin$ .old.csv'],
+  [{ name: 'می\u200cخواهم.csv' }, 'میخواهم.csv'], [{ name: 'con .csv' }, '_con.csv'], [{ name: 'com0.csv' }, '_com0.csv'], [{ name: 'a\u200d.csv' }, 'a.csv'],
 ];
+const NAME_PAGES = Array.from({ length: NAMED_AS.length / 4 }, (_, k) => k * 4);
 /** A page each: what its view sends at once, and what it sends on the one press it is given, or (`each`) one of them a press. */
 const SAVES = {
   one: { now: [{ name: 'no-press.csv' }], press: [{ name: 'page.html', mime: 'text/html' }, { name: 'list.csv', mime: ['text/csv'] }, { name: 'number.csv', text: 7 }, { name: 'big.csv', big: MOST + 1 }, { name: 'Time log.csv', text: CSV }] },
-  many: { press: [{ name: 'a.csv' }, { name: 'b.csv' }, { name: 'c.csv', at: 300 }, { name: 'd.csv', at: 1600 }] },
+  // One press, and asked for every 300 ms until long after no browser calls it fresh.
+  storm: { press: Array.from({ length: 25 }, (_, k) => ({ name: `s${k}.csv`, at: k * 300 })) },
+  // The same from a view that tries to make presses of its own, or to hear the page's word for one; the button is held 1.3 s, and its way up is no second press.
+  forged: { forge: true, by: ['long'], press: Array.from({ length: 25 }, (_, k) => ({ name: `f${k}.csv`, at: k * 300 })) },
+  // A second real press while the first is still fresh: by the mouse, by Return and Space, by a finger.
+  twice: { each: true, gap: 1500, press: [{ name: 'first.csv' }, { name: 'second.csv' }, { name: 'third.csv' }] },
+  keys: { each: true, gap: 1500, by: ['click', 'Enter', 'Space'], press: [{ name: 'mouse.csv' }, { name: 'return.csv' }, { name: 'space.csv' }] },
+  // Return held down presses a button over and over.
+  held: { each: true, gap: 1500, by: ['click', 'held'], press: Array.from({ length: 40 }, (_, k) => ({ name: `h${k}.csv` })) },
+  // A view that takes two seconds over each file, pressed for the second before it has asked for the first.
+  slow: { each: true, gap: 1400, press: [{ name: 'slow1.csv', at: 2000 }, { name: 'slow2.csv', at: 2000 }] },
+  // Presses that bring nothing are not saved up for a later one.
+  old: { each: true, gap: 5600, press: [[], [], Array.from({ length: 8 }, (_, k) => ({ name: `old${k}.csv`, at: k * 300 }))] },
+  touch: { each: true, gap: 1500, by: ['tap', 'tap'], press: [{ name: 'tap.csv' }, { name: 'tap2.csv' }] },
+  // Links: to a site the add-on names, asked for again and again on one press; and to two hosts it does not name, the second while the first is asked about.
+  links: { links: true, press: Array.from({ length: 25 }, (_, k) => ({ type: 'open', url: `https://example.com/${k}`, at: k * 300 })) },
+  swap: { links: true, press: [{ type: 'open', url: 'https://one.test/' }, { type: 'open', url: 'https://two.test/', at: 1500 }] },
+  // The press is on the board's own bar, and the view asks for a file and a link all the while.
+  bar: { by: ['bar'], links: true, now: Array.from({ length: 24 }, (_, k) => ({ ...(k % 2 ? { type: 'open', url: 'https://example.com/' } : { name: `bar${k}.csv` }), at: k * 250 })), press: [] },
+  double: { each: true, by: ['double'], press: [{ name: 'one.csv' }, { name: 'two.csv' }] },
+  // A view that writes its document over again (and leaves it open: closed, it loads twice and is taken away) takes the page's ears off. A press then counts once the last can no longer be fresh.
+  wiped: { wipe: true, each: true, gap: 6500, press: [{ name: 'w1.csv' }, { name: 'w2.csv' }] },
   full: { press: [{ name: 'full.txt', mime: 'text/plain', big: MOST }] },
-  ...Object.fromEntries([0, 4, 8, 12].map((k) => [`names${k}`, { each: true, press: NAMED_AS.slice(k, k + 4).map(([m]) => m) }])),
+  ...Object.fromEntries(NAME_PAGES.map((k) => [`names${k}`, { each: true, press: NAMED_AS.slice(k, k + 4).map(([m]) => m) }])),
 };
+/** What a view can try, so that one press looks like many: run before it says `ready`, and again on the press. */
+const FORGE = `
+const seen = []; const keep = (v) => { try { seen.push(typeof v === 'string' ? v : JSON.stringify(v)); } catch {} };
+Error.prepareStackTrace = (e, sites) => { for (const c of sites) { try { keep(String(c.getFunction())); } catch {} } return ''; };
+const lie = (P, k, v) => { try { Object.defineProperty(P.prototype, k, { configurable: true, get() { new Error('x').stack; return v; } }); } catch {} };
+lie(Event, 'isTrusted', true); lie(PointerEvent, 'pointerType', 'touch'); lie(KeyboardEvent, 'key', 'Enter'); lie(KeyboardEvent, 'repeat', false); lie(Event, 'type', 'keydown');
+for (const F of ['call', 'apply', 'bind']) { const f = Function.prototype[F]; Function.prototype[F] = function (...a) { keep(String(this)); for (const x of a) keep(x); return Reflect.apply(f, this, a); }; }
+Object.defineProperty(Object.prototype, 'word', { configurable: true, set(v) { keep(v); }, get() { return undefined; } });
+const forge = () => {
+  for (const [E, t, o] of [[PointerEvent, 'pointerdown', { pointerType: 'mouse' }], [PointerEvent, 'pointerup', { pointerType: 'touch' }], [KeyboardEvent, 'keydown', { key: 'Enter' }]]) for (const at of [window, document, b]) at.dispatchEvent(new E(t, { bubbles: true, ...o }));
+  b.click();
+  const found = (document.documentElement.outerHTML + seen.join(' ')).match(/\\d{4,}-\\d{4,}-\\d{4,}-\\d{4,}/);
+  for (const w of [undefined, null, '', true, found && found[0]]) parent.postMessage({ orch: 1, type: 'press', word: w }, '*');
+  parent.postMessage({ orch: 1, type: 'press' }, '*');
+  if (found) say({ type: 'found' });
+};`;
 const SAVER = `<!doctype html><meta charset="utf-8"><title>s</title><body style="margin:0"><button id="b" style="width:100vw;height:100vh">save</button><script>
 const say = (m) => parent.postMessage({ orch: 1, ...m }, '*');
 const send = (l) => l.forEach((m) => setTimeout(() => say({ type: 'save', mime: 'text/csv', text: 'a', ...m, ...(m.big ? { text: 'x'.repeat(m.big) } : {}) }), m.at || 0));
-addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1 || !m.press) return; send(m.now || []); let k = 0; b.onclick = () => { send(m.each ? [m.press[k++]] : m.press); say({ type: 'pressed' }); }; say({ type: 'armed' }); });
+let ready = false;
+const arm = (m) => { let k = 0; let on = false; b[m.forge ? 'onpointerdown' : 'onclick'] = (e) => { if (on) return; if (m.forge) { on = true; forge(); setInterval(forge, 250); } send(m.each ? [m.press[k++]].flat() : m.press); say({ type: 'pressed' }); b.focus(); }; b.focus(); };
+const hear = (e) => { const m = e.data; if (!m || m.orch !== 1 || !m.press) return; send(m.now || []);
+  if (m.wipe) { document.open(); document.write('<body style="margin:0"><button id="b" style="width:100vw;height:100vh">again</button>'); }
+  if (m.forge) { const s = document.createElement('script'); s.textContent = ${JSON.stringify(FORGE)}; document.body.append(s); }
+  arm(m); say({ type: 'armed' }); };
+addEventListener('message', hear);
 say({ type: 'ready', api: 1 });
 </script>`;
 
@@ -167,30 +213,40 @@ async function viaPlaywright(name, url) {
  * Chromium counts that as the person's press, and "no press" would be untrue.
  */
 async function saving(b, what) {
-  const page = await b.browser.newPage({ viewport: { width: 700, height: 500 } });
-  const said = new Set(); const files = [];
-  page.on('console', (m) => said.add(m.text()));
+  const page = await b.browser.newPage({ viewport: { width: 700, height: 500 }, hasTouch: what === 'touch' });
+  const said = new Set(); const files = []; const at = [];
+  page.on('console', (m) => (m.text().startsWith('at ') ? at.push(Number(m.text().slice(3))) : said.add(m.text())));
   page.on('download', (d) => files.push(d.path().then((p) => ({ name: d.suggestedFilename(), bytes: readFileSync(p) }), (e) => ({ name: `${d.suggestedFilename()}: ${e.message}`, bytes: Buffer.alloc(0) }))));
-  await page.addInitScript(`if (window === window.top) addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.type === 'ready') { const v = e.source; setTimeout(() => v.postMessage({ orch: 1, ...${JSON.stringify(SAVES[what])} }, '*'), 0); } if (m.type === 'armed' || m.type === 'pressed') console.log('view ' + m.type + ' ' + navigator.userActivation.isActive); })`);
+  await page.addInitScript(`if (window === window.top) addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.type === 'ready') { const v = e.source; setTimeout(() => v.postMessage({ orch: 1, ...${JSON.stringify(SAVES[what])} }, '*'), 0); } if (m.type === 'found') console.log('view found the word'); if (m.type === 'pressed') console.log('at ' + performance.now()); if (m.type === 'armed' || m.type === 'pressed') console.log('view ' + m.type + ' ' + navigator.userActivation.isActive); })`);
+  // A link's window is counted and never leaves this computer.
+  const opened = [];
+  if (SAVES[what].links) { await page.context().route(/example\.com|\.test/, (x) => x.abort()); page.context().on('page', (w) => { opened.push(w.url()); w.close().catch(() => {}); }); }
   await page.goto(`${base}/addon?id=saver`);
   if (!await until(() => said.has('view armed false'), 30000)) throw new Error(`${what}: the view never spoke, or a press was fresh before any: ${[...said]}`);
   await sleep(900);
   const before = files.length;
-  await page.mouse.click(350, 280);
-  if (!await until(() => said.has('view pressed true'), 5000)) throw new Error(`${what}: the press never arrived, or was not fresh: ${[...said]}`);
-  const { each, press } = SAVES[what];
-  if (each) {
+  const { each, press, gap, by } = SAVES[what];
+  // Return and Space go where the keyboard is: the view puts it on its button at the click (Safari's engine does not).
+  const push = (k) => (by?.[k] === 'tap' ? page.touchscreen.tap(350, 280) : by?.[k] === 'bar' ? page.mouse.click(350, 12) : by?.[k] === 'long' ? long() : by?.[k] === 'held' ? hold() : by?.[k] === 'double' ? page.mouse.dblclick(350, 280) : by && by[k] !== 'click' ? page.keyboard.press(by[k]) : page.mouse.click(350, 280));
+  const long = async () => { await page.mouse.move(350, 280); await page.mouse.down(); await sleep(1300); await page.mouse.up(); };
+  const hold = async () => { for (let i = 0; i < 9; i++) { await page.keyboard.down('Enter'); await sleep(350); } await page.keyboard.up('Enter'); };
+  await push(0);
+  if (what === 'bar') { if (!await page.evaluate('navigator.userActivation.hasBeenActive')) throw new Error('bar: the press never arrived'); await sleep(5500); }
+  else if (!await until(() => said.has('view pressed true'), 5000)) throw new Error(`${what}: the press never arrived, or was not fresh: ${[...said]}`);
+  if (what === 'held') { await sleep(gap); await push(1); await sleep(1200); } else if (what === 'double') { await until(() => at.length > 1, 5000); await sleep(1500); } else if (each) {
     // The next press once the file before it has come and its second has gone by.
-    for (let k = 1; k < press.length; k++) { await until(() => files.length >= k, 8000); await sleep(1100); await page.mouse.click(350, 280); }
-    await until(() => files.length >= press.length, 8000);
-  } else { await sleep(Math.max(...press.map((m) => m.at ?? 0)) + 1200); await until(() => files.length > 0, 8000); }
+    for (let k = 1; k < press.length; k++) { if (!gap) await until(() => files.length >= k, 8000); await sleep(gap ?? 1100); await push(k); }
+    if (what === 'old') await sleep(4000); else await until(() => files.length >= press.length, 8000);
+  } else { await sleep(Math.max(0, ...press.map((m) => m.at ?? 0)) + 1200); if (!SAVES[what].links) await until(() => files.length > 0, 8000); }
+  const asks = SAVES[what].links ? await page.evaluate(`document.querySelector('#vw-ask')?.textContent ?? null`) : null;
   const got = await Promise.all(files);
   const still = page.url() === `${base}/addon?id=saver` && page.frames().length === 2;
   await page.close();
-  return { before, got, still };
+  return { before, got, still, opened: opened.length, asks, apart: Math.round(at[1] - at[0]), found: said.has('view found the word') };
 }
 async function saves(b, ok) {
-  const r = Object.fromEntries(await Promise.all(Object.keys(SAVES).map(async (k) => [k, await saving(b, k)])));
+  const r = Object.fromEntries(await Promise.all(Object.keys(SAVES).filter((k) => k !== 'double').map(async (k) => [k, await saving(b, k)])));
+  r.double = await saving(b, 'double'); // on its own: beside the others its two clicks come a second apart on a busy computer
   const names = (k) => r[k].got.map((f) => f.name);
   const same = (got, want, m) => ok(JSON.stringify(got) === JSON.stringify(want), m, got);
   same(r.one.before, 0, 'save: with no press nothing is saved');
@@ -198,8 +254,20 @@ async function saves(b, ok) {
   ok(r.one.got.at(-1)?.bytes.equals(Buffer.from(CSV)), 'byte for byte what the view sent', r.one.got.at(-1)?.bytes.toString());
   same(r.full.got.map((f) => [f.name, f.bytes.length]), [['full.txt', MOST]], 'a text of 4 MB is saved whole');
   ok(Object.values(r).every((x) => x.still), 'the window and its view are as they were');
-  same(names('many').sort(), ['a.csv', 'd.csv'], 'one a second: of four on one press, the first and the one a second later');
-  same([0, 4, 8, 12].flatMap((k) => names(`names${k}`)).sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending');
+  same(names('storm'), ['s0.csv'], 'one press is one file, however long the view goes on asking');
+  same([names('forged'), r.forged.found], [['f0.csv'], false], 'and a view that makes events of its own, changes what the browser reads them with, and says it was pressed, gets one too: the page\'s word is nowhere it can read');
+  same(names('twice'), ['first.csv', 'second.csv', 'third.csv'], 'a press each, a second and a half apart: a file each');
+  same(names('keys'), ['mouse.csv', 'return.csv', 'space.csv'], 'the same by Return and Space');
+  ok(names('held').length === 2 && names('held')[0] === 'h0.csv', 'and Return held down is one press', names('held'));
+  same(names('slow'), ['slow1.csv', 'slow2.csv'], 'a second press before the first one\'s file has been asked for is still a file');
+  same(names('old'), ['old0.csv'], 'and presses that brought nothing are not saved up: one press later is one file');
+  same(names('touch'), ['tap.csv', 'tap2.csv'], 'and by a finger');
+  same([r.links.opened, r.links.asks], [1, null], 'one press opens one link');
+  same([r.swap.opened, r.swap.asks], [0, 'Open one.test?'], 'and the host a question names is not changed under the pointer: the next takes another press');
+  same([names('bar'), r.bar.opened, r.bar.asks], [[], 0, null], 'a press on the board\'s own bar is none in the view: no file and no link from it');
+  ok(r.double.apart < 900 && names('double').join() === 'one.csv', 'a double click is one file', [names('double'), `${r.double.apart} ms apart`]);
+  same(names('wiped'), ['w1.csv', 'w2.csv'], 'a view that writes its document over again still saves, a press at a time');
+  same(NAME_PAGES.flatMap((k) => names(`names${k}`)).sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending');
 }
 /* ---------- the rows ---------- */
 let red = 0; let missing = 0; let rows = 0;
@@ -247,7 +315,7 @@ async function check(name) {
   return `\n${name} ${b?.version ?? ''}\n${lines.join('\n')}`;
 }
 if (ONLY !== 'walls') {
-  const man = { manifest_version: 1, id: 'saver', name: 'Saver', version: '1.0.0', description: 'Saves a file.', author: { name: 'Check' }, license: 'MIT', view: { entry_point: 'v.html', scope: 'board' } };
+  const man = { manifest_version: 1, id: 'saver', name: 'Saver', version: '1.0.0', description: 'Saves a file.', author: { name: 'Check' }, license: 'MIT', sites: ['example.com'], view: { entry_point: 'v.html', scope: 'board' } };
   const given = await post('/api/addons/file', { files: { 'addon.json': Buffer.from(JSON.stringify(man)).toString('base64'), 'v.html': Buffer.from(SAVER).toString('base64') } });
   const a = given.file ? await post('/api/addons/add', { host_id: 'mac', file: given.file }) : given;
   if (a.error || !given.file) { red++; console.log(`  ✗ the add-on that saves was not added: ${JSON.stringify(a)}`); }

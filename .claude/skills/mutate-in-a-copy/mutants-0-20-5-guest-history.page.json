@@ -1,0 +1,7 @@
+[
+  ["a guest is offered History", "src/ui/floor.js", "$('history').hidden = !floorRead || floor.viewer?.role === 'guest';", "$('history').hidden = !floorRead;"],
+  ["hidden, and drawn all the same", "src/ui/styles.css", "#history[hidden] { display: none; }", ""],
+  ["the owner loses History too", "src/ui/floor.js", "$('history').hidden = !floorRead || floor.viewer?.role === 'guest';", "$('history').hidden = true;"],
+  ["a guest sees History until the first floor answer", "src/ui/index.html", "id=\"history\" data-act=\"history\" hidden", "id=\"history\" data-act=\"history\""],
+  ["a guest sees History in the draw before the first floor answer", "src/ui/floor.js", "$('history').hidden = !floorRead || floor.viewer?.role === 'guest';", "$('history').hidden = floor.viewer?.role === 'guest';"]
+]

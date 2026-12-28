@@ -38,12 +38,16 @@
  *    naming the real host.
  *
  * 4. A file is the person's too, so `save` is guarded like `open`: only
- *    while a press is fresh, one of three plain types, 4 MB at most, and one
- *    a second. No browser asks for a press before a download this page
- *    starts, and one press is good for five seconds of them (ten files,
- *    measured in Chromium, WebKit and Firefox), so both limits are only
- *    here. The name is the view's word and is cleaned, and its ending is
- *    the type's: a browser keeps `run.command` as it was sent.
+ *    while a press is fresh, one of three plain types and 4 MB at most. No
+ *    browser asks for a press before a download this page starts, so the
+ *    limits are only here. The name is the view's word and is cleaned, and
+ *    its ending is the type's: a browser keeps `run.command` as it was sent.
+ *
+ * 5. One press brings one file, and one link. A browser calls a press fresh
+ *    for five seconds and cannot say it is the same one, so a view that went
+ *    on asking had five save dialogs from it (Jira OR-138). The presses are
+ *    counted by a script of this page's at the head of the view's own
+ *    document (HEAR), and `paid` spends them.
  *
  * Anything else a view sends is ignored. The one message that reads the
  * board is `read`, and only what the person was told of on the Add screen:
@@ -65,6 +69,8 @@
   const CALLS_WAITING = 100;
   /** The frame has this long to say `ready` before the window says it isn't answering. */
   const READY_MS = 10_000;
+  /** How long the board may take to answer a read: POLL_TIMEOUT_MS of the page's own polls (app.js), which this script cannot share. */
+  const READ_MS = 8000;
   /** All an add-on may keep on the board, in bytes (contract, "storage"): one value over it is not sent. */
   const KEEP_MOST = 1024 * 1024;
   /** What a view may have saved, and the ending each type's file gets. */
@@ -73,10 +79,12 @@
   const SAVE_MOST = 4 * 1024 * 1024;
   /** One file in this long; what comes sooner is dropped. */
   const SAVE_EVERY_MS = 1000;
+  /** Longer than any browser calls a press fresh (5 s in all three): a fresh one this long after a file or a link is another press. */
+  const PRESS_MS = 5250;
   /** The most of a view's name for a file that is kept, in bytes, before its ending. A disk stops at 255, and past it the desktop app saved nothing and said nothing. */
   const NAME_MOST = 120;
   /** Names Windows keeps for itself, whatever follows their first dot. */
-  const NOT_A_NAME = /^(con|nul|prn|aux|com[1-9]|lpt[1-9])(?=\.|$)/i;
+  const NOT_A_NAME = /^(con|nul|prn|aux|conin\$|conout\$|(?:com|lpt)[0-9¹²³])(?= *(?:\.|$))/i;
   /** The spinner is drawn only for a load slower than this. */
   const SPIN_MS = 400;
 
@@ -96,8 +104,12 @@
     unheard: null,    // { act, text }: the line under a cover's button for a press that was not taken (Try again, Turn on)
     checking: null,   // when the state was first read as checking
     slow: false,      // SPIN_MS passed with no word
+    gone: false,      // the board has no add-on of this id, or no longer
+    told: null,       // the floors the view was last told of
     loading: false,   // the view is being fetched
     ask: null,        // { url, host }: a link to a host the add-on did not name
+    word: null,       // what this frame's presses are said with (HEAR)
+    pressed: { open: [], save: [] }, // when each press in the view came that has brought no link, and no file, yet
     busy: false,      // a cover's own action is under way
     remote: null,     // whether this page is seen through the service; read only for one that is not signed in (seenFrom)
     timers: [],
@@ -107,7 +119,7 @@
 
   /* ---------- reading the board ---------- */
 
-  async function getJson(path, signal) {
+  async function getJson(path, signal = AbortSignal.timeout(READ_MS)) {
     const res = await fetch(path, { cache: 'no-store', signal });
     const json = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, json };
@@ -125,21 +137,37 @@
    * refused) changes nothing: what is drawn stays until the board says.
    */
   let reading = null;
+  let more = false;
+  let missed = false; // the last read got no answer: the clock below asks again soon
+  /** Asked while a read is out, it reads once more after it: that answer may be older than what this was asked for. */
   function readRow() {
-    reading ??= (async () => {
-      try {
-        const r = await getJson('./api/addons');
-        if (!r.ok || !Array.isArray(r.json.addons)) return;
-        const row = r.json.addons.find((a) => a.id === ID) ?? null;
-        if (!row) { window.close(); return; }
-        st.row = row;
-        // When it was first seen checking: its line is drawn a second later, and nothing else would draw it then.
-        if (row.state?.code !== 'checking') st.checking = null;
-        else if (st.checking === null) { st.checking = Date.now(); setTimeout(draw, 1000); }
-        draw();
-      } catch { /* the board is away: the next read says */ } finally { reading = null; }
-    })();
+    if (reading) { more = true; return reading; }
+    reading = (async () => { do { more = false; await readOnce(); } while (more); reading = null; })();
     return reading;
+  }
+  async function readOnce() {
+    missed = true;
+    try {
+      const r = await getJson('./api/addons');
+      if (!r.ok || !Array.isArray(r.json.addons)) return;
+      missed = false;
+      const row = r.json.addons.find((a) => a.id === ID) ?? null;
+      if (!row) {
+        // Only a window a page opened can be closed by it: any other is left with no view in it.
+        dropFrame();
+        st.gone = true;
+        st.row ??= { id: ID, name: ID };
+        draw();
+        window.close();
+        return;
+      }
+      if (st.gone) { st.gone = false; dropFrame(); }
+      st.row = row;
+      // When it was first seen checking: its line is drawn a second later, and nothing else would draw it then.
+      if (row.state?.code !== 'checking') st.checking = null;
+      else if (st.checking === null) { st.checking = Date.now(); setTimeout(draw, 1000); }
+      draw();
+    } catch { /* the board is away: the next read says */ }
   }
 
   /* ---------- what is drawn ---------- */
@@ -182,6 +210,7 @@
     if (!r) return null;
     const s = r.state ?? {};
     const name = r.name;
+    if (st.gone) return { line: `${name} is off.`, act: 'settings', word: 'Open Settings' };
     if (s.code === 'off') return { line: `${name} is off.`, act: 'on', word: 'Turn on' };
     if (s.code === 'needs_board') return { line: `${name} needs Orchestratinator ${ver(s.needs)}.`, act: 'settings', word: 'Open Settings' };
     if (s.code === 'host_old') return { line: `${r.computer} needs an update.`, act: 'settings', word: 'Open Settings' };
@@ -229,13 +258,24 @@
     return null;
   }
 
-  const floorsOf = () => (st.row?.view?.scope === 'floor' ? st.init?.floors ?? [] : []);
+  const floorsOf = () => (st.gone ? [] : st.row?.view_floors ?? []);
   const floorNameOf = (id) => floorsOf().find((f) => f.id === id)?.name ?? null;
 
   function tile(row) {
     return row?.icon
       ? `<span class="ao-ic"><img src="${esc(row.icon)}" alt=""></span>`
       : `<span class="ao-ic">${esc([...String(row?.name ?? '')][0] ?? '')}</span>`;
+  }
+
+  /** What a frame is made from: another version, or the same one with another view in it, is another frame. */
+  const viewOf = (r) => `${r?.version} ${r?.view_is}`;
+
+  /** The floor shown is one the add-on is on, and the view is told when they change under it. */
+  function keepFloors() {
+    const floors = floorsOf();
+    if (!floors.some((f) => f.id === st.floor)) st.floor = floors[0]?.id ?? null;
+    const now = JSON.stringify(floors);
+    if (st.ready && st.told !== null && st.told !== now) { st.told = now; tell('floor', { floor: st.floor, floors }); }
   }
 
   function draw() {
@@ -249,11 +289,13 @@
     // not restart a view the person was using.
     //
     // Nor has one whose files are gone (`missing`), or whose version is no
-    // longer the one this frame was made from (an update, or added again):
+    // longer the one this frame was made from (an update, or added again,
+    // which an author does with the version as it was):
     // what the board holds now is another view, and the old one went on
     // running in this window, over the new one's tools, until it was closed.
-    const other = st.madeFor !== null && r.version !== st.madeFor;
-    if (st.frame && (['off', 'needs_board', 'missing'].includes(r.state?.code) || other)) dropFrame();
+    const other = st.madeFor !== null && viewOf(r) !== st.madeFor;
+    if (st.frame && (st.gone || ['off', 'needs_board', 'missing'].includes(r.state?.code) || other)) dropFrame();
+    keepFloors();
     // The title is the page's, never the add-on's: the app's bell panel lists
     // this window by it, as "Meetings" and "Meeting room · <floor>" are.
     const fname = st.floor ? floorNameOf(st.floor) : null;
@@ -265,12 +307,14 @@
     const barSig = JSON.stringify([r.name, r.icon, st.ask, line, floors.length >= 2 ? [floors, st.floor] : null]);
     if (barSig !== st.barSig) {
       st.barSig = barSig;
+      const picking = document.activeElement?.id === 'vw-floor';
       // The link question takes the line's place, and the picker's, while it stands.
       bar.innerHTML = `${tile(r)}<b title="${esc(r.name)}">${esc(r.name)}</b>${st.ask
         ? `<span class="vw-asks"><span class="vw-ask" id="vw-ask">Open ${esc(st.ask.host)}?</span><button type="button" class="btn" id="vw-ask-no">Cancel</button><button type="button" class="btn primary" id="vw-ask-yes">Open</button></span>`
         : `${line ? `<span class="vw-line" id="vw-line">${esc(line)}</span>` : ''}${floors.length >= 2
           ? `<select class="input" id="vw-floor" aria-label="Floor">${floors.map((f) => `<option value="${esc(f.id)}"${f.id === st.floor ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>`
           : ''}`}`;
+      if (picking) $('vw-floor')?.focus();
     }
 
     const cover = coverOf();
@@ -320,23 +364,60 @@
     st.silent = false;
     st.slow = false;
     st.ask = null;
+    st.told = null;
+    st.word = null;
+    st.pressed = { open: [], save: [] };
     // What the old frame asked for is nobody's now: a result is posted only
     // to the frame that asked (settle), and what waits is not sent at all.
     calls.waiting.length = 0;
   }
 
+  /**
+   * Tells this page of each press in the view: a mouse down, a finger or a
+   * pen up, a key down; and of a key still held. It stands before the author's first byte, so
+   * what it reads with is the browser's own (a view can change every one of
+   * these afterwards), and it takes itself out of the document, so `word`,
+   * which this page believes a press by, is nowhere a view can read it. By
+   * the frame's own message and not a port of its own: only messages from
+   * one window keep their order, and a press has to be here before the save
+   * it is for.
+   */
+  const HEAR = (word) => `<script>(() => { 'use strict';
+const page = parent; const { apply } = Reflect;
+const own = (of, k) => Object.getOwnPropertyDescriptor(of.prototype, k).get;
+const mouse = own(PointerEvent, 'pointerType'), again = own(KeyboardEvent, 'repeat');
+const say = (held) => page.postMessage({ orch: 1, type: 'press', word: '${word}', held: held === true }, '*');
+addEventListener('pointerdown', (e) => { if (e.isTrusted && apply(mouse, e, []) === 'mouse') say(); }, true);
+addEventListener('pointerup', (e) => { if (e.isTrusted && apply(mouse, e, []) !== 'mouse') say(); }, true);
+addEventListener('keydown', (e) => { if (e.isTrusted) say(apply(again, e, [])); }, true);
+document.currentScript.remove(); })()</script>`;
+
+  const spentAt = { open: -Infinity, save: -Infinity };
+  /**
+   * Whether a fresh press is still unspent on `what`. One HEAR cannot see (a
+   * screen reader's, or in a view that wrote its document over again) counts
+   * once the last one spent can no longer be the fresh one.
+   */
+  const paid = (what) => {
+    const now = performance.now();
+    st.pressed[what] = st.pressed[what].filter((at) => now - at < PRESS_MS);
+    return st.pressed[what].length > 0 || now - spentAt[what] > PRESS_MS;
+  };
+  /** The oldest goes first: a view may take a second or two over each, and two presses are two files. */
+  const spend = (what) => { st.pressed[what].shift(); spentAt[what] = performance.now(); };
+  // A press on this page's own bar or cover is not one in the view, and the browser calls both fresh.
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(type, () => { st.pressed = { open: [], save: [] }; spend('open'); spend('save'); }, true);
+
   async function loadView() {
     st.loading = true;
     st.timers.push(setTimeout(() => { st.slow = true; draw(); }, SPIN_MS));
     try {
-      const r = await getJson(`./api/addons/view?id=${encodeURIComponent(ID)}`);
+      const r = await getJson(`./api/addons/view?id=${encodeURIComponent(ID)}`, AbortSignal.timeout(READY_MS));
       // No such view: removed (the list says so, and the window closes), or
       // an add-on that has none. Not asked for again by itself.
       if (r.status === 404) await readRow();
       if (!r.ok || typeof r.json.html !== 'string') throw new Error('view');
       st.init = r.json.init ?? {};
-      const floors = floorsOf();
-      if (!floors.some((f) => f.id === st.floor)) st.floor = floors.some((f) => f.id === st.init.floor) ? st.init.floor : floors[0]?.id ?? null;
       const frame = document.createElement('iframe');
       frame.className = 'vw-frame under';
       frame.id = 'vw-frame';
@@ -356,12 +437,14 @@
         st.silent = true;
         draw();
       });
-      frame.srcdoc = r.json.html;
+      st.word = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+      // After the board's own policy (VIEW_CSP in src/addons.js), before the author's first byte.
+      frame.srcdoc = r.json.html.replace(/^<!doctype html><meta [^>]*>/i, (d) => d + HEAR(st.word));
       st.frame = frame;
       // By the row's word, not the answer's: the two are read at different
       // moments, and a frame checked against a version its row has not
       // reached yet would be dropped and made again until it had.
-      st.madeFor = st.row?.version ?? null;
+      st.madeFor = viewOf(st.row);
       body.prepend(frame);
       st.timers.push(setTimeout(() => { if (!st.ready) { st.silent = true; draw(); } }, READY_MS));
     } catch {
@@ -514,6 +597,8 @@
     // for it.) A `call` under a cover is still answered, by the board's
     // own state.
     if (coverOf()) return;
+    // The one being asked about stays: its host was read, and Open is under the pointer.
+    if (st.ask) return;
     let url;
     try { url = new URL(typeof m.url === 'string' ? m.url : ''); } catch { return; }
     if (url.protocol !== 'https:' || !url.hostname) return;
@@ -523,7 +608,8 @@
     // cannot say, there is no press to go on, so every link asks: the
     // person's press on Open in the board's own bar is then the press.
     const ua = navigator.userActivation;
-    if (ua && !ua.isActive) return;
+    if (ua && (!ua.isActive || !paid('open'))) return;
+    spend('open');
     const host = url.hostname.toLowerCase();
     if (ua && named(host)) { leave(url.href); return; }
     st.ask = { url: url.href, host };
@@ -539,15 +625,17 @@
 
   /**
    * A plain file name for what a view called its file, ending as its type
-   * does. A slash is a space, as any white space is; control characters and
-   * the ones that turn the direction of writing are dropped (they can make
-   * one ending read as another), and so are dots at the start. A name
+   * does. A slash is a space, as any white space is, and so is what Windows
+   * takes in no name (: * ? " < > |); control characters and the ones that
+   * show nothing or turn the direction of writing are dropped (they can make
+   * one ending read as another), and so are dots at the start. A joiner
+   * inside a Persian word goes too: Chromium writes _ for one it is given. A name
    * Windows keeps for itself gets a _ before it. With nothing left, the
    * add-on's own name.
    */
   function fileName(name, ending) {
     const tidy = (s) => {
-      const t = String(typeof s === 'string' ? s : '').replace(/[\s/\\]+/g, ' ').replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, '').trim();
+      const t = String(typeof s === 'string' ? s : '').replace(/[\s/\\:*?"<>|]+/g, ' ').replace(/[\p{Cc}\p{Cs}\p{Cf}]/gu, '').trim();
       const own = t.toLowerCase().endsWith(`.${ending}`) ? t.slice(0, -ending.length - 1) : t;
       let kept = '';
       let size = 0;
@@ -567,11 +655,11 @@
     if (coverOf() || !navigator.userActivation?.isActive) return;
     const ending = SAVE_AS.get(m.mime);
     if (!ending || typeof m.text !== 'string') return;
-    // A press is not used up by a download, and a second one within its five
-    // seconds cannot be told from the first: so the limit is a time.
-    if (performance.now() - savedAt < SAVE_EVERY_MS) return;
+    // Two presses inside a second are one double click.
+    if (!paid('save') || performance.now() - savedAt < SAVE_EVERY_MS) return;
     const file = new Blob([m.text], { type: m.mime });
     if (file.size > SAVE_MOST) return;
+    spend('save');
     savedAt = performance.now();
     const url = URL.createObjectURL(file);
     const a = document.createElement('a');
@@ -606,8 +694,15 @@
         // What this board lets this add-on do beside its tools: a view asks here, and not by the board's version.
         can: Array.isArray(r.can) ? r.can : [],
       });
+      st.told = JSON.stringify(floorsOf());
       draw();
-    } else if (m.type === 'call' || m.type === 'read' || m.type === 'store') onAsk(m, e.source);
+    } else if (m.type === 'press') {
+      if (m.word !== st.word) return;
+      // A key held is one press, and the browser calls it fresh for as long: `paid`'s time starts over.
+      if (m.held) spentAt.open = spentAt.save = performance.now();
+      else for (const l of Object.values(st.pressed)) l.push(performance.now());
+    }
+    else if (m.type === 'call' || m.type === 'read' || m.type === 'store') onAsk(m, e.source);
     else if (m.type === 'open') onOpen(m);
     else if (m.type === 'save') onSave(m);
     // Any other type is ignored (contract, "envelope").
@@ -693,7 +788,7 @@
   let lastRead = 0;
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    const calm = st.row?.state?.code === 'ok' && !coverOf();
+    const calm = !missed && st.row?.state?.code === 'ok' && !coverOf();
     if (Date.now() - lastRead < (calm ? 30_000 : 5_000)) return;
     lastRead = Date.now();
     readRow();
