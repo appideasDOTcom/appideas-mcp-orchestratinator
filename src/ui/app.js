@@ -4722,9 +4722,10 @@ function aoHush() {
 const AO_CONFIRM_MS = 600;
 
 function aoClick(e) {
-  // Not at a press on a box: the draw would put the box back before its own
-  // change is read, and the press did nothing (aoChange does it instead).
-  if (!(e.target.tagName === 'INPUT' && (e.target.type === 'checkbox' || e.target.type === 'radio'))) aoHush();
+  // Not at a press on a box of its own: the draw would put the box back
+  // before its change is read, and the press did nothing (aoChange does it
+  // instead). Any other box, Auto-refresh's, says nothing there.
+  if (!(e.target.type === 'checkbox' && e.target.dataset.ao)) aoHush();
   const b = e.target.closest('[data-ao]');
   if (!b || b.disabled) return;
   const d = b.dataset;

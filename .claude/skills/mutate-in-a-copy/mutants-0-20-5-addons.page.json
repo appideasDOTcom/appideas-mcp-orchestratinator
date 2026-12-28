@@ -1,0 +1,9 @@
+[
+  ["a press on a box is undone by a draw", "src/ui/app.js", "if (!(e.target.type === 'checkbox' && e.target.dataset.ao)) aoHush();", "aoHush();"],
+  ["any box keeps the line", "src/ui/app.js", "if (!(e.target.type === 'checkbox' && e.target.dataset.ao)) aoHush();", "if (e.target.type !== 'checkbox') aoHush();"],
+  ["the box is not put back as it was pressed", "src/ui/app.js", "if (t.type === 'checkbox') { const on = t.checked; aoHush(); t.checked = on; }", "if (t.type === 'checkbox') { aoHush(); }"],
+  ["the second press of a double one removes", "src/ui/app.js", "if (performance.now() - (ao.confirmAt ?? 0) >= AO_CONFIRM_MS) aoRemove(d.id); break;", "aoRemove(d.id); break;"],
+  ["a request waits for good", "src/ui/app.js", "signal: aoLimit(signal) });", "signal });"],
+  ["the list is waited for without end", "src/ui/app.js", "{ cache: 'no-store', signal: AbortSignal.timeout(AO_LIST_MS) }", "{ cache: 'no-store' }"],
+  ["an author's address is a link whatever it is", "src/ui/app.js", "link && https(a.url) ?", "link && a.url ?"]
+]

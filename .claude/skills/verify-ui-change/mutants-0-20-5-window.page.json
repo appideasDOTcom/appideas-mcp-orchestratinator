@@ -1,0 +1,15 @@
+[
+  ["the view is not told of its new floors", "src/ui/addon.js", "st.told = now; tell('floor', { floor: st.floor, floors });", "st.told = now;"],
+  ["a floor that is gone stays the one shown", "src/ui/addon.js", "    if (!floors.some((f) => f.id === st.floor)) st.floor = floors[0]?.id ?? null;\n", ""],
+  ["the keyboard falls off the picker", "src/ui/addon.js", "      if (picking) $('vw-floor')?.focus();\n", ""],
+  ["another link takes the question's place", "src/ui/addon.js", "    if (st.ask) return;\n", ""],
+  ["a long host is cut at its end", "src/ui/styles.css", ".vw-ask { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }", ".vw-ask { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }"],
+  ["the bar does not grow with its question", "src/ui/styles.css", ".vw-bar:has(.vw-asks) { height: auto; min-height: 40px; padding-block: 5px; }\n", ""],
+  ["the same version again is the same view", "src/ui/addon.js", "`${r?.version} ${r?.view_is}`", "`${r?.version}`"],
+  ["the board says no word for the view's text", "src/addons.js", "view_is: createHash('sha256').update(text).digest('hex').slice(0, 16)", "view_is: ''"],
+  ["a read of the board has no limit", "src/ui/addon.js", "async function getJson(path, signal = AbortSignal.timeout(READ_MS)) {", "async function getJson(path, signal) {"],
+  ["the view's own fetch has no limit", "src/ui/addon.js", ", AbortSignal.timeout(READY_MS));", ", null);"],
+  ["a removed add-on's window says nothing", "src/ui/addon.js", "    if (st.gone) return { line: `${name} is off.`, act: 'settings', word: 'Open Settings' };\n", ""],
+  ["an unknown add-on is a blank page", "src/ui/addon.js", "st.row ??= { id: ID, name: ID };", ""],
+  ["added once more, it stays gone", "src/ui/addon.js", "if (st.gone) { st.gone = false; dropFrame(); }", ""]
+]

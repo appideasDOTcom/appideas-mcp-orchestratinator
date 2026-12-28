@@ -410,18 +410,28 @@ await m.waitFor(`!document.querySelector('.m-part[data-for-agent="bo"]').classLi
 // Jira OR-194: a box that narrowed with its state word put the next agent's ✕ under a press on its name.
 ok(await m.evalJs(placed) === placedWorking, 'Bo goes from working to idle, and no box and no button in the row has moved', `${placedWorking} → ${await m.evalJs(placed)}`);
 const movedBy = JSON.parse(await m.evalJs(`(() => {
-  // Every word, "hidden", and every badge, put on Bo's box one after another and read before the page draws again.
+  // Every state word and every badge, put on Bo's box one after another and read before the page draws again.
   const all = () => ${placed};
-  const box = document.querySelector('.m-part[data-for-agent="bo"]'); const html = box.innerHTML; const cls = box.className; const was = all(); const moved = [];
+  const box = document.querySelector('.m-part[data-for-agent="bo"]'); const own = box.innerHTML;
+  // With a name long enough that its row, and not the badges', is what the box is as wide as.
+  box.querySelector('.m-row-name b').textContent = 'Orchestratinator Desktop Dev';
+  const html = box.innerHTML; const cls = box.className; const was = all(); const moved = [];
   const as = (name, fn) => { fn(); if (all() !== was) moved.push(name); box.innerHTML = html; box.className = cls; };
   for (const [w, c] of [['needs you', 's-needs-you'], ['working', 's-working'], ['idle', 's-here'], ['waiting', 's-here'], ['away', 's-away'], ['reopening…', 's-away']]) as(w, () => { box.className = 'm-part ' + c; box.querySelector('.m-state').textContent = w; });
-  as('hidden', () => { box.classList.add('m-off'); box.querySelector('.m-state').insertAdjacentHTML('afterend', '<span class="m-off-word">hidden</span>'); });
   const pill = (c, t) => '<button type="button" class="m-pill m-pill-' + c + '">' + t + '</button>';
   for (const [n, l] of [['unread', pill('unread', '✉ 3')], ['three badges', pill('unread', '✉ 128') + pill('tasks', '☰ 12') + pill('claimed', '☑ 2')], ['claimed', pill('claimed', '☑ 1')]]) as(n, () => { box.querySelectorAll('.m-pill').forEach((x) => x.remove()); box.querySelector('.m-row-badges').insertAdjacentHTML('afterbegin', l); });
   as('no badge', () => box.querySelectorAll('.m-pill').forEach((x) => x.remove()));
-  return JSON.stringify({ moved, back: all() === was });
+  const back = all() === was; box.innerHTML = own;
+  // Its own name again, and every badge it can have: how wide a short-named agent's box is.
+  box.querySelectorAll('.m-pill').forEach((x) => x.remove()); box.querySelector('.m-row-badges').insertAdjacentHTML('afterbegin', pill('unread', '✉ 128') + pill('tasks', '☰ 12') + pill('claimed', '☑ 2'));
+  const wide = Math.round(box.getBoundingClientRect().width);
+  const cut = [...box.querySelectorAll('.m-pill')].filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent);
+  box.innerHTML = own;
+  return JSON.stringify({ moved, back, wide, cut });
 })()`));
-ok(!movedBy.moved.length && movedBy.back, 'nor does any state word, "hidden" or badge on Bo\'s box move a box or a button', JSON.stringify(movedBy));
+ok(!movedBy.moved.length && movedBy.back, 'nor does any state word or badge on Bo\'s box move a box or a button', JSON.stringify(movedBy));
+ok(movedBy.wide <= 170, 'and a short name\'s box is no wider than 170px with three badges on it, so four still stand in one row', movedBy.wide);
+ok(!movedBy.cut.length, 'each of the three read whole: 128 messages, 12 tasks, 2 claimed', JSON.stringify(movedBy.cut));
 const spill = JSON.parse(await m.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part')].filter((p) => { const r = p.getBoundingClientRect(); return [...p.querySelectorAll('button, .m-state')].some((n) => { const b = n.getBoundingClientRect(); return b.right > r.right || b.bottom > r.bottom; }); }).map((p) => p.dataset.forAgent))`));
 ok(!spill.length, 'and everything in each box is inside it', JSON.stringify(spill));
 await m.press('.m-part[data-for-agent="cy"] .m-row-name b');
@@ -433,6 +443,17 @@ const iBo = now.findIndex((r) => r.body === 'bo, said meanwhile');
 const iCy = now.findIndex((r) => r.body === 'cy, said while hidden');
 ok(iCy >= 0 && iBo === iCy + 1 && iCy >= all0.length, 'and what Cy said while hidden is there now, in line: after everything before it and ahead of what Bo said next', `cy ${iCy}, bo ${iBo} of ${now.length}`);
 ok(!/hidden above/.test(await text(m, '.p-hint')), 'with nobody hidden the hint says nothing about it', await text(m, '.p-hint'));
+// Jira OR-194, by a real pointer (desktop-dev, 2026-12-27): the first press of a double one on a name put "hidden" in every
+// other box, they widened, and the second fell on the neighbour's ✕, which took it out of the room.
+const spot = async (sel) => JSON.parse(await m.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }); })()`));
+{
+  const room = JSON.stringify(await parts(m)); const still = await m.evalJs(placed); const at = await spot('.m-part[data-for-agent="cy"] .m-row-name b');
+  await m.press(at); await sleep(150);
+  const soloed = JSON.stringify(await offBoxes()); const moved = await m.evalJs(placed) !== still;
+  await m.press(at); await sleep(400);
+  ok(soloed === '["bo","dee","ed"]' && !moved, 'a press on Cy\'s name hides the other three, and no box and no button in the row has moved', `${soloed} moved ${moved}`);
+  ok(JSON.stringify(await parts(m)) === room && !(await offBoxes()).length, 'so the second press of a double one is on Cy again: everyone is shown, and nobody has left the room', JSON.stringify([await parts(m), await offBoxes()]));
+}
 await m.shot(`${shots}/meeting-shown.png`, null, { scale: 1 });
 
 console.log('\na slash command, and its receipt');
@@ -505,8 +526,17 @@ const answered = await fetch(`${base}/api/host/work?host_id=h-form&wait=0`, { he
 const ans = (answered.work ?? []).find((x) => x.kind === 'answer');
 ok(ans?.agent === 'typist' && ans?.channel === 'lab', 'Submit sends Typist\'s answers to Typist\'s window', JSON.stringify((answered.work ?? []).map((x) => [x.kind, x.agent])));
 await m.shot(`${shots}/meeting-form.png`, null, { scale: 1 });
-await m.click('.m-part[data-for-agent="typist"] [data-act="m-remove"]');
+{
+  // A double press on one ✕: the next box arrives under it, its ✕ in the same place.
+  const at = await spot('.m-part[data-for-agent="typist"] [data-act="m-remove"]');
+  await m.press(at); await sleep(150);
+  const under = await m.evalJs(`document.elementFromPoint(${at.x}, ${at.y})?.closest('.m-remove')?.closest('.m-part')?.dataset.forAgent ?? null`);
+  await m.press(at); await sleep(700);
+  const left = await parts(m);
+  ok(under === 'typist2' && !left.includes('typist') && left.includes('typist2'), 'a double press on Typist\'s ✕ takes Typist out and leaves the next one, whose ✕ is now under the pointer', JSON.stringify([under, left]));
+}
 await m.click('.m-part[data-for-agent="typist2"] [data-act="m-remove"]');
+await sleep(700);
 formSeed.kill();
 formSeed2.kill();
 
@@ -573,6 +603,18 @@ await say(m, 'after the leave');
 await m.waitFor(`[...document.querySelectorAll('#p-turns .m-msg')].some((x) => x.querySelector('.t-body')?.textContent === 'after the leave')`, { timeout: 8000 }).catch(() => {});
 msg = await msgNode(m, 'after the leave');
 ok(msg && /you → everyone \(Bo, Ed\)/i.test(msg.who), 'so the next message goes to both, as the room said it would', JSON.stringify(msg?.who));
+{
+  // The board a second behind, as through the service: taken out and added straight back, Ed was in the window and not in the record.
+  const inRecord = async () => JSON.stringify((await (await fetch(`${base}/api/floor/meetings`)).json()).rows.find((r) => r.id === roomId)?.participants.filter((p) => !p.absent).map((p) => p.agent) ?? null);
+  await m.evalJs(`(() => { const f = window.fetch; window.__fetch = f; window.__saves = 0; window.fetch = (u, o) => (/meeting\\/participants/.test(String(u?.url ?? u)) ? new Promise((r) => setTimeout(r, 1000)).then(() => { window.__saves++; return f(u, o); }) : f(u, o)); return 1; })()`);
+  await sleep(700);
+  await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]');
+  await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 900, every: 20 }).catch(() => {});
+  await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return window.__saves; })()`).then((n) => ok(n === 0, 'the fixture: Ed is added back before the board has heard he was taken out', String(n)));
+  await sleep(3500);
+  ok(await m.evalJs(`(() => { window.fetch = window.__fetch; return window.__saves; })()`) >= 1, 'the fixture: and it was told since');
+  ok(JSON.stringify(await parts(m)) === '["bo","ed"]' && await inRecord() === '["bo","ed"]', 'taken out and added straight back, Ed is in the room and in the record Resume reads', JSON.stringify([await parts(m), await inRecord()]));
+}
 
 console.log('\na second room cannot take a desk this one holds');
 const other = await open({ base: `${base}/?meeting=new&channel=lab&agents=bo,dee` });
@@ -580,13 +622,14 @@ await other.waitFor(`/is in a window already/.test(document.querySelector('#p-tu
 ok(JSON.stringify(await parts(other)) === '["dee"]' && /Bo is in a window already/.test(await text(other, '#p-turns')),
   'opened on Bo and Dee, it takes Dee and says why it has no Bo: the lock is held here', JSON.stringify(await parts(other)));
 ok(JSON.stringify(await parts(m)) === '["bo","ed"]', 'and this room still has Bo');
-await other.click('[data-act="m-end"]');
+await other.click('[data-act="m-end"]').catch(() => {});
 await sleep(800);
 await other.close().catch(() => {});
 
 console.log('\nEnd meeting');
 const totalsMid = await text(floor, '#floor-totals');
-await m.click('[data-act="m-end"]');
+// The press closes its own window, which then may never answer that it was pressed (2026-12-27, one run in six).
+await Promise.race([m.click('[data-act="m-end"]').catch(() => {}), sleep(5000)]);
 await sleep(1500);
 const still = (await targets()).filter(isMeeting);
 ok(still.length === 0, 'End meeting closes the window', still.join(', '));

@@ -650,7 +650,7 @@ ok(log.length >= 1 && log.every((s) => s.length === 1 && s[0][0] === String(E.id
 ok(await floor2.evalJs(`!!document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${E.id}"]')`), 'on the other tab as well');
 const gap = JSON.parse(await floor.evalJs('(() => { window.__gapCh?.close(); return JSON.stringify(window.__gap); })()'));
 ok(gap.n === 2 && gap.drawn != null && gap.here != null && gap.drawn < gap.here && !(await read(floor)).rooms.some((x) => x.selecting), 'the fixture held: the floor drew its rooms after each desk\'s going and before the window came back, and is not left selecting', JSON.stringify(gap));
-await E.m.click('[data-act="m-end"]');
+await E.m.click('[data-act="m-end"]').catch(() => {});
 await waited(floor, `!document.querySelector('svg.room[data-channel="lab"] .meetBox')`, 'End meeting in the room\'s own window takes the box off the floor');
 r = await read(floor);
 lab = roomOf(r);
@@ -747,7 +747,7 @@ console.log('\nBring back, pressed as a poll of the floor is on its way');
   lab = roomOf(r);
   g = boxOf(lab, G.id);
   ok(!!g && apart(deskOf(lab, 'bo').hit, g.frame) && inside(deskOf(lab, 'ed').hit, g.frame), 'and is still out after the floor\'s next read');
-  await G.m.click('[data-act="m-end"]');
+  await G.m.click('[data-act="m-end"]').catch(() => {});
   await waited(floor, `!document.querySelector('svg.room[data-channel="lab"] .meetBox')`, 'that meeting ended, the floor has no box');
 }
 

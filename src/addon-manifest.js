@@ -138,10 +138,10 @@ function remoteUrl(v, sites, local) {
   return url;
 }
 
-/** A file's name in the add-on's own folder: no folder in it, ending as `ends` says. */
+/** A file's name in the add-on's own folder: no folder in it, ending as `ends` says, and not one of a device's on Windows (`nul`, `CON.js`), which is no file there. */
 function fileName(v, what, ends) {
   if (typeof v !== 'string' || !v) return { fault: `${what} is missing.` };
-  if (v.length > LIMITS.file || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) || v.includes('..')) {
+  if (v.length > LIMITS.file || !/^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Z0-9_][A-Z0-9._-]*$/i.test(v) || v.includes('..')) {
     return { fault: `${what} is not the name of a file in the add-on's own folder.` };
   }
   if (!ends.some((e) => v.toLowerCase().endsWith(e))) return { fault: `${what} does not end in ${ends.join(', ').replace(/, ([^,]*)$/, ' or $1')}.` };

@@ -144,7 +144,7 @@ export const FETCH_MS = 30_000;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 
 /** A file's name in an add-on's folder: the archive reader's rule (NAME in host/addon-tar.js, which is another repository's file and exports none) and the validator's. */
-const fileName = (v) => typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..');
+const fileName = (v) => typeof v === 'string' && v.length <= 64 && /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Z0-9_][A-Z0-9._-]*$/i.test(v) && !v.includes('..');
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);

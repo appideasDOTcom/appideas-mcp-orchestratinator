@@ -1382,7 +1382,7 @@ await waitFor(() => studio.reported('opening-every', mark).length === 1, 'the vi
 for (const [state, said] of [[{ code: 'needs_setting', field: 'token' }, 'Jira needs its API token.'], [{ code: 'refused', field: 'token' }, "Jira's API token was refused."]]) {
   await studio.says('jira', state);
   await coverIs(w, said);
-  // A press in the window, on its bar: for some seconds the browser counts the page as pressed, which is all a link needs when no cover is up.
+  // A press in the window, on its bar: for some seconds the browser counts the page as pressed.
   await w.press('#vw-bar');
   await sleep(1500);
   eq([await J(w, 'window.__left'), await has(w, '#vw-ask'), await has(w, '#vw-frame')], [[], false, true],
@@ -1391,8 +1391,12 @@ for (const [state, said] of [[{ code: 'needs_setting', field: 'token' }, 'Jira n
 await studio.says('jira', { code: 'ok' });
 await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the cover lifts');
 await w.press('#vw-bar');
-await until(w, `window.__left.length > 0 && !!document.querySelector('#vw-ask')`, 'with the cover gone the view\'s messages are acted on', 15000);
-eq([[...new Set(await J(w, 'window.__left'))], await text(w, '#vw-ask')], [[NAMED], 'Open other.localhost?'], 'with the cover gone the same messages are acted on: its named site is opened, and the other one is asked about in the bar');
+await sleep(1000);
+eq([await J(w, 'window.__left'), await has(w, '#vw-ask')], [[], false], 'nor with the cover gone: a press on the board\'s own bar is none in the view');
+await w.press({ x: 500, y: 450 });
+await until(w, `window.__left.length > 0`, 'after a press in the view its messages are acted on', 15000);
+await sleep(1000);
+eq([await J(w, 'window.__left'), await has(w, '#vw-ask')], [[NAMED], false], 'after a press in the view the same messages are acted on, and one press is one link: its named site is opened once, and the other is not asked about');
 mark = studio.reports.length;
 studio.order({ do: 'open-stop' });
 await waitFor(() => studio.reported('open-stopped', mark).length === 1, 'the view stops asking', 20000);
@@ -4170,6 +4174,32 @@ if (PART('press')) {
   await waitFor(async () => (await rowOf('trello')).floors.length === 3, 'the board has the floor', 5000).catch(() => {});
   eq([(await rowOf('trello')).floors.slice().sort(), await b.evalJs(`document.querySelector('#ao-fl-trello input[data-floor="mobile-app"]').checked`)], [['docs-site', 'mobile-app', 'site-rebuild'], true], 'and so does a floor\'s box, pressed while another line stands');
 
+  // The same by the floor's name beside the box, and a line put away by a box that is not an add-on's.
+  await answerNext(b, '/api\\/addons\\/set/', 500, {});
+  await b.press('#ao-sw-trello');
+  await noteIs(b, 'trello', null, 'Not saved. Try again.');
+  await b.evalJs(`document.querySelector('#ao-fl-trello input[data-floor="mobile-app"]').closest('label').scrollIntoView({ block: 'center' })`);
+  await settle(b);
+  const words = await J(b, `(() => { const l = document.querySelector('#ao-fl-trello input[data-floor="mobile-app"]').closest('label'); const r = document.createRange(); r.selectNodeContents(l); const i = l.querySelector('input').getBoundingClientRect(); const q = r.getBoundingClientRect(); return [(i.right + q.right) / 2, (q.top + q.bottom) / 2]; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await b.cmd('Input.dispatchMouseEvent', { type, x: words[0], y: words[1], button: 'left', clickCount: 1 });
+  await waitFor(async () => (await rowOf('trello')).floors.length === 2, 'the board has it off that floor', 5000).catch(() => {});
+  eq([(await rowOf('trello')).floors.slice().sort(), await has(b, '#ao-note-trello')], [['docs-site', 'site-rebuild'], false], 'and so does a press on a floor\'s name, beside its box');
+  await answerNext(b, '/api\\/addons\\/set/', 500, {});
+  await b.press('#ao-sw-trello');
+  await noteIs(b, 'trello', null, 'Not saved. Try again.');
+  const was = await b.evalJs(`document.querySelector('#autorefresh').checked`);
+  await pressed(b, '#autorefresh');
+  await until(b, `!document.querySelector('#ao-note-trello')`, 'the line is gone', 4000).catch(() => {});
+  eq([await has(b, '#ao-note-trello'), await b.evalJs(`document.querySelector('#autorefresh').checked`) !== was], [false, true], 'and a press on a box that is not an add-on\'s puts the line away and is taken');
+  await pressed(b, '#autorefresh');
+
+  // A change whose answer never comes: a computer that slept between the two, a hop that lost it. The page's own limit is 60 s, here 1.5 s.
+  await b.evalJs(`(() => { const t = AbortSignal.timeout; AbortSignal.timeout = (ms) => { window.__limit = ms; return t.call(AbortSignal, ms >= 60000 ? 1500 : ms); }; window.__fetch = window.fetch; window.fetch = function (u, o) { return /api\\/addons\\/set/.test(String(u)) ? new Promise((yes, no) => { o?.signal?.addEventListener('abort', () => no(o.signal.reason)); }) : window.__fetch.call(this, u, o); }; window.__unhang = () => { AbortSignal.timeout = t; window.fetch = window.__fetch; }; return 'ok'; })()`);
+  await b.press('#ao-sw-trello');
+  await noteIs(b, 'trello', null, 'Not saved. Try again.', 8000).catch(() => {});
+  eq([await text(b, '#ao-note-trello'), await b.evalJs(`document.querySelector('#ao-sw-trello').checked`), (await rowOf('trello')).on], ['Not saved. Try again.', true, true], 'a change that is never answered is given up after a minute: "Not saved. Try again.", and the switch is back where the board has it');
+  await b.evalJs(`window.__unhang(); 'ok'`);
+
   // Remove, pressed twice as a double press is: Confirm is drawn where it was.
   await b.evalJs(`document.querySelector('#ao-rm-trello').scrollIntoView({ block: 'center' })`);
   await settle(b);
@@ -4205,6 +4235,129 @@ if (PART('press')) {
   await until(b, `!!document.querySelector('#al-state[data-state="unreachable"]')`, 'given up', 24000).catch(() => {});
   eq([wait[0] !== 'unreachable', await listState(b)], [true, ['unreachable', "Can't reach the list.", 'Try again', false]], 'a list that never answers is not waited for past 15 s: "Can\'t reach the list." with Try again, as for any it cannot reach');
   await b.close();
+}
+
+/* =====================================================================
+ * The window itself, while what it was opened on changes (0.20.5): its
+ * floors, its files, the add-on taken away, a board that does not answer;
+ * and the bar's question.
+ * ===================================================================== */
+
+if (PART('window')) {
+  console.log('\nthe window, while its add-on changes under it');
+  await fresh();
+  // It says back all it is told, and does what the check tells it: at once, or on its next press.
+  const TELLER = (word) => `<meta charset="utf-8"><body style="margin:0"><button id="b" style="width:100vw;height:100vh">${word}</button><script>
+const say = (m) => parent.postMessage({ orch: 1, ...m }, '*'); let next = [];
+b.onclick = () => { for (const m of next) setTimeout(() => say(m), m.at || 0); next = []; };
+addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.now) m.now.forEach(say); else if (m.press) next = m.press; else say({ type: 'told', word: '${word}', told: m }); });
+say({ type: 'ready', api: 1 });
+</script>`;
+  const TOLD = `window.__told = []; addEventListener('message', (e) => { if (e.data?.type === 'told') window.__told.push(e.data); });
+(() => { const f = window.fetch; window.__calls = []; window.__hang = null; window.__hung = 0;
+  window.fetch = function (u, o) { const s = String(u && u.url ? u.url : u); if (/addons\\/call$/.test(s)) window.__calls.push(JSON.parse(o.body).floor ?? null);
+    if (window.__hang && new RegExp(window.__hang).test(s)) { window.__hang = null; window.__hung++; return new Promise((_, no) => o?.signal?.addEventListener('abort', () => no(new DOMException('stopped', 'TimeoutError')))); }
+    return f.call(this, u, o); }; })()`;
+  const PANES = (view) => ({ manifest: { manifest_version: 1, id: 'panes', name: 'Panes', version: '1.0.0', description: 'Shows a floor.', author: { name: 'APPideas' }, server: { type: 'node', entry_point: 'connector.js', tools: ['hold'] }, view: { entry_point: 'view.html', scope: 'floor' } }, view });
+  const give = async (what, more = {}) => {
+    const files = Object.fromEntries(Object.entries(filesOf(what)).map(([n, t]) => [n, Buffer.from(t).toString('base64')]));
+    const f = await api(`/api/addons/file${more.again ? '?again=panes' : ''}`, { files });
+    const ad = await api('/api/addons/add', { host_id: 'studio', file: f.body.file, floors: ['docs-site', 'site-rebuild'], ...more });
+    if (ad.status !== 200) throw new Error(`Panes was not added: ${JSON.stringify([f.body, ad.body])}`);
+  };
+  await give(PANES(TELLER('one')));
+  const w = await hooked({ base: `${base}/addon?id=panes` }, TOLD);
+  const shown = (p = w) => until(p, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under') && window.__told.length > 0`, 'the view is shown', 20000);
+  const view = (m) => w.evalJs(`document.querySelector('#vw-frame').contentWindow.postMessage(${JSON.stringify({ orch: 1, ...m })}, '*'); 'ok'`);
+  const picker = () => J(w, `[[...document.querySelectorAll('#vw-floor option')].map((o) => o.textContent), document.querySelector('#vw-floor')?.value ?? null, document.title]`);
+  const by = (cond, ms) => w.waitFor(cond, { timeout: ms }).then(() => true, () => false);
+  await w.resize(900, 700);
+  await shown();
+
+  // Its floors.
+  await w.evalJs(`(() => { const s = document.querySelector('#vw-floor'); s.focus(); s.value = 'site-rebuild'; s.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
+  await sleep(300);
+  eq([await picker(), await w.evalJs(`document.activeElement?.id ?? null`)], [[['docs-site', 'site-rebuild'], 'site-rebuild', 'Panes · site-rebuild'], 'vw-floor'], 'a floor chosen, the keyboard stays on the picker');
+  const floors = (f) => api('/api/addons/set', { id: 'panes', floors: f });
+  await w.evalJs(`window.__told = []; 'ok'`);
+  await floors(['data-pipeline', 'docs-site']);
+  await forward(w);
+  await by(`[...document.querySelectorAll('#vw-floor option')].some((o) => o.textContent === 'data-pipeline')`, 4000);
+  const FL = [{ id: 'data-pipeline', name: 'data-pipeline' }, { id: 'docs-site', name: 'docs-site' }];
+  const toldFloor = await J(w, `window.__told.map((x) => x.told).filter((m) => m.type === 'floor')`);
+  await view({ now: [{ type: 'call', id: 'c1', tool: 'hold', arguments: {} }] });
+  await by(`window.__calls.length > 0`, 3000);
+  const now = await picker();
+  eq([[...now[0]].sort(), now[1] === toldFloor[0]?.floor, FL.some((f) => f.id === now[1]), toldFloor.length, [...(toldFloor[0]?.floors ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1)), await J(w, 'window.__calls.at(-1)')], [['data-pipeline', 'docs-site'], true, true, 1, FL, now[1]],
+    'its floors changed in Settings: the picker has the new ones, the floor it stood on is gone and another is shown, the view is told once, and its next call is for that floor');
+  await floors([now[1]]);
+  await forward(w);
+  await by(`!document.querySelector('#vw-floor')`, 4000);
+  eq([await has(w, '#vw-floor'), await w.evalJs('document.title')], [false, `Panes · ${now[1]}`], 'and with one floor left there is nothing to pick');
+
+  // The question in the bar.
+  const LONG = 'accounts.google.com.signin-oauth-v2-identifier-continue-to-your-account.evil-elsewhere.example';
+  await view({ press: [{ type: 'open', url: `https://${LONG}/` }] });
+  await w.press({ x: 450, y: 400 });
+  await until(w, `!!document.querySelector('#vw-ask')`, 'the bar asks');
+  await w.resize(360, 700);
+  await sleep(300);
+  eq(await J(w, `(() => { const q = document.querySelector('#vw-ask'); const bar = document.querySelector('#vw-bar').getBoundingClientRect(); const t = document.createRange(); t.selectNodeContents(q); const r = t.getBoundingClientRect(); const box = q.getBoundingClientRect();
+    return [q.textContent, r.right <= box.right + 1 && box.right <= innerWidth, r.top >= bar.top && r.bottom <= bar.bottom, [...document.querySelectorAll('#vw-bar button')].every((b) => { const x = b.getBoundingClientRect(); return x.right <= innerWidth && x.bottom <= bar.bottom && x.width > 30; }), document.querySelector('#vw-frame').getBoundingClientRect().top === bar.bottom, document.documentElement.scrollWidth <= innerWidth]; })()`),
+  [`Open ${LONG}?`, true, true, true, true, true], 'a long host is there to its end in a window 360 wide, with both buttons, and the view under it');
+  await both(w, 'window-asks-long', '#vw-bar');
+  await w.resize(900, 700);
+  await sleep(5500);
+  await view({ press: [{ type: 'open', url: 'https://second.test/' }] });
+  await w.press({ x: 450, y: 400 });
+  await sleep(500);
+  eq(await text(w, '#vw-ask'), `Open ${LONG}?`, 'while it stands no other link takes its place, on a new press either');
+  await w.evalJs(`window.__again = setInterval(() => document.querySelector('#vw-frame')?.contentWindow.postMessage({ orch: 1, now: [{ type: 'open', url: 'https://third.test/' }] }, '*'), 200); 'ok'`);
+  await w.press('#vw-ask-no');
+  await sleep(2500);
+  eq(await has(w, '#vw-ask'), false, 'and answered, it is not asked again by a view that goes on sending');
+  await w.evalJs(`clearInterval(window.__again); 'ok'`);
+
+  // The same version with another view in it: an author's folder, added again.
+  await w.evalJs(`window.__told = []; 'ok'`);
+  await give(PANES(TELLER('two')), { again: true });
+  await forward(w);
+  await by(`window.__told.some((x) => x.word === 'two')`, 5000);
+  eq([await J(w, `[...new Set(window.__told.filter((x) => x.told.type === 'init').map((x) => x.word))]`), await w.evalJs(`document.querySelectorAll('#vw-frame').length`)], [['two'], 1], 'added again at the same version, the new view is the one that runs');
+
+  // A board that takes a request and never answers it.
+  await shown().catch(() => {});
+  await w.evalJs(`window.__hang = 'api/addons$'; 'ok'`);
+  await forward(w);
+  await by(`window.__hung === 1`, 3000);
+  await api('/api/addons/set', { id: 'panes', on: false });
+  eq([await by(`document.querySelector('#vw-cover .lw-empty-title')?.textContent === 'Panes is off.'`, 20000), await has(w, '#vw-frame')], [true, false], 'one read of the board that never ends does not keep the window from learning that its add-on was turned off');
+  await w.evalJs(`window.__hang = 'addons/view'; 'ok'`);
+  await api('/api/addons/set', { id: 'panes', on: true });
+  await forward(w);
+  await by(`window.__hung === 2`, 8000);
+  eq([await by(`!!document.querySelector('#vw-cover')`, 13000), await cover(w), await has(w, '#vw-wait')], [true, ["Panes isn't answering.", 'Reload'], false], 'nor does a view that never comes leave it turning: it isn\'t answering, with Reload');
+  if (await has(w, '#vw-act')) await w.press('#vw-act');
+  ok(await by(`!document.querySelector('#vw-cover') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 8000), 'which brings it');
+
+  // Taken away, in a window its page may not close.
+  const kept = await hooked({ base: `${base}/health` }, TOLD);
+  await kept.goto(`${base}/addon?id=panes`);
+  await shown(kept);
+  await kept.evalJs(`window.close = () => {}; 'ok'`); // as in a window opened by its address
+  await w.close();
+  await api('/api/addons/remove', { id: 'panes' });
+  await forward(kept);
+  await kept.waitFor(`!document.querySelector('#vw-frame')`, { timeout: 5000 }).catch(() => {});
+  eq([await has(kept, '#vw-frame'), await cover(kept)], [false, ['Panes is off.', 'Open Settings']], 'removed, its view is taken away and the window says it is off');
+  await give(PANES(TELLER('three')));
+  await forward(kept);
+  eq([await kept.waitFor(`document.querySelector('#vw-frame')?.classList.contains('under') === false`, { timeout: 8000 }).then(() => true, () => false), await has(kept, '#vw-cover')], [true, false], 'and added once more, it is back');
+  await kept.close();
+  const none = await hooked({ base: `${base}/addon?id=nobody` }, `window.close = () => {}`);
+  await sleep(1500);
+  eq([await cover(none), await has(none, '#vw-frame')], [['nobody is off.', 'Open Settings'], false], 'an address with no such add-on says the same, and is not a blank page');
+  await none.close();
 }
 
 /* =====================================================================
@@ -4260,10 +4413,13 @@ say({ type: 'ready', api: 1 });
   eq(names(await onPress([{ name: 'page.html', mime: 'text/html' }, { name: 'list.csv', mime: ['text/csv'] }, { name: 'no-type.csv', mime: null }])), [], 'a type that is not one of the three is not saved');
   eq(names(await onPress([{ name: 'number.csv', text: 7 }, { name: 'big.csv', big: 4 * 1024 * 1024 + 1 }], 1000)), [], 'nor is what is not text, nor more than 4 MB');
   const full = await onPress([{ name: 'page.html', mime: 'text/html' }, { name: 'big.csv', big: 4 * 1024 * 1024 + 1 }, { name: 'full.csv', big: 4 * 1024 * 1024 }], 1500, 1);
-  eq(full.map(([n, b]) => [n, b.length]), [['full.csv', 4 * 1024 * 1024]], '4 MB is, and one that was refused before it does not use up its second');
+  eq(full.map(([n, b]) => [n, b.length]), [['full.csv', 4 * 1024 * 1024]], '4 MB is, and one that was refused before it does not use up its press');
 
   await sleep(400);
-  eq(names(await onPress([{ name: 'a.csv' }, { name: 'b.csv' }, { name: 'c.csv', at: 300 }, { name: 'd.csv', at: 1600 }], 2400, 2)), ['a.csv', 'd.csv'], 'one a second: of four on one press, the first and the one a second later');
+  await sleep(5500); // the presses above that brought nothing are too old to count
+  // Every 400 ms until past the 5 s a browser calls one press fresh (Jira OR-138: it was a file a second).
+  eq(names(await onPress(Array.from({ length: 16 }, (_, k) => ({ name: `s${k}.csv`, at: k * 400 })), 7500, 1)), ['s0.csv'], 'one press is one file, however long the view goes on asking');
+  eq([...names(await onPress([{ name: 'first.csv' }], 1200, 1)), ...names(await onPress([{ name: 'second.csv' }], 400, 1))], ['first.csv', 'second.csv'], 'and the next press, with the last one still fresh, is the next file');
 
   const NAMED_AS = [
     [{ name: '../../up.csv' }, 'up.csv'], [{ name: 'a/b\\c.csv' }, 'a b c.csv'], [{ name: 'run.command' }, 'run.command.csv'], [{ name: 'gpj\u202Egnp\u0007.csv' }, 'gpjgnp.csv'],
@@ -4275,13 +4431,15 @@ say({ type: 'ready', api: 1 });
   // The colon in the add-on's own name is the browser's to turn into what a file may be called.
   eq(as.sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending: no path, no control or direction characters, no dot in front, 120 bytes, none that Windows keeps for itself, the add-on\'s name when nothing is left');
 
+  // The press is in the view, and the cover comes while it is fresh and has brought nothing.
+  await sleep(700);
+  await w.press({ x: 450, y: 400 });
   await h.says('saver', { code: 'not_answering' });
   await forward(w);
   await coverIs(w, 'Hours: all isn\'t answering.');
-  await tell({ every: [{ name: 'covered.csv' }] });
-  await w.press('#vw-bar');
-  await sleep(900);
-  eq([await w.evalJs('navigator.userActivation.isActive'), files()], [true, []], 'under a cover nothing is saved, though a press on the board\'s own bar is fresh');
+  await tell({ every: [{ name: 'covered.csv' }, { type: 'open', url: 'https://covered.test/' }] });
+  await sleep(500);
+  eq([await w.evalJs('navigator.userActivation.isActive'), files(), await has(w, '#vw-ask')], [true, [], false], 'under a cover nothing is saved and no link is asked about, though a press in the view is still fresh');
   await tell({ stop: true });
   await h.says('saver', null);
   await w.close();

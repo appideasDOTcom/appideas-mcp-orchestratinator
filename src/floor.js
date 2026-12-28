@@ -4065,7 +4065,18 @@ function applyHostEvent(store, live, hostId, ev) {
     if (str(ev.scope) === 'seat') store.unretireAgent(channel, agent);
     // And it is heard from again, if it was left a moment ago (ingestHookEvent).
     live.left.delete(key);
-    store.hostDesk(channel, agent, hostId, cwd, { scope: str(ev.scope) ?? 'local' });
+    // The host registers a moment before it says this, so a desk of its own in
+    // this folder has its row already: what runs it, who holds it, its state.
+    // Blanked here, as it was until 0.20.5, a desk whose Claude Code was
+    // running had none until the next registration, up to a minute: a hook's
+    // prompt was then raised in front of the host's own (`hostAsks`), and the
+    // first Approve went to the one nobody was waiting on.
+    const row = store.hostedDesk(channel, agent);
+    const said = row?.host_id === hostId && row.cwd === cwd && row.state !== 'offline' ? row : null;
+    store.hostDesk(channel, agent, hostId, cwd, {
+      scope: str(ev.scope) ?? 'local',
+      ...(said && { windowId: said.window_id, outsidePid: said.outside_pid, windowOpen: said.window_open, holders: said.holders, keepState: true }),
+    });
     store.ensurePersona(channel, agent);
     store.logAdmin(channel, ev.from ? 'desk.moved' : 'desk.bound', { target: agent, detail: `${cwd}${str(ev.scope) === 'seat' ? ' — a desk beside the folder\'s own' : ''}${releasedFrom ? ` — released from ${releasedFrom}` : ''}` });
     settleTake(live, hostId, channel, agent, { state: 'seated' });
@@ -4075,7 +4086,7 @@ function applyHostEvent(store, live, hostId, ev) {
     // The conversation it keeps, when it had one (an import). Through the
     // session case, which is what rekeys the placeholder and publishes.
     if (sid) applyHostEvent(store, live, hostId, { type: 'session', channel, agent, session_id: sid, cwd });
-    else live.publish(key, { type: 'state', state: 'idle' });
+    else live.publish(key, { type: 'state', state: said?.state ?? 'idle' });
     return true;
   }
   // A host refusing a take says which take (`taking`), and that is recorded

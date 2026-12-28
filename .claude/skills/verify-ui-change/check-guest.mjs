@@ -73,6 +73,23 @@ ok(floors === '["beta"]', 'and its payload holds beta alone', floors);
 ok(await g.evalJs(`!document.querySelector('#floor-pick .fplus') && document.getElementById('floor-pick').innerHTML === ''`), 'a guest starts no team on the owner\'s board: no + after its floors, and one floor is no picker (0.17.11)');
 const drawn = (id) => `(() => { const b = document.getElementById('${id}'); return !!b && b.getClientRects().length > 0; })()`;
 ok(!await g.evalJs(drawn('history')), 'a guest has no History button: what it opens is the owner\'s, and every read behind it is refused (0.20.5)');
+// Counted on every frame of a second load, the ones before the first floor
+// answer included, which is held back half a second so there are some.
+await g.beforeLoad(`(() => {
+  if (!location.search.includes('frames')) return;
+  window.__history = [0, 0];
+  const look = () => { const b = document.getElementById('history'); if (b) { window.__history[0]++; if (b.getClientRects().length) window.__history[1]++; } requestAnimationFrame(look); };
+  look();
+  const real = window.fetch;
+  window.fetch = async (...a) => { if (/\\/api\\/floor(\\?|$)/.test(String(a[0]?.url ?? a[0]))) await new Promise((r) => setTimeout(r, 500)); return real(...a); };
+})()`);
+await g.goto(`${guestBase}/?frames&floor=beta`);
+await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'beta is drawn again');
+const frames = JSON.parse(await g.evalJs(`JSON.stringify(window.__history)`));
+ok(frames[0] > 5 && frames[1] === 0, 'and never sees one, from the first frame of the window on', JSON.stringify(frames));
+ok(await g.evalJs(`fetch('./').then((r) => r.text()).then((t) => new DOMParser().parseFromString(t, 'text/html').getElementById('history')?.hidden === true)`), 'nor in the page as it is sent, which a slow line shows before its scripts have come');
+await g.goto(`${guestBase}/?floor=beta`);
+await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'beta is drawn, as it was');
 ok(await g.evalJs(`!document.querySelector('#hdr-group [data-hpop]')`), 'one building, nothing shared that is its, no phones: no icons on its bar');
 await g.press('#about-btn');
 await until(g, `!!document.querySelector('#hdr-pop .hp-kv')`, 'ⓘ opens');

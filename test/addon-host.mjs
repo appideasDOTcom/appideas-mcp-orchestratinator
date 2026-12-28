@@ -1237,6 +1237,8 @@ try {
         ['a folder inside', rawTgz([man, { path: 'sample/lib/', type: '5' }]), 'addon_invalid', /not a plain file \(.*\)\.$/],
         ['a file a level down', rawTgz([man, file('lib/x.js')]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['a name that climbs', rawTgz([man, { path: 'sample/../../x.js', data: Buffer.from('x') }]), 'addon_invalid', /not a name a file in an add-on can have/],
+        ['a file named for a device of Windows', rawTgz([man, file('nul')]), 'addon_invalid', /not a name a file in an add-on can have/],
+        ['one with an ending', rawTgz([man, file('Aux.html')]), 'addon_invalid', /not a name a file in an add-on can have/],
         ['a file outside any folder', rawTgz([{ path: 'addon.json', data: man.data }]), 'addon_invalid', /not inside a folder named for the add-on\.$/],
         ['two folders', rawTgz([man, { path: 'other/connector.js', data: Buffer.from('x') }]), 'addon_invalid', /holds two folders, sample and other/],
         ['a seventh file', rawTgz([man, ...['a.js', 'b.js', 'c.js', 'd.js', 'e.js', 'f.js'].map((n) => file(n))]), 'addon_invalid', /more than 6 files/],
@@ -1443,7 +1445,7 @@ try {
         ['no files', { give: [] }, 'addon_changed', /gave no files/],
         ['files that are not a list', { give: { 'addon.json': 'x' }, sha256: E1.sha256 }, 'addon_changed', /gave no files/],
         ['a file with no name', { give: [...man, { data: 'eA==' }], sha256: E1.sha256 }, 'addon_changed', /gave no files/],
-        ['a name that climbs', named('../../x.js'), 'addon_invalid', badName], ['a name with a folder in it', named('lib/x.js'), 'addon_invalid', badName], ['a name with a backslash', named('..\\x.js'), 'addon_invalid', badName],
+        ['a name that climbs', named('../../x.js'), 'addon_invalid', badName], ['a name that is a device of Windows', named('LPT1.png'), 'addon_invalid', badName], ['a name with a folder in it', named('lib/x.js'), 'addon_invalid', badName], ['a name with a backslash', named('..\\x.js'), 'addon_invalid', badName],
         ['a name with a drive', named('C:x.js'), 'addon_invalid', badName], ['a whole path', named(`${FIX}/x.js`), 'addon_invalid', badName], ['a name with two dots in it', named('a..js'), 'addon_invalid', badName], ['a hidden file', named('.env'), 'addon_invalid', badName],
         ['an empty name', named(''), 'addon_invalid', badName], ['a name of 65 characters', named('x'.repeat(65)), 'addon_invalid', badName],
         ['one name twice on a disk that folds case', { give: [...man, x('a.js'), x('A.js')] }, 'addon_invalid', /twice/],
@@ -2842,7 +2844,7 @@ try {
       }
       assert(/wrote more than 32 MB/.test(held.error) && stood > 0 && stood < 150, 'and this process went on meanwhile: what it writes is read a little at a time', [held, Math.round(stood)]);
       // The same of lines that are no JSON: each was a parse that threw, 256,000 of them in one turn of the loop.
-      for (const [name, line] of [['words', 'x'], ['nothing', '']]) {
+      for (const [name, line, limit] of [['words', 'x', 8000], ['nothing', '', 8000], ['begun', '{', 2000]]) {
         const at = join(realpathSync(FIX), `tiny-${name}`);
         mkdirSync(at);
         writeFileSync(join(at, 'connector.js'), `const l = ${JSON.stringify(`${line}\n`)}.repeat(32000); const go = () => { while (process.stdout.write(l)); process.stdout.once('drain', go); }; go();`);
@@ -2851,10 +2853,10 @@ try {
           stood = 0;
           let last = performance.now();
           const watch = setInterval(() => { const t = performance.now(); stood = Math.max(stood, t - last); last = t; }, 5);
-          held = await converse({ ...connectorCommand(process.execPath, at, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
+          held = await converse({ ...connectorCommand(process.execPath, at, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, limit, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
           clearInterval(watch);
         }
-        assert(held.ok === false && stood > 0 && stood < 200, `and so of lines that are ${name === 'words' ? 'not JSON' : 'empty'}`, [held, Math.round(stood)]);
+        assert(held.ok === false && stood > 0 && stood < 200, `and so of lines that are ${{ words: 'not JSON', nothing: 'empty', begun: 'an object only begun, each a parse that throws' }[name]}`, [held, Math.round(stood)]);
       }
     }
 
@@ -2877,7 +2879,10 @@ process.stdin.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\\n'))
       await until(() => k1.open, 8000);
       const slow = call(k1, 60_000, 600);
       const fine = call(k1, 1100, 5000);
-      const [a, b] = await Promise.all([slow, fine]);
+      const a = await slow;
+      k1.event({ event: 'work.ended', at: 'now', floor: 'f', agent: 'a', session: 's' });
+      eq([k1.open, k1.copy?.ended, k1.queue.length], [false, false, 1], 'a copy that did not answer in time is given nothing more while its other call is out: a view\'s next call goes to a copy of its own, and an event waits');
+      const b = await fine;
       eq([a.ok, a.why, a.said, b], [false, 'timeout', null, { ok: true, result: { after: 1100 } }], 'a call that is not answered in time fails alone: another in hand is answered, and an old line on stderr is not given as its reason');
       assert(await until(() => k1.last && k1.last.why === 'it did not answer a call', 3000), 'and the copy is ended once both are over', k1.last);
       k1.close({ now: true });

@@ -27,5 +27,9 @@
   ["nor the floor's", "addons", "src/backup.js", "store.restoreFloor(channel, tables, { at: doc.created_at })", "store.restoreFloor(channel, tables)"],
   ["a turn's figures under a standing ask are dropped", "addons", "src/floor.js", "store.noteUsage?.(channel, agent, ev.usage ?? null); break;", "break;"],
   ["an idle desk with an error is not looked at", "addons", "src/floor.js", "if (desk.state === s || live.pending.get(key)) store.noteWork?.(channel, agent);", "if (s === 'working' && (desk.state === s || live.pending.get(key))) store.noteWork?.(channel, agent);"],
-  ["a dead process keeps its prompt", "addons", "src/floor.js", "if (held?.host_id === hostId && String(held.window_id ?? '').startsWith('proc:')", "if (false && String(held.window_id ?? '').startsWith('proc:')"]
+  ["a dead process keeps its prompt", "addons", "src/floor.js", "if (held?.host_id === hostId && String(held.window_id ?? '').startsWith('proc:')", "if (false && String(held.window_id ?? '').startsWith('proc:')"],
+  ["a manifest may name a device of Windows", "addons", "src/addon-manifest.js", "(?!(?:con|prn|aux|nul|com\\d|lpt\\d)(?:\\.|$))", ""],
+  ["a take blanks what runs the desk", "floor", "src/floor.js", "row?.host_id === hostId && row.cwd === cwd && row.state !== 'offline' ? row : null", "null"],
+  ["a take in another folder keeps the old one's process", "floor", "src/floor.js", "row?.host_id === hostId && row.cwd === cwd &&", "row?.host_id === hostId &&"],
+  ["a take resets the turn", "floor", "src/floor.js", "holders: said.holders, keepState: true }),", "holders: said.holders }),"]
 ]

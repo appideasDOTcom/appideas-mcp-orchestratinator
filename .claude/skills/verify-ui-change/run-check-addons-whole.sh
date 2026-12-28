@@ -5,7 +5,7 @@
 #
 #   PORT=9980 CDP=9381 run-check-addons-whole.sh <dir> [logs folder]
 #
-# Ports: PORT to PORT+4 and CDP (`board`, `save`, `reads`), PORT+10 to PORT+14
+# Ports: PORT to PORT+4 and CDP (`board`, `save`, `reads`, `window`), PORT+10 to PORT+14
 # and CDP+10 (the other parts), PORT+20 and PORT+21 (the three browsers).
 # Any one half alone is run-check-addons.sh with its PARTS. BASE_TREE and
 # TEMPLATE_DIR are passed on; the browsers are found as
@@ -17,8 +17,8 @@ set -u
 C="$(cd "$1" && pwd)"; PORT="${PORT:-9980}"; CDP="${CDP:-9381}"; D="$(cd "$(dirname "$0")" && pwd)"
 L="${2:-$(mktemp -d "${TMPDIR:-/tmp}/check-addons-whole.XXXXXX")}"; mkdir -p "$L"; L="$(cd "$L" && pwd)"
 . "$D/../../../scripts/node-floor.sh" || exit 2
-A=board,save,reads
-B=screen,cards,setup,add,box,again,update,check,everyday,hosts,signin,feet
+A=board,save,reads,window
+B=screen,cards,setup,add,box,again,update,check,everyday,hosts,signin,feet,press,place
 HAS=$(grep -oE "PART\('[a-z-]+'\)" "$C/.claude/skills/verify-ui-change/check-addons.mjs" | sed "s/.*('//;s/').*//" | sort -u)
 WANT=$(echo "$A,$B" | tr ',' '\n' | sort -u)
 [ "$HAS" = "$WANT" ] || { echo "refusing: the parts of check-addons.mjs are not the ones listed here:"; diff <(echo "$WANT") <(echo "$HAS"); exit 2; }

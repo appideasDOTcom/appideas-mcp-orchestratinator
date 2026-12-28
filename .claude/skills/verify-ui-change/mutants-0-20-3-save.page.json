@@ -42,16 +42,16 @@
     "if (file.size >= SAVE_MOST) return;"
   ],
   [
-    "there is no one a second",
+    "a double click is two files",
     "src/ui/addon.js",
-    "    if (performance.now() - savedAt < SAVE_EVERY_MS) return;\n",
+    " || performance.now() - savedAt < SAVE_EVERY_MS",
     ""
   ],
   [
-    "one that is refused uses up the second",
+    "one that is refused uses up the press",
     "src/ui/addon.js",
-    "    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n    savedAt = performance.now();\n",
-    "    savedAt = performance.now();\n    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n"
+    "    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n    spend('save');\n    savedAt = performance.now();\n",
+    "    spend('save');\n    savedAt = performance.now();\n    const file = new Blob([m.text], { type: m.mime });\n    if (file.size > SAVE_MOST) return;\n"
   ],
   [
     "one file for good, not one a second",

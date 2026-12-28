@@ -22,7 +22,7 @@
  * routes, so the suite's guest rows prove that wall and not a stand-in for it.
  */
 import express from 'express';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validateManifest, saysOf, hostOfSite } from './addon-manifest.js';
 import { createAddonList, createDailyRead, LIST_PAGE } from './addon-list.js';
@@ -486,6 +486,21 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return open.length > 0 && !floorsNow(row).some((f) => open.includes(f));
   }
 
+  /** The floors a view that works on one is told of, with their names; none for a view of the whole board: a connector has the network, so what its view is told may leave the computer. */
+  function viewFloors(row) {
+    if (row.manifest.view?.scope !== 'floor') return [];
+    const names = floorNames();
+    const archived = new Set(store.listChannelFlags().filter((f) => f.archived_at).map((f) => f.channel));
+    const at = worksOn(row);
+    return (at.all_floors ? [...names.keys()].filter((f) => !archived.has(f)) : at.floors.filter((f) => !row.all_floors || !archived.has(f))).map((f) => ({ id: f, name: names.get(f) ?? f }));
+  }
+  /** For a view's window that is open: its floors as they are now, and a word for the view's own text, which an author's next copy changes and its version may not. */
+  const viewNow = (row) => {
+    if (!row.manifest.view) return {};
+    const text = store.getAddon(row.id)?.view ?? '';
+    return { view_floors: viewFloors(row), view_is: createHash('sha256').update(text).digest('hex').slice(0, 16) };
+  };
+
   /** A row's sign-in, for an add-on that has one. */
   function signinOf(row) {
     if (!isRemote(row.manifest)) return {};
@@ -516,6 +531,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       ...(row.source === FROM_FILE ? { from_file: true } : {}),
       ...(needsFloor(row, state) ? { needs_floor: true } : {}),
       view: m.view ? { scope: m.view.scope } : null,
+      ...viewNow(row),
       can: canOf(m),
       // A newer version in the public list, from the board's last read of
       // it, however long ago: a row is never a reason to ask the list
@@ -1188,13 +1204,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (!id) return bad(res, 'id');
     if (!row || !row.manifest.view || typeof row.view !== 'string') return refuse(res, 404, 'addon_unknown');
     const m = row.manifest;
-    const names = floorNames();
-    // Only the floors it was added to are named to it, and none for a view
-    // of the whole board: a connector has the network, so what its view is
-    // told may leave the computer.
-    const archived = new Set(store.listChannelFlags().filter((f) => f.archived_at).map((f) => f.channel));
-    const at = worksOn(row);
-    const floors = m.view.scope !== 'floor' ? [] : (at.all_floors ? [...names.keys()].filter((f) => !archived.has(f)) : at.floors.filter((f) => !row.all_floors || !archived.has(f))).map((f) => ({ id: f, name: names.get(f) ?? f }));
+    const floors = viewFloors(row);
     return res.json({
       html: viewHtml(row.view),
       // The theme, colours and fonts are the page's to add: the board does not know them.

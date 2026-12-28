@@ -15,6 +15,6 @@ DEST="${1:-${TMPDIR:-/tmp}/orch-mutate-copy}"
 case "$DEST" in "$REPO"|"$REPO"/*) echo "refusing: $DEST is inside the repo" >&2; exit 2 ;; esac
 rm -rf "$DEST"
 mkdir -p "$DEST/data"
-rsync -a --exclude .git --exclude data --exclude node_modules "$REPO/" "$DEST/"
+rsync -a --exclude .git --exclude data --exclude node_modules --exclude /.claude/worktrees "$REPO/" "$DEST/"
 ln -s "$REPO/node_modules" "$DEST/node_modules"
 echo "$DEST"

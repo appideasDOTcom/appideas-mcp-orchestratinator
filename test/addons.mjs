@@ -130,6 +130,8 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['a server of type node', server({}), server({ type: 'python' }), /^server\.type is not "node" or "remote"\.$/],
     ['a connector named .js, .cjs or .mjs', server({ entry_point: 'connector.mjs' }), server({ entry_point: 'connector.ts' }), /^server\.entry_point does not end in \.js, \.cjs or \.mjs\.$/],
     ['a connector in the add-on\'s own folder', server({ entry_point: 'built.connector.cjs' }), server({ entry_point: 'dist/connector.js' }), /^server\.entry_point is not the name of a file in the add-on's own folder\.$/],
+    ['a name that is a file on every system', server({ entry_point: 'console.js' }), server({ entry_point: 'Con.js' }), /is not the name of a file in the add-on's own folder\.$/],
+    ['and one that only begins as a device', server({ entry_point: 'com10.js' }), server({ entry_point: 'com1.min.js' }), /is not the name of a file in the add-on's own folder\.$/],
     ['and not above it', server({ entry_point: 'c.js' }), server({ entry_point: '../c.js' }), /is not the name of a file in the add-on's own folder\.$/],
     ['40 tools', server({ tools: [...Array(40)].map((_, i) => `t${i}`) }), server({ tools: [...Array(41)].map((_, i) => `t${i}`) }), /^server\.tools has more than 40 tools\.$/],
     ['a tool name of 40', server({ tools: [x(40)] }), server({ tools: [x(41)] }), /is not lower case letters, digits and underscores, 40 at most\.$/],
@@ -965,7 +967,7 @@ try {
     await sleep(200);
     H.on.secret = H.on.secret0; H.on.sync = H.on.sync0;
     eq([r.status, r.body.id, r.body.settings?.map((s) => [s.key, s.set, s.value]), r.body.state, 'unsaved' in r.body], [200, 'sample', [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], { code: 'ok' }, false], 'a file, its floors and its settings in one request: the row, every setting in it, and working');
-    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'from_file', 'view', 'can'], 'the row has the contract\'s fields, and says it came from a file');
+    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'from_file', 'view', 'view_floors', 'view_is', 'can'], 'the row has the contract\'s fields, and says it came from a file');
     eq([r.body.on, r.body.all_floors, r.body.floors, r.body.computer, r.body.host_id, r.body.view, r.body.from_file], [true, false, ['alpha', 'beta'], 'Studio Mac', 'studio', { scope: 'floor' }, true], 'on, on its floors, on its computer');
     const ops = H.ops().slice(from);
     eq(ops.map((p) => p.op), ['add', 'secret', 'sync'], 'the computer is asked three things in order: the files, the sensitive value, and one sync, last');
@@ -1179,6 +1181,8 @@ try {
     eq([v.status, v.cache, Object.keys(v.body)], [200, 'no-store', ['html', 'init']], 'GET /api/addons/view: html and init, no-store');
     assert(v.body.html === `<!doctype html>${VIEW_CSP}${VIEW}` && v.body.html.indexOf('<meta') === v.body.html.indexOf(VIEW_CSP) && v.body.html.indexOf(VIEW_CSP) < v.body.html.indexOf('default-src *') && v.body.html.indexOf(VIEW_CSP) < v.body.html.indexOf('<script>'), 'the html is the author\'s file whole, with the board\'s policy ahead of the author\'s own policy and script');
     eq(v.body.init, { api: 1, addon: { id: 'sample', name: 'Sample', version: '1.0.0' }, floor: 'beta', floors: [{ id: 'beta', name: 'beta' }, { id: 'alpha', name: 'alpha' }], agent: null, can: ['save'] }, 'init names the add-on and only the floors it was added to, and what it can do here');
+    const now = async () => { const r = (await get('/api/addons')).body.addons.find((x) => x.id === 'sample'); return [r.view_floors, /^[0-9a-f]{16}$/.test(r.view_is)]; };
+    eq(await now(), [v.body.init.floors, true], 'its row carries the same floors, and a word for the view\'s text, for a window that is open');
     eq([code(await get('/api/addons/view?id=ghost')), code(await get('/api/addons/view'))], [[404, 'addon_unknown'], [400, 'bad_request']], 'an id that is not added, and none: refused');
   }
 
@@ -2305,9 +2309,10 @@ try {
       // Held by an editor's tab or a terminal: the person's own.
       await state('alpha', 'working');
       await holder({ holder: 'editor', pid: 4711 });
+      eq(kinds(at), [['working', null, 'closed', null]], 'an editor takes the conversation: the span ends with that word alone');
       await hook('UserPromptSubmit'); await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
       await W.register({ ...TURNS, desks: [{ ...W.desks[0], outside_pid: 4711 }, W.desks[1]] });
-      eq(kinds(at), [['working', null, 'closed', null]], 'an editor takes the conversation: the span ends then, and what its tab does is not recorded, whatever its hooks say');
+      eq(kinds(at), [['working', null, 'closed', null]], 'and what its tab does is not recorded, whatever its hooks say');
       await holder({ holder: 'floor', window: 'proc:4243', window_open: 'proc:4243' });
       await state('alpha', 'idle');
       at = last();
@@ -2315,6 +2320,13 @@ try {
       await state('alpha', 'working');
       await W.register({ ...TURNS, desks: [{ ...W.desks[0], outside_pid: 4711 }, W.desks[1]] });
       eq(kinds(at), [['working', null, 'closed', null]], 'and so when a registration is what says it is held');
+      await W.register(TURNS); await state('alpha', 'idle');
+
+      // Its folder taken off the floor with a prompt up: the host no longer names the desk.
+      at = last();
+      await state('alpha', 'working'); await asks('w-g1');
+      await W.register({ ...TURNS, desks: [W.desks[1]] });
+      eq(kinds(at), [['working', null, 'closed', null], ['waiting', 'permission', 'closed', null]], 'a desk its computer no longer has, with a prompt up when it went, is waited on no more');
       await W.register(TURNS); await state('alpha', 'idle');
 
       // The host killed outright with a prompt up: its next run says only that nothing runs there.
@@ -2344,10 +2356,18 @@ try {
       // A second Claude Code in the folder: its row is the newer one, and has no prompt.
       at = last();
       await state('alpha', 'working'); await asks('w-k3');
+      await sleep(1100);   // (its row is the newer by a whole second, which is what a row's time is kept to)
       await hook('SessionStart', { session_id: 's-second', source: 'startup' });
       await hook('PreToolUse', { session_id: 's-second', tool_name: 'Bash', tool_input: { command: 'ls' } });
       eq(kinds(at), [['working', null, 'closed', null], ['waiting', 'permission', 'open', null]], 'a second Claude Code at work in the same folder does not turn the wait into work');
       await asks('w-k3', { gone: true }); await state('alpha', 'idle');
+      edit("UPDATE hosted_desks SET sdk_session_id = 's-w1' WHERE channel = 'alpha' AND agent = 'dev'");
+      await sleep(1100);
+      await hook('PreToolUse', { session_id: 's-second', tool_name: 'Bash', tool_input: { command: 'ls' } });
+      await state('alpha', 'working');
+      eq(since(at).at(-1).session_id, 's-w1', 'and the desk\'s next turn is on the desk\'s own conversation, though the other\'s row is the newer');
+      await state('alpha', 'idle');
+      edit("UPDATE hosted_desks SET sdk_session_id = NULL WHERE channel = 'alpha' AND agent = 'dev'");
       await hook('SessionEnd', { session_id: 's-second' });
 
       // Figures: every way a turn's end can come with no working span open.
@@ -2383,6 +2403,8 @@ try {
       eq(since(at).map((r) => r.tokens_in).filter((n) => n !== null), [25], 'a turn told twice, its first answer lost, is counted once');
       await state('alpha', 'working'); await state('alpha', 'idle', { usage: { ...FIG(26), turn: 'turn-two' } });
       eq(since(at).at(-1).tokens_in, 26, 'and the next turn is its own');
+      await state('alpha', 'idle', { usage: FIG(27) });
+      eq(since(at).at(-1).tokens_in, 26, 'figures from a computer that names no turn, said a second time, do not go over the first');
 
       // Moved to another computer in the middle of a turn.
       at = last();
@@ -2391,6 +2413,9 @@ try {
       await state('alpha', 'working');
       W2.desks = [W.desks[0]];
       await W2.register(TURNS);
+      eq(since(at).map((r) => [r.host_id, r.ended_at === null]), [['bench', false]], 'a desk another computer says is its own: the work on the first one ends with that');
+      await W2.send([{ type: 'state', channel: 'alpha', agent: 'dev', state: 'idle', usage: FIG(28) }]);
+      eq(since(at).map((r) => [r.host_id, r.tokens_in]), [['bench', null]], 'and the second one\'s figures are not put on the first one\'s work');
       await W2.send([{ type: 'turn_state', channel: 'alpha', agent: 'dev', state: 'working' }]);
       eq(since(at).map((r) => [r.host_id, r.kind, r.ended_at === null]), [['bench', 'working', false], ['bench-two', 'working', true]], 'a desk another computer runs now: its work there is a span of its own, under that computer\'s name');
       await W2.send([{ type: 'state', channel: 'alpha', agent: 'dev', state: 'idle' }]);

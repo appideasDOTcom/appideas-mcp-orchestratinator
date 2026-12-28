@@ -1092,6 +1092,33 @@ try {
     eq(await spokenTo(), true, 'a terminal\'s or an editor\'s Claude Code, which the host cannot hear, keeps the old rule');
     await reg({}, OWN);
     eq(await spokenTo(), true, 'and so does a host from before 0.17.7');
+
+    // 0.20.5, a real walk: a desk taken again while its Claude Code ran. The
+    // host registers, then says `bound`, and that blanked what the
+    // registration had said until the next one, up to a minute. The plugin's
+    // hook then raised a prompt in front of the host's own, and the first
+    // Approve answered it into nothing.
+    const row = async () => { const d = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner'); return [d?.hosted?.held ?? null, d?.hosted?.state ?? null]; };
+    const again = { type: 'bound', cwd: '/repo/turner', scope: 'local', session_id: null, from: null, released_from: null };
+    await ev({ type: 'state', state: 'working' });
+    await reg({ turns: true }, OWN);
+    const before = await row();
+    await ev(again);
+    eq([before, await row()], [['floor', 'working'], ['floor', 'working']], 'a desk taken again while its Claude Code runs keeps its process and its turn (0.20.5)');
+    await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+    await ev({ type: 'ask', request_id: 'turner-ask-2', session_id: 'turner-s1', kind: 'permission', tool: 'Bash', summary: 'Bash: ls', options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }] });
+    await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+    const one = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
+    eq([one?.permission?.request_id, one?.permission?.more ?? 0], ['turner-ask-2', 0], 'and what it asks next is one prompt, the host\'s own, with none of the hook\'s in front of it');
+    const yes = await fetch(`${HOST}/api/floor/permission`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'turner', request_id: one?.permission?.request_id, decision: 'allow', option: 1 }) });
+    eq(yes.status, 200, 'so the first press answers it');
+    await ev({ type: 'ask', request_id: 'turner-ask-2', gone: true }, { type: 'state', state: 'idle' });
+    await reg({ turns: true }, [{ ...TD, outside_pid: 5252, holders: 1 }]);
+    await ev(again);
+    eq((await row())[0], 'editor', 'one an editor holds is still the editor\'s after a take');
+    await reg({ turns: true }, OWN);
+    await ev({ ...again, cwd: '/repo/turner-other' });
+    eq(await row(), [null, 'idle'], 'and one taken in another folder has none of the old folder\'s');
     await reg({ turns: true }, []);
   }
 

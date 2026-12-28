@@ -73,7 +73,7 @@ for D in "$S"/in/add-ons/*/; do
     say("tools", (s.tools ?? []).map((t) => t.name ?? t)); say("everyday", s.everyday ?? "none: every tool asks");' "$A/addon.json"
   for F in "$A"*.js "$A"*.html; do [ -f "$F" ] || continue
     echo; echo "### $(basename "$F"): $(wc -l < "$F" | tr -d ' ') lines, longest $(awk '{ if (length > m) m = length } END { print m }' "$F") characters. Read it all; these first:"
-    grep -nE "https?://|process\.(binding|env|dlopen)|_handle|async_hooks|node:?(vm|worker_threads|child_process|module|dns|inspector)|['\"](vm|worker_threads|child_process|dns|inspector)['\"]|setServers|\.prototype|getOwnPropertySymbols|new Function|eval\(|atob|fromCharCode|\\\\x[0-9a-f]{2}|localStorage|postMessage|innerHTML|blockList|fetch\(|\.connect\(|Buffer\.from|require\(|^import |import\(" "$F" | cut -c1-200 || echo "  none"
+    grep -nE "https?://|process\.(binding|env|dlopen)|_handle|async_hooks|node:?(vm|worker_threads|child_process|module|dns|inspector)|['\"](vm|worker_threads|child_process|dns|inspector)['\"]|setServers|\.prototype|getOwnPropertySymbols|new Function|eval\(|atob|fromCharCode|\\\\x[0-9a-f]{2}|localStorage|RTCPeerConnection|RTC[A-Z]|prerender|preconnect|dns-prefetch|speculationrules|attachShadow|shadowrootmode|srcdoc|postMessage|innerHTML|blockList|fetch\(|\.connect\(|Buffer\.from|require\(|^import |import\(" "$F" | cut -c1-200 || echo "  none"
   done
   if [ -d "$L/add-ons/$ID" ]; then echo; echo "### against the version listed today"; diff -r "$L/add-ons/$ID" "$D" || true; else echo; echo "New to the list."; fi
   echo; echo "### README.md: every sentence is a claim to hold against the code"; cat "$A/README.md"

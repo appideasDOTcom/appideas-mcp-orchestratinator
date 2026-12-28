@@ -104,6 +104,20 @@ and Firefox 157, each part alone is not enough:
 - `frame-src 'self'` on the page stops that one. It must be on every answer of
   the page, a 304 included.
 
+**What still gets out** (0.20.5, 354 ways tried in Chrome 159; WebKit 27.2 and
+Firefox 162 on the four that leaked): WebRTC in all three, `prerender` in
+Chrome, `preconnect` in Chrome and WebKit, `dns-prefetch` in Chrome and
+Firefox. A script in the frame that takes `RTCPeerConnection` away does not
+hold: a nested `srcdoc` in a closed shadow root has a fresh one. No meta
+policy, attribute or header stops it in WebKit or Firefox. In Chrome 159 the
+response header `Connection-Allowlist: ()` on the *frame's own* answer does,
+which means a frame loaded from an address of the board's and written into,
+not `srcdoc`; on `/addon` itself it breaks the links people press. Not
+built: it covers one engine of three. In the app (Electron 45.2.3)
+`setWebRTCIPHandlingPolicy('disable_non_proxied_udp')` stops STUN over UDP and
+not TURN over TCP, so it was left out too. What holds is the reading before an
+add-on is listed (`read-submission.sh` names these), and what a view is told.
+
 A frame that loads a second time has navigated itself and is taken away. So is
 one whose add-on is off, missing or of another version: covering it would
 leave the old view running over the new version's tools.
@@ -116,6 +130,23 @@ engine (OR-187).
 
 A link in a view does nothing. The page opens it, https only, on a press, and
 asks first for a site the add-on does not name.
+
+**One press in the view brings one link and one file** (0.20.5, OR-138). A
+browser calls a press fresh for 5 s and cannot say which press it is, so until
+then one press on Save brought five files to a view that went on asking, in
+all three engines; 17 links in WebKit; and the site the bar's question named
+could change while it stood. A press on the board's own bar counted for the
+view too. The page counts the presses itself, by a script it puts at the head
+of the view's document (`HEAR` in `addon.js`). One it cannot hear (a screen
+reader's, or a view that wrote its document over again) counts once 5.25 s
+have gone by since the last. While the bar asks "Open <host>?" no other link
+is taken, and a long host is written to its end: the end is what tells it.
+
+**An open window follows its add-on** (0.20.5). Its floors, its files at the
+same version, and its being removed all reach it by its row (`view_floors`,
+`view_is`), and every read it makes of the board ends after 8 s: one that
+never ended had kept a window from learning anything until it was closed.
+Read by `PARTS=window` of check-addons; `mutants-0-20-5-window.page.json`.
 
 **Its window opens where the press was, and the header's list scrolls**
 (costmo, 2026-12-27: "the window opens on a different screen. It needs to

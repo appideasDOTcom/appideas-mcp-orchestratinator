@@ -1,9 +1,9 @@
 [
 ["0.20 add-ons: the frame's sandbox gains allow-same-origin", "src/ui/addon.js", "frame.setAttribute('sandbox', 'allow-scripts');", "frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');"],
 ["0.20 add-ons: the Content-Security-Policy header dropped from /addon", "src/web.js", "    res.setHeader('Content-Security-Policy', ADDON_PAGE_CSP);\n", ""],
-["0.20 add-ons: the frame given by src (a blob of the same HTML) in place of srcdoc", "src/ui/addon.js", "frame.srcdoc = r.json.html;", "frame.src = URL.createObjectURL(new Blob([r.json.html], { type: 'text/html' }));"],
+["0.20 add-ons: the frame given by src (a blob of the same HTML) in place of srcdoc", "src/ui/addon.js", "frame.srcdoc = r.json.html.replace(/^<!doctype html><meta [^>]*>/i, (d) => d + HEAR(st.word));", "frame.src = URL.createObjectURL(new Blob([r.json.html], { type: 'text/html' }));"],
 ["0.20 add-ons: the source check on a message removed", "src/ui/addon.js", "if (!st.frame || e.source !== st.frame.contentWindow) return;", "if (!st.frame) return;"],
-["0.20 add-ons: open without the activation test", "src/ui/addon.js", "    if (ua && !ua.isActive) return;\n", ""],
+["0.20 add-ons: open without the activation test", "src/ui/addon.js", "if (ua && (!ua.isActive || !paid('open'))) return;", "if (ua && !paid('open')) return;"],
 ["0.20 add-ons: open to a host the add-on did not name opening at once", "src/ui/addon.js", "if (ua && named(host)) { leave(url.href); return; }", "if (ua) { leave(url.href); return; }"],
 ["0.20 add-ons: the page's guest test removed (the board's 403 still read)", "src/ui/app.js", "const aoGuest = () => ui.state?.viewer?.role === 'guest';", "const aoGuest = () => false;"],
 ["0.20 add-ons: a secret's value left in the field after Save", "src/ui/app.js", "  const value = input.value;\n  if (!value) return;\n  input.value = '';\n", "  const value = input.value;\n  if (!value) return;\n"],

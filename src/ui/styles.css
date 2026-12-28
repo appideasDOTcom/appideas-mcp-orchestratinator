@@ -2277,7 +2277,11 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-part.m-off:not(.s-needs-you) { background: transparent; }
 .m-part.m-off .m-row-name b { text-decoration: line-through; opacity: .6; }
 .m-part.m-off .m-state { opacity: .6; }
-.m-part .m-off-word { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+/* On the box's top edge, where it takes no room (OR-194): in the name's row it
+   widened every other box as one was pressed, and the second press of a
+   double one fell on the neighbour's ✕. */
+.m-part { position: relative; }
+.m-part .m-off-word { position: absolute; top: -9px; left: 6px; font-size: 9px; line-height: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; pointer-events: none; }
 .m-part.s-working .m-state { color: var(--busy); }
 .m-part.s-needs-you { border-color: color-mix(in srgb, var(--wait) 55%, var(--border)); border-left-color: var(--m-c); background: var(--wait-bg); }
 .m-part.s-needs-you .m-state { color: var(--wait); font-weight: 600; }
@@ -2333,26 +2337,26 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-nudge-all .m-nudge-who { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .m-nudge-all .m-nudge-n { flex: none; white-space: pre; }
 /* A participant is two rows: its name, state and ✕, then its badges.
-   What a box shows never sets its width (Jira OR-194): "working" to "idle"
-   drew a box 29px narrower, every box after it moved left, and a press on
-   the next agent's name fell on its ✕ and took it out of the meeting. So
-   the widest state words stand unseen under the one shown, the place of
-   "hidden" is kept while it is not said, and each badge has a column of its
-   own, there or not. The bell and the stop sign are after them. */
+   What an agent does never sets its box's width (Jira OR-194): "working" to
+   "idle" drew a box 29px narrower, every box after it moved left, and a
+   press on the next agent's name fell on its ✕ and took it out of the
+   meeting. So the widest state words stand unseen under the one shown, and
+   each badge has a place of its own, there or not, before the bell and the
+   stop sign. Small ones: at a badge's own size a room of four took two rows
+   where one had done, and a name of five letters is wider than all five. */
 .m-row { display: flex; align-items: center; gap: 6px; }
-.m-row-name .m-remove { margin-left: auto; order: 2; }
+.m-row-name .m-remove { margin-left: auto; }
 .m-part .m-state { display: inline-grid; white-space: nowrap; }
 .m-part .m-state::before, .m-part .m-state::after { height: 0; overflow: hidden; visibility: hidden; }
 .m-part .m-state::before { content: 'reopening…'; grid-area: 2 / 1; font-weight: 400; }
 .m-part .m-state::after { content: 'needs you'; grid-area: 3 / 1; font-weight: 600; }
-.m-part:not(.m-off) .m-row-name::after { content: 'hidden'; order: 1; visibility: hidden; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; border: 1px solid; padding: 0 4px; }
-.m-row-badges { display: grid; grid-template-columns: repeat(3, 42px) auto auto; justify-content: start; gap: 5px; min-height: 22px; }
-.m-row-badges .m-pill { box-sizing: border-box; width: 42px; padding: 1px 0; text-align: center; white-space: nowrap; }
-.m-row-badges .m-pill-unread { grid-column: 1; }
+.m-row-badges { display: grid; grid-template-columns: 33px 28px 28px auto auto; justify-content: start; gap: 3px; min-height: 22px; }
+.m-row-badges .m-pill { box-sizing: border-box; width: 28px; padding: 1px 0; font-size: 10px; word-spacing: -4px; text-align: center; white-space: nowrap; overflow: hidden; }
+.m-row-badges .m-pill-unread { grid-column: 1; width: 33px; }
 .m-row-badges .m-pill-tasks { grid-column: 2; }
 .m-row-badges .m-pill-claimed { grid-column: 3; }
-.m-row-badges .m-bell { grid-column: 4; }
-.m-row-badges .m-stop { grid-column: 5; }
+.m-row-badges .m-bell { grid-column: 4; padding: 0 4px; }
+.m-row-badges .m-stop { grid-column: 5; padding: 0 4px; }
 /* Hair along the top of a participant's box and its To chip (costmo):
    shirt down the side, hair across the top, as the desk wears them. */
 .m-part, .m-to .m-to-one { border-top: 3px solid var(--m-h, var(--border)); }
@@ -3122,8 +3126,11 @@ body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; fle
 .vw-bar .input { flex: none; max-width: 45%; }
 /* The link question and its two buttons stand on one baseline: centred each
    on its own, the question's words sat higher than the buttons' words. */
-.vw-asks { display: flex; align-items: baseline; gap: 9px; flex: none; max-width: 70%; min-width: 0; }
-.vw-ask { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-asks { display: flex; align-items: baseline; gap: 9px; flex: 0 1 auto; min-width: 0; }
+/* Whole, on as many lines as it takes: a host is told by its end. */
+.vw-ask { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.vw-bar:has(.vw-asks) { height: auto; min-height: 40px; padding-block: 5px; }
+.vw-bar:has(.vw-asks) b { flex: 1 1000 auto; }
 .vw-asks .btn { flex: none; }
 /* A state that heals by itself, said beside the name: the row's own line. */
 .vw-line { flex: none; max-width: 50%; font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
