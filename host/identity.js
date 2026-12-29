@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { listSeats } from './seats.js';
@@ -198,6 +198,36 @@ export function scopeUnread(dir) {
   let why = null;
   localScopeKey(dir, (at, err) => { why ??= `${at} (${err?.code ?? err?.message})`; });
   return why;
+}
+
+/** Where a disk is put when it is there: with the disk away, the folder above
+ *  what was on it is one of these. */
+const HOLDS_DISKS = /^\/(Volumes|mnt|media(\/[^/]+)?|run\/media(\/[^/]+)?)?$/;
+
+/**
+ * Whether a folder has been deleted, and not merely gone from sight with the
+ * disk it is on (OR-165). Read off the nearest folder above it that is still
+ * there: one with something in it is a disk that is here. False whenever
+ * that is not certain: no such folder at all (a Windows drive that is not
+ * there), the place disks are put, an empty one (which is what a mount point
+ * is with nothing mounted), a link whose end is missing, or any error but
+ * "not there".
+ */
+export function folderGone(dir) {
+  const missing = (p) => {
+    try { statSync(p); return false; } catch (err) { if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err; }
+    try { lstatSync(p); } catch { return true; }
+    throw new Error('a link to nothing');
+  };
+  try {
+    if (!isAbsolute(dir) || !missing(dir)) return false;
+    let at = dirname(dir);
+    while (missing(at)) {
+      if (dirname(at) === at) return false;
+      at = dirname(at);
+    }
+    return !HOLDS_DISKS.test(at) && readdirSync(at).length > 0;
+  } catch { return false; }
 }
 
 /** Every `projects` key holding a binding to `board` (an origin) as

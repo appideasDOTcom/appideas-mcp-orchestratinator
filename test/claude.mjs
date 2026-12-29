@@ -585,7 +585,16 @@ export async function startTimes(pids) {
     eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'KDE' }).slice(0, 2), ['xdg-terminal-exec', 'konsole'], 'KDE: the default terminal, then Konsole');
     eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }).slice(0, 4), ['xdg-terminal-exec', 'ptyxis', 'kgx', 'gnome-terminal'], 'GNOME: the default terminal, then Ptyxis, Console, GNOME Terminal');
     eq(W.linuxTerminalOrder({ ORCH_TERMINAL: 'Konsole' }), ['konsole'], 'ORCH_TERMINAL names one outright');
-    eq(W.linuxTerminalArgv({ cwd: "/a b/c'd", sessionId: 's1', shell: '/bin/zsh', claude: '/h/.local/bin/claude' }).slice(3), ['/bin/zsh', "/a b/c'd", 's1', '/h/.local/bin/claude'], 'the folder, session and Claude Code go in as arguments, never into the script');
+    eq(W.linuxTerminalArgv({ cwd: "/a b/c'd", sessionId: 's1', shell: '/bin/zsh', claude: '/h/.local/bin/claude' }).slice(3), ['/bin/zsh', "/a b/c'd", 's1', '/h/.local/bin/claude', ''], 'the folder, session and Claude Code go in as arguments, never into the script');
+    // OR-139: a settings folder kept elsewhere (the host's CLAUDE_CONFIG_DIR)
+    // is said to the terminal, which does not inherit the host's environment.
+    eq([W.terminalConfigDir({ env: {} }), W.terminalConfigDir({ env: { CLAUDE_CONFIG_DIR: '  ' } }), W.terminalConfigDir({ env: { CLAUDE_CONFIG_DIR: "/k/it's here/.claude" } })], [null, null, "/k/it's here/.claude"],
+      'the settings folder a terminal is told of is the host\'s own, and none on an ordinary computer');
+    eq([W.terminalLine({ cwd: '/a b/c', sessionId: 's1', claude: '/h/bin/claude' }), W.terminalLine({ cwd: '/a b/c', sessionId: null, claude: 'claude' })],
+      ["cd '/a b/c' && '/h/bin/claude' --resume s1", "cd '/a b/c' && 'claude'"], 'with none, a Mac\'s terminal is typed what it always was');
+    eq(W.terminalLine({ cwd: '/a b/c', sessionId: 's1', claude: '/h/bin/claude', configDir: "/k/it's here/.claude" }), "cd '/a b/c' && CLAUDE_CONFIG_DIR='/k/it'\\''s here/.claude' '/h/bin/claude' --resume s1",
+      'with one, it goes in front of Claude Code, quoted as the folder is');
+    eq(W.linuxTerminalArgv({ cwd: '/d', sessionId: 's1', shell: '/bin/sh', claude: 'claude', configDir: "/k/it's here/.claude" }).at(-1), "/k/it's here/.claude", 'and on Linux it is one more argument');
     // 0.19.8 D3: a terminal of the person's own is given the Claude Code the
     // host runs by its whole path; a new Mac account's login zsh has no
     // ~/.local/bin on its PATH, where the app installs it.
@@ -603,8 +612,8 @@ export async function startTimes(pids) {
     const bin = `${FIX}/linux-bin`, folder = `${FIX}/linux desk`, rec = `${FIX}/linux-rec`;
     mkdirSync(bin, { recursive: true }); mkdirSync(folder, { recursive: true });
     const sh = (name, body) => { writeFileSync(`${bin}/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
-    sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; "$1" -c "$3" "$4" "$5" "$6" "$7" > '${rec}/ran.txt' 2>&1 < /dev/null`);
-    sh('claude', `echo "claude $* in $(pwd)"; exit 0`);
+    sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; env -u CLAUDE_CONFIG_DIR "$1" -c "$3" "$4" "$5" "$6" "$7" "$8" > '${rec}/ran.txt' 2>&1 < /dev/null`);
+    sh('claude', `echo "claude $* in $(pwd) settings=[$CLAUDE_CONFIG_DIR]"; exit 0`);
     sh('xdg-open', `printf '%s' "$1" > '${rec}/url.txt'`);
     // A mutant that sends these probes down the Mac path must meet stand-ins,
     // never the real osascript and open: one did, and opened two iTerm
@@ -615,13 +624,21 @@ export async function startTimes(pids) {
     mkdirSync(rec, { recursive: true });
     const { execFileSync } = await import('node:child_process');
     const probe = (code, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {
-      env: { ...process.env, ORCH_HOST_PLATFORM: 'linux', PATH: `${bin}:/usr/bin:/bin`, ORCH_PATH_ONLY: '1', SHELL: '/bin/sh', ORCH_TERMINAL: '', ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
+      env: { ...process.env, ORCH_HOST_PLATFORM: 'linux', PATH: `${bin}:/usr/bin:/bin`, ORCH_PATH_ONLY: '1', SHELL: '/bin/sh', ORCH_TERMINAL: '', ORCH_EDITOR_OPEN: '', CLAUDE_CONFIG_DIR: '', ...env }, encoding: 'utf8' }));
     const url = new URL('../host/claude.js', import.meta.url).href;
     const t = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: ${JSON.stringify(folder)}, sessionId: 'sess-9' })))`, { XDG_CURRENT_DESKTOP: 'GNOME' });
     eq([t.ok, t.app], [true, 'Ptyxis'], 'Open in Claude on GNOME opens Ptyxis');
     await until(() => existsSync(`${rec}/ran.txt`) && readFileSync(`${rec}/ran.txt`, 'utf8').includes('claude'));
     const ran = existsSync(`${rec}/ran.txt`) ? readFileSync(`${rec}/ran.txt`, 'utf8') : '';
     assert(ran.includes(`claude --resume sess-9 in ${folder}`), 'and the window runs Claude Code on the conversation, in the desk\'s folder', ran);
+    assert(ran.includes('settings=[]'), 'with no settings folder said to it, as on an ordinary computer', ran);
+    // The stand-in terminal drops the host's environment, as a terminal that
+    // is one process for every window does: only what the script says arrives.
+    rmSync(`${rec}/ran.txt`, { force: true });
+    probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: ${JSON.stringify(folder)}, sessionId: 'sess-9' })))`, { XDG_CURRENT_DESKTOP: 'GNOME', CLAUDE_CONFIG_DIR: `${FIX}/kept elsewhere` });
+    await until(() => existsSync(`${rec}/ran.txt`) && readFileSync(`${rec}/ran.txt`, 'utf8').includes('claude'));
+    const ran2 = existsSync(`${rec}/ran.txt`) ? readFileSync(`${rec}/ran.txt`, 'utf8') : '';
+    assert(ran2.includes(`claude --resume sess-9 in ${folder} settings=[${FIX}/kept elsewhere]`), 'a host that keeps Claude Code\'s settings elsewhere says where to the terminal\'s Claude Code (OR-139)', ran2);
     const targv = existsSync(`${rec}/term.argv`) ? readFileSync(`${rec}/term.argv`, 'utf8').split('\n') : [];
     assert(targv.includes(`${bin}/claude`), 'by the whole path of the Claude Code on the host\'s PATH (0.19.8 D3)', targv.join(' | '));
     const none = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: '/', sessionId: 'x' })))`, { PATH: `${FIX}/nowhere`, XDG_CURRENT_DESKTOP: 'KDE' });

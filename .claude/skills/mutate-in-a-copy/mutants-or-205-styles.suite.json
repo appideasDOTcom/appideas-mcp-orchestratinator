@@ -1,0 +1,23 @@
+[
+ [
+  "OR-215: a rule uses a colour name the stylesheet never defines",
+  "floor",
+  "src/ui/styles.css",
+  ".pm-sep { height: 1px; margin: 4px 6px; background: var(--border); }",
+  ".pm-sep { height: 1px; margin: 4px 6px; background: var(--line); }"
+ ],
+ [
+  "OR-214: a room send with every desk refused reads as still on its way",
+  "floor",
+  "src/ui/floor.js",
+  "return entries.some((e) => e.state !== 'refused' && e.state !== 'failed') ? ' stale' : ' failed';",
+  "return ' stale';"
+ ],
+ [
+  "OR-214: a queued room send is not drawn queued",
+  "floor",
+  "src/ui/floor.js",
+  "if (entries.some((e) => e.state === 'queued')) return ' queued';",
+  ""
+ ]
+]

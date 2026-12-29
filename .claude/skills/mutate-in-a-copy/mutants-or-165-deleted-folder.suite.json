@@ -1,0 +1,44 @@
+[
+ [
+  "OR-165: the host's start sweeps nothing",
+  "seats",
+  "host/index.js",
+  "  host.sweepConfigs();\n",
+  ""
+ ],
+ [
+  "OR-165: only a folder inside a repository is swept",
+  "seats",
+  "host/index.js",
+  "...S.listSeats().filter((s) => s.board === origin).map((s) => [s.seat, s.cwd]),",
+  ""
+ ],
+ [
+  "OR-165: any folder that is not there is deleted, a disk away or not",
+  "seats",
+  "host/identity.js",
+  "return !HOLDS_DISKS.test(at) && readdirSync(at).length > 0;",
+  "return true;"
+ ],
+ [
+  "OR-165: the place disks are put is a folder like another",
+  "seats",
+  "host/identity.js",
+  "return !HOLDS_DISKS.test(at) && readdirSync(at).length > 0;",
+  "return readdirSync(at).length > 0;"
+ ],
+ [
+  "OR-165: an empty mount point is a disk that is there",
+  "seats",
+  "host/identity.js",
+  "return !HOLDS_DISKS.test(at) && readdirSync(at).length > 0;",
+  "return !HOLDS_DISKS.test(at);"
+ ],
+ [
+  "OR-165: a link to a disk that is away is a deleted folder",
+  "seats",
+  "host/identity.js",
+  "    throw new Error('a link to nothing');",
+  "    return true;"
+ ]
+]

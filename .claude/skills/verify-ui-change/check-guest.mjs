@@ -133,6 +133,15 @@ const mine = await g.evalJs(`[...document.querySelectorAll('#floor-panel .t-user
 ok(mine === 'you', 'in Gail\'s own panel, her message is "you"', mine);
 await g.shot(`${shots}/guest-on-owner-desk.png`, null, { scale: 1 });
 
+// OR-214: whose message it is, read off where it stands. The words' box
+// against the transcript's own inner edges: the viewer's own is on the right,
+// narrower than the chat; everyone else's starts at the left edge.
+const place = (p, re, box = '#p-turns') => p.evalJs(`(() => { const box = document.querySelector('${box}'); const n = [...box.querySelectorAll('.t')].filter((x) => ${re}.test(x.querySelector('.t-body')?.textContent ?? '')).pop(); if (!n) return null; const b = n.querySelector('.t-body').getBoundingClientRect(); const r = box.getBoundingClientRect(); const cs = getComputedStyle(box); const L = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft); const R = r.left + parseFloat(cs.borderLeftWidth) + box.clientWidth - parseFloat(cs.paddingRight); const who = n.querySelector('.t-who').getBoundingClientRect(); return JSON.stringify({ mine: n.classList.contains('t-mine'), left: Math.round(b.left - L), right: Math.round(R - b.right), w: Math.round(b.width), W: Math.round(R - L), whoRight: Math.round(R - who.right), fill: getComputedStyle(n.querySelector('.t-body')).backgroundColor, flex: cs.display + ' ' + cs.flexDirection }); })()`).then((j) => (j ? JSON.parse(j) : null));
+const onRight = (g) => !!g && g.mine && g.right <= 1 && g.left > 0 && g.left + g.w / 2 > g.W / 2 && g.w <= g.W * 0.86 + 1 && g.whoRight <= 1;
+const onLeft = (g) => !!g && !g.mine && g.left <= 1;
+let at = await place(g, '/^hello from the guest$/');
+ok(onRight(at) && at.flex === 'flex column', 'and it stands on the right of her chat, narrower than the chat, its name line with it (OR-214)', JSON.stringify(at));
+
 console.log('\nthe owner, at the keyboard, reads it as from Gail');
 const shared = await g.evalJs(`fetch('./api/buildings').then((r) => r.json()).then((j) => j.buildings[0].id)`);
 const o = await open({ base: `${direct}/?building=${shared}&floor=beta`, view: 'floor', floor: 'beta' });
@@ -148,6 +157,21 @@ await openDesk(o, 'beta', 'fay');
 await until(o, `[...document.querySelectorAll('#floor-panel .t-user')].some((n) => /hello from the guest/.test(n.textContent))`, 'the owner\'s panel has the message');
 const turn = await o.evalJs(`JSON.stringify([...document.querySelectorAll('#floor-panel .t-user[data-id]')].filter((n) => /hello from the guest/.test(n.textContent)).map((n) => ({ who: n.querySelector('.t-who').firstChild.textContent.trim(), body: n.querySelector('.t-body').textContent })).pop())`).then(JSON.parse);
 ok(turn.who === 'Gail' && turn.body === 'hello from the guest', 'the bubble says Gail, and the words without the attribution line', JSON.stringify(turn));
+at = await place(o, '/^hello from the guest$/');
+ok(onLeft(at), 'and to the owner it stays on the left: another person\'s message is not the viewer\'s own (OR-214)', JSON.stringify(at));
+// The owner's own, long enough to wrap: on the right, and no wider than 86% of the chat.
+const long = 'the owner says ' + 'a long line of words that has to wrap in the panel '.repeat(6).trim();
+await o.evalJs(`(() => { const t = document.getElementById('p-text'); t.focus(); t.value = ${JSON.stringify(long)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+await o.click('#floor-panel [data-act="send"]');
+await until(o, `!!document.querySelector('#p-turns .t-pending')`, 'the owner\'s message is on its way');
+const way = await place(o, '/^the owner says/');
+await until(o, `[...document.querySelectorAll('#floor-panel .t-user[data-id]')].some((n) => /^\\d+$/.test(n.dataset.id) && /the owner says/.test(n.textContent))`, 'the owner\'s message comes back as a recorded turn', 15000);
+await until(o, `!document.querySelector('#p-turns .t-pending')`, 'and is no longer on its way');
+at = await place(o, '/^the owner says/');
+ok(onRight(at) && at.w >= at.W * 0.8, 'the owner\'s own message is on the right, as wide as 86% of the chat lets a long one be (OR-214)', JSON.stringify(at));
+ok(onRight(way) && way.left === at.left && way.w === at.w && way.fill !== at.fill, 'on its way it stood in the same place at the same size, not filled in yet (OR-214)', JSON.stringify({ way, at }));
+const reply = await o.evalJs(`(() => { const box = document.querySelector('#p-turns'); const n = [...box.querySelectorAll('.t.t-assistant')].pop(); if (!n) return null; const cs = getComputedStyle(box); return JSON.stringify({ mine: n.classList.contains('t-mine'), left: Math.round(n.getBoundingClientRect().left - box.getBoundingClientRect().left - parseFloat(cs.paddingLeft) - parseFloat(cs.borderLeftWidth)) }); })()`).then((j) => (j ? JSON.parse(j) : null));
+ok(onLeft(reply), 'and an agent\'s reply stays on the left (OR-214)', JSON.stringify(reply));
 p = await panel(o);
 ok(p.links.includes('sessions') || p.links.length > 0, 'and on its own desk the owner keeps its controls', JSON.stringify(p.links));
 
@@ -168,6 +192,8 @@ ok(p.links.length === 0, 'no seat links, sessions or leave', JSON.stringify(p.li
 await until(o, `[...document.querySelectorAll('#floor-panel .t-user')].some((n) => /typed by Gail to her own/.test(n.textContent))`, 'the owner\'s panel on Gwen has Gail\'s own message');
 const gailOwn = await o.evalJs(`[...document.querySelectorAll('#floor-panel .t-user')].filter((n) => /typed by Gail to her own/.test(n.textContent)).map((n) => n.querySelector('.t-who')?.firstChild.textContent.trim()).pop() ?? null`);
 ok(gailOwn === 'Gail', 'and names it Gail, not "you" (0.20)', String(gailOwn));
+at = await place(o, '/^typed by Gail to her own agent$/');
+ok(onLeft(at), 'on the left, as another person\'s (OR-214)', JSON.stringify(at));
 ok(p.stop.disabled && /Only Gail can stop Gwen/.test(p.stop.title), 'the stop sign names Gail', p.stop.title);
 nb = await nameButton(o);
 ok(nb.disabled === true && /Gail’s agent/.test(nb.title), 'the panel\'s name is not a way to edit Gail\'s agent', JSON.stringify(nb));
@@ -223,7 +249,11 @@ await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-t
 await until(room, `[...document.querySelectorAll('#p-turns .t-user')].some((n) => /typed by Gail while in the room/.test(n.textContent))`, 'the room has the line Gail typed in her own window', 8000);
 const gailRoom = await room.evalJs(`[...document.querySelectorAll('#p-turns .t-user')].filter((n) => /typed by Gail while in the room/.test(n.textContent)).map((n) => n.querySelector('.t-who')?.firstChild.textContent.trim()).pop() ?? null`);
 ok(/^Gail → Gwen/.test(gailRoom ?? ''), 'and names it Gail → Gwen, from Gwen\'s own desk, not "you" (0.20)', String(gailRoom));
+at = await place(room, '/^typed by Gail while in the room$/');
+ok(onLeft(at), 'on the left in the room too (OR-214)', JSON.stringify(at));
 await room.shot(`${shots}/room-permission-theirs.png`, null, { scale: 1 });
+for (const theme of ['light', 'dark']) { await room.scheme(theme); await room.shot(`${shots}/room-another-persons-${theme}.png`, null, { scale: 1 }); }
+await room.scheme(null);
 await fetch(`${direct}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, final: true }) });
 await room.close?.();
 

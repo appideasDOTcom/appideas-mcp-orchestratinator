@@ -42,11 +42,11 @@ import { randomUUID } from 'node:crypto';
 import { stat as lookAsync } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { basename, delimiter, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
+import { discover, entryKeys, folderGone, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -791,6 +791,30 @@ class Host {
   writeOwnLocal(dir, { channel, agent }) {
     const r = M.editLocalEntry(dir, M.SERVER_NAME, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token, create: true });
     return r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+
+  /**
+   * The binding files of folders that have been deleted, removed at the
+   * host's start (OR-165): each holds the board's key, and only a Leave or a
+   * later start of the desk took one away, neither of which a deleted folder
+   * gets. A file does not say whose it is, so the folders are asked: every
+   * one Claude Code's settings file names, and this board's seats. A seat's
+   * record stays. Nothing is lost by it, since a folder that comes back has
+   * its file written at its next look or start.
+   */
+  sweepConfigs() {
+    const origin = originOf(this.cfg.url);
+    const files = [
+      // Windows: `projects` may say C:/…, and the file is by the folder as
+      // Node spells it.
+      ...[...readLocalScope().trusted.keys()].flatMap((dir) => [...new Set([dir, resolve(dir)])].map((d) => [this.inRepoTag(d), dir])),
+      ...S.listSeats().filter((s) => s.board === origin).map((s) => [s.seat, s.cwd]),
+    ];
+    for (const [tag, dir] of files) {
+      if (!S.hasConfig(tag) || !folderGone(dir)) continue;
+      S.removeConfig(tag);
+      log(`${dir} has been deleted; removed the binding file written for it`);
+    }
   }
 
   seatConfig(desk) {
@@ -3442,6 +3466,7 @@ async function main() {
   if (!host.addons.capable() && ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE'].some((k) => process.env[k])) warn(`add-ons are not offered by this host: ${host.addons.seams.why}`);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
+  host.sweepConfigs();
   left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));
   host.readAt = new Map(left.read.map((r) => [`${r.channel}|${r.agent}`, r]));
   // Kept in the record until this run has read further, so a second kill

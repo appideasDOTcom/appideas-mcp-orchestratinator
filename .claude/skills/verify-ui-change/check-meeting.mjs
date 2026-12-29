@@ -131,6 +131,10 @@ let msg = await msgNode(m, 'hello room');
 ok(msg && /you → everyone \(Bo, Cy, Dee\)/i.test(msg.who), 'the message says who it went to', JSON.stringify(msg));
 ok(msg && msg.delivs.join('|') === 'Bo delivered|Cy delivered|Dee delivered' && !msg.pending, 'each desk delivered, on its own line', JSON.stringify(msg?.delivs));
 ok(await m.evalJs(`[...document.querySelectorAll('#p-turns .m-msg')].length === 1`), 'drawn once, though three desks recorded it');
+// OR-214: what this person sent stands on the right of the room's chat, an agent's reply on the left.
+const sides = await m.evalJs(`(() => { const box = document.querySelector('#p-turns').getBoundingClientRect(); const at = (n) => { const r = n.getBoundingClientRect(); return { l: Math.round(r.left - box.left), r: Math.round(box.right - r.right) }; }; return JSON.stringify({ mine: at(document.querySelector('#p-turns .m-msg')), theirs: at(document.querySelector('#p-turns .t-assistant')) }); })()`).then(JSON.parse);
+ok(sides.mine.r < sides.mine.l && sides.mine.l > 40, "the room's own message stands on the right", JSON.stringify(sides.mine));
+ok(sides.theirs.l <= sides.theirs.r && sides.theirs.l < 40, "and a desk's reply on the left", JSON.stringify(sides.theirs));
 const heard = await m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .t-assistant')].map((n) => [n.querySelector('.t-who').childNodes[0].textContent, n.querySelector('.t-body').textContent]))`).then(JSON.parse);
 ok(['Bo', 'Cy', 'Dee'].every((p) => heard.some(([who, body]) => who === p && body === `${p.toLowerCase()} heard: hello room`)), 'every reply comes back, labelled with its desk', JSON.stringify(heard));
 // A participant's box, clicked outside its buttons, chooses whose parts of

@@ -1233,9 +1233,32 @@ export function linuxTerminalOrder(env = process.env) {
  * again after it exits, so the window stays as a Mac's Terminal does. The
  * folder and session go in as arguments, never into the script's text.
  */
-export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude' }) {
-  const script = 'cd -- "$1" || exit; if [ -n "$2" ]; then "$3" --resume "$2"; else "$3"; fi; exec "$0" -l';
-  return [shell, '-lc', script, shell, cwd, sessionId ?? '', claude];
+export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude', configDir = null }) {
+  // `$4`: the settings folder this host's Claude Code is kept in, when that
+  // is not the usual one (terminalConfigDir). GNOME Terminal and Ptyxis are
+  // one process serving every window, so the host's own environment does not
+  // reach the shell: it is said here.
+  const script = 'cd -- "$1" || exit; if [ -n "$4" ]; then export CLAUDE_CONFIG_DIR="$4"; fi; if [ -n "$2" ]; then "$3" --resume "$2"; else "$3"; fi; exec "$0" -l';
+  return [shell, '-lc', script, shell, cwd, sessionId ?? '', claude, configDir ?? ''];
+}
+
+/**
+ * The settings folder a terminal's Claude Code must be told of: the host's
+ * own CLAUDE_CONFIG_DIR, when it runs under one. A terminal is a program of
+ * its own and does not inherit it, so `claude --resume <id>` looked in
+ * ~/.claude and said "No conversation found with session ID" (OR-139,
+ * measured 2026-11-23 and again 2026-12-29 on 0.20.6). Null on an ordinary
+ * computer, and the line typed is then what it always was.
+ */
+export function terminalConfigDir({ env = process.env } = {}) {
+  const dir = typeof env.CLAUDE_CONFIG_DIR === 'string' ? env.CLAUDE_CONFIG_DIR.trim() : '';
+  return dir || null;
+}
+
+/** The line a Mac's terminal is told to type, and the one shown when none opens. */
+export function terminalLine({ cwd, sessionId, claude = 'claude', configDir = null }) {
+  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  return `cd ${q(cwd)} && ${configDir ? `CLAUDE_CONFIG_DIR=${q(configDir)} ` : ''}${q(claude)}${sessionId ? ` --resume ${sessionId}` : ''}`;
 }
 
 /**
@@ -1260,7 +1283,7 @@ export function terminalClaude({ env = process.env, exists = existsSync, claude 
 }
 
 async function openInTerminalLinux({ cwd, sessionId, cmd }) {
-  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor(), claude: terminalClaude() });
+  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor(), claude: terminalClaude(), configDir: terminalConfigDir() });
   const order = linuxTerminalOrder();
   const tried = [];
   for (const name of order) {
@@ -1387,7 +1410,6 @@ function bringToFront(title, { proc = null, what = `the Windows Terminal window 
  * diverge without a word.
  */
 export async function openInTerminal({ cwd, sessionId }) {
-  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const resume = sessionId ? ` --resume ${sessionId}` : '';
   if (WINDOWS) {
     const title = `orchestratinator · ${Date.now().toString(36).slice(-4)}`;
@@ -1405,7 +1427,7 @@ export async function openInTerminal({ cwd, sessionId }) {
       return { ok: false, cmd, error: `could not open Windows Terminal: ${err?.code === 'ENOENT' ? 'wt.exe is not installed' : err?.message ?? err}. Run \`${cmd}\` in ${cwd} yourself.` };
     }
   }
-  const cmd = `cd ${q(cwd)} && ${q(terminalClaude())}${resume}`;
+  const cmd = terminalLine({ cwd, sessionId, claude: terminalClaude(), configDir: terminalConfigDir() });
   if (LINUX) return openInTerminalLinux({ cwd, sessionId, cmd });
   const term = pickTerminal();
   if (!term) return { ok: false, cmd, error: `ORCH_TERMINAL is set to "${process.env.ORCH_TERMINAL}", which this host has no script for. Set it to "iterm" or "terminal", or run \`${cmd}\` yourself.` };

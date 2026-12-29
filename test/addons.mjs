@@ -1971,8 +1971,19 @@ try {
     eq([f.status, r.status, r.body.version, v.body?.html?.length], [200, 200, '1.0.0', viewHtml(wide['view.html']).length], 'a connector and a view of 4 MB each: chosen, fetched by the computer, added, and the view read back whole');
     const heavy = await fetch(`${B}/api/host/events`, { method: 'POST', headers: { ...HOSTKEY, ...sign() }, body: JSON.stringify({ host_id: 'far-mac', events: [], pad: x(5 * 1024 * 1024) }) });
     assert(heavy.status === 413, 'a computer that came through the service, which has no add-ons, may still say no more than the 4 MB it could', heavy.status);
+    // The key is read before the larger limit is given (OR-23). 401 for the heavy ones would mean all of it was parsed first.
+    const events = async (mb, key) => (await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'x-orchestratinator-key': key } : {}) }, body: JSON.stringify({ host_id: 'studio', events: [], pad: x(mb * 1024 * 1024) }) })).status;
+    eq([await events(5), await events(5, 'not-the-key')], [413, 413], 'without the key, or with a wrong one, 5 MB of events is over the 4 MB everything else has');
+    eq([await events(0), await events(0, 'not-the-key')], [401, 401], 'and a small one is refused for its key, as it was');
+    eq(await events(8, KEY), 200, 'with the key, 8 MB is taken');
     await post('/api/addons/remove', { id: 'wide' });
     await H.stop();
+    for (const [what, over] of [['with no key set', { ORCH_AUTH_TOKEN: '' }], ['that only warns', { ORCH_AUTH_MODE: 'warn' }]]) {
+      await down(srv);
+      srv = start(over);
+      assert(await up(), `(a board ${what})`);
+      eq(await events(8), 200, `a board ${what} takes 8 MB from a host that sends none`);
+    }
   }
 
   console.log('\na chosen file, and the files of an add, are held for a time and no longer');

@@ -2911,6 +2911,51 @@ try {
     eq(after, before, 'a turn starting leaves a standing prompt as it was: it clears an error only');
     await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-keep', gone: true }]);
   }
+  // OR-84: a permission answered on a computer whose plugin hooks do not
+  // reach the board. The host says working at the turn's start, the ask sets
+  // awaiting, and until this nothing but the hook's PreToolUse said working
+  // again: the desk read asking and Stop was refused (409) while the allowed
+  // command ran, until the host's next registration.
+  {
+    const jpost = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+    const stateOf = async () => deskOf(await floor(), 'changer')?.hosted?.state ?? null;
+    const ask = (rid, more = {}) => hostEvents([{ type: 'ask', channel: CH, agent: 'changer', session_id: 's-changer', request_id: rid, kind: 'permission', tool: 'Bash', summary: 'Run sleep 30', options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }], ...more }]);
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }, { type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+    await ask('rq-84a');
+    eq(await stateOf(), 'awaiting', 'the fixture: a turn running, its Claude Code asking, and no hook from it');
+    const allow = await jpost('/api/floor/permission', { channel: CH, agent: 'changer', request_id: 'rq-84a', decision: 'allow' });
+    const fa = deskOf(await floor(), 'changer');
+    eq([allow.status, fa?.hosted?.state, fa?.permission ?? null, fa?.working], [200, 'working', null, true], 'a permission allowed with no hook arriving leaves the desk working: its turn goes on');
+    const stop = await jpost('/api/floor/interrupt', { channel: CH, agent: 'changer' });
+    eq([stop.status, stop.body.ok], [200, true], 'and Stop is taken (it was refused, 409 not_working, for as long as the allowed command ran)');
+    // Two asked at once: the desk asks on until the last is answered.
+    await ask('rq-84b'); await ask('rq-84c', { summary: 'Run ls' });
+    await jpost('/api/floor/permission', { channel: CH, agent: 'changer', request_id: 'rq-84b', decision: 'deny' });
+    const mid = deskOf(await floor(), 'changer');
+    eq([mid?.hosted?.state, mid?.permission?.request_id], ['awaiting', 'rq-84c'], 'with another prompt behind the one answered, the desk still asks');
+    await jpost('/api/floor/permission', { channel: CH, agent: 'changer', request_id: 'rq-84c', decision: 'deny' });
+    eq(await stateOf(), 'working', 'and a deny of the last goes on too: Claude Code is told and carries on');
+    // Claude Code takes its own ask back with the turn still on.
+    await ask('rq-84d');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-84d', gone: true }]);
+    eq(await stateOf(), 'working', 'an ask its Claude Code took back mid-turn leaves the desk working as well');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    eq(await stateOf(), 'idle', 'and the turn\'s own end says idle, as ever');
+    await ask('rq-84e');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-84e', gone: true }]);
+    eq(await stateOf(), 'idle', 'and one that goes after the turn ended (a subagent\'s) leaves it idle');
+    // A background subagent asks, and the desk's own turn ends under the
+    // prompt: answered, the desk is idle. Set working it refused New session
+    // for a turn nobody ran (service-developer-2's run of the first cut).
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+    await ask('rq-84f', { via: 'Explore the repo' });
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    eq(await stateOf(), 'awaiting', 'the fixture: a subagent\'s prompt stands on after the desk\'s own turn has ended');
+    await jpost('/api/floor/permission', { channel: CH, agent: 'changer', request_id: 'rq-84f', decision: 'allow' });
+    const fs84 = deskOf(await floor(), 'changer');
+    eq([fs84?.hosted?.state, fs84?.working], ['idle', false], 'answered, that desk is idle, as its host last said: not working with no turn running');
+    while ((await takeWork()).length) { /* this section's answers and its stop */ }
+  }
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   // 0.17.6, QA's owed item: an API error the relay reads off a host-run
   // desk's transcript stands on the desk, as the StopFailure hook's does.
@@ -4070,6 +4115,30 @@ try {
     const names = (payload) => payload.channels.map((c) => c.channel);
     const has = (payload, name) => payload.channels.some((c) => c.channel === name);
 
+    {
+      // OR-215: a colour name the stylesheet uses and nothing defines draws
+      // its fallback in light and dark alike, or nothing at all (three
+      // dividing lines were missing, and the Sessions rows' border was a
+      // light grey in dark). Defined is: declared in any file of src/ui, or
+      // set from script by name (--topbar-h and --floorhead-h, in floor.js).
+      const css = readFileSync('src/ui/styles.css', 'utf8');
+      const all = readdirSync('src/ui').filter((f) => /\.(css|js|html)$/.test(f)).map((f) => readFileSync(`src/ui/${f}`, 'utf8')).join('\n');
+      const used = [...new Set([...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]))];
+      const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g), ...all.matchAll(/['"`](--[\w-]+)['"`]/g)].map((m) => m[1]));
+      eq(used.filter((n) => !defined.has(n)), [], 'every name the stylesheet reads with var() is defined somewhere in src/ui, with or without a fallback');
+      eq(used.length > 40 && defined.has('--border') && !defined.has('--line'), true, 'the fixture: the names were found, --border among the defined and --line not');
+      // OR-214: how a room message on its way is drawn, from its desks' words.
+      const page = readFileSync('src/ui/floor.js', 'utf8');
+      const at = page.indexOf('  function meetingSendLook(');
+      const end = page.indexOf('\n  }\n', at);
+      if (at < 0 || end < 0) throw new Error('meetingSendLook was not found in src/ui/floor.js');
+      const look = new Function(`${page.slice(at, end + 4)}\nreturn meetingSendLook;`)();
+      const w = (kind) => ({ kind });
+      eq([look([{ state: 'queued' }, { state: 'refused' }], [w('wait'), w('bad')]), look([{ state: 'sending' }, { state: 'failed' }], [w('wait'), w('bad')]),
+        look([{ state: 'sending' }, { state: 'refused' }], [w('bad'), w('bad')]), look([{ state: 'failed' }, { state: 'refused' }], [w('bad'), w('bad')])],
+      [' queued', '', ' stale', ' failed'],
+      'a room message on its way: held by a desk is queued; still being sent is plain; not recorded with the rest bad is stale; refused or failed by all is failed');
+    }
     {
       // What "one mechanism" removed. Each of these was the browser-local fold
       // or the second place archived floors were drawn, and each coming back
@@ -6940,7 +7009,7 @@ try {
     writeFileSync(tmpBox, [
       ...[...decls, { at: bh.index, text: bh[0] }].sort((a, b) => a.at - b.at).map((d) => d.text),
       cut('  /* ---------- a meeting on the floor: what the page decides ---------- */', '  /* ---------- a meeting on the floor: the drawing ---------- */'),
-      `export { heldPlan, meetBoxKey, meetingSeating, floorPlan, meetTabs, meetNames, meetTabW, meetingRaisePlace, meetingElsewhere, MEET_TAB_H, MEET_TAB_GAP, MEET_PAD_X, ${NAMES.join(', ')} };`,
+      `export { heldPlan, meetBoxKey, meetingSeating, floorPlan, meetTabs, meetNames, meetTabW, meetingRaisePlace, meetingElsewhere, pressedArea, MEET_TAB_H, MEET_TAB_GAP, MEET_PAD_X, ${NAMES.join(', ')} };`,
     ].join('\n'));
     let fp;
     try { fp = await import(new URL(tmpBox, `file://${process.cwd()}/`)); } finally { rmSync(tmpBox, { force: true }); }
@@ -7092,6 +7161,24 @@ try {
       'a window taller than the screen it is brought to is made to fit it: one opened full height on a tall monitor does not hang off a short one');
     eq(fp.meetingRaisePlace({ x: 500, y: 300 }, { width: 2000, height: 400 }, { left: 0, top: 0, width: 1440, height: 900 }), { left: 0, top: 100, width: 1440, height: 400 }, 'nor a wider one off its side');
     eq(fp.meetingRaisePlace({ x: 500, y: 300 }, { width: 0, height: NaN }, { left: 0, top: 0, width: 1440, height: 900 }), { left: 0, top: 0, width: 1440, height: 900 }, 'and a size that is not a size is the screen\'s, never nothing');
+    // OR-198: the floor's window lying across two screens. The browser
+    // reports one screen for it (the one holding most of it); a press on the
+    // part lying on the other is placed on that other one. desktop-dev's
+    // screens of 2026-12-29: two of 1280 by 720 side by side.
+    {
+      const L = { left: 0, top: 0, width: 1280, height: 720, availLeft: 0, availTop: 0, availWidth: 1280, availHeight: 720 };
+      const R = { left: 1280, top: 0, width: 1280, height: 720, availLeft: 1280, availTop: 28, availWidth: 1280, availHeight: 692 };
+      const ownL = { left: 0, top: 0, width: 1280, height: 720 };
+      eq(fp.pressedArea({ x: 1466, y: 300 }, ownL, [L, R]), { left: 1280, top: 28, width: 1280, height: 692 }, 'a press on the part of the floor lying on the next screen is placed by that screen, its usable part');
+      const put = fp.meetingRaisePlace({ x: 1466, y: 300 }, { width: 900, height: 700 }, fp.pressedArea({ x: 1466, y: 300 }, ownL, [L, R]));
+      eq([put.left >= 1280, put.left + put.width <= 2560, put.left], [true, true, 1280], 'so the window is whole on the pressed screen, as near the press as it fits (it stood whole on the other, 636 px away)');
+      eq(fp.pressedArea({ x: 600, y: 300 }, ownL, [L, R]), ownL, 'a press on the screen the browser reports is placed as before');
+      eq([fp.pressedArea({ x: 1466, y: 300 }, ownL, null), fp.pressedArea({ x: 1466, y: 300 }, ownL, []), fp.pressedArea({ x: 5000, y: 300 }, ownL, [L, R]), fp.pressedArea(null, ownL, [L, R]), fp.pressedArea({ x: NaN, y: 3 }, ownL, [L, R])], [ownL, ownL, ownL, ownL, ownL],
+        'with no screens known (a browser that was not given leave), a press on none of them, or no press, it is this window\'s screen, as before');
+      eq(fp.pressedArea({ x: 1300, y: 10 }, ownL, [L, R]).top, 28, 'a press on the other screen\'s menu bar is still on that screen');
+      const fj = readFileSync(new URL('../src/ui/floor.js', import.meta.url), 'utf8');
+      assert(!/screenArea\(\)/.test(fj) && /const area = screenArea\(at\);/.test(fj), 'and every window the floor opens or raises is placed by its press: none asks for the screen without it');
+    }
     // Whether the move has to cross to another screen, which is when the
     // browser is asked for its leave to place windows on any of them.
     const here = { left: 0, top: 25, width: 1920, height: 1055 };

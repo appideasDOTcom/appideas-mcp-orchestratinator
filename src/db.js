@@ -561,6 +561,9 @@ export function openDb(path) {
   // was never restarted). Not a SQLite time: it is Anthropic's clock, kept
   // as it was sent.
   addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');
+  // The usage-limit reset an agent on Autopilot was already restarted for
+  // (unix ms; OR-6). Empty on a board updated: the rule as it was.
+  addColumn(db, 'desk_autopilot', 'limit_done_ms', 'INTEGER');
   // A Claude Code that ended by itself stopped being an error on 2026-12-01
   // (the `error` case in src/floor.js). What was filed before: the state is
   // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
@@ -2115,8 +2118,13 @@ export function makeStore(db) {
               -- code never outlives its error.
               awaiting_code    = @code,
               -- The hook's word on the same failure names no reset, and can
-              -- come after the transcript's, which does: it is kept.
-              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END,
+              -- come after the transcript's, which does: it is kept. Also
+              -- when no error stands: a turn started into a limit still
+              -- ahead keeps the reset and ends the error (limitAhead in
+              -- floor.js), and the hook's StopFailure for the refusal then
+              -- emptied it until the transcript's record came (OR-88,
+              -- service-developer-2's reading).
+              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' THEN awaiting_until ELSE @until END,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -3608,6 +3616,9 @@ export function makeStore(db) {
     autopilotSent: (channel, agent, sig, nowMs) =>
       db.prepare(`UPDATE desk_autopilot SET last_ms = ?, sent = sent + 1, unattended = unattended + 1,
                     sig_count = CASE WHEN sig IS ? THEN sig_count + 1 ELSE 1 END, sig = ? WHERE channel = ? AND agent = ?`).run(nowMs, sig, sig, channel, agent),
+    /** The reset this agent was restarted for (floor.js, autopilotDue's limitDone). Kept through off and on, as the Map it replaced was. */
+    autopilotLimitDone: (channel, agent, resetMs) =>
+      db.prepare('UPDATE desk_autopilot SET limit_done_ms = ? WHERE channel = ? AND agent = ?').run(resetMs, channel, agent).changes,
     /** Nothing is waiting for it: the stale guard starts again at its next work. */
     autopilotCaughtUp: (channel, agent) =>
       db.prepare('UPDATE desk_autopilot SET sig = NULL, sig_count = 0 WHERE channel = ? AND agent = ? AND sig IS NOT NULL').run(channel, agent),
@@ -3868,7 +3879,7 @@ export function makeStore(db) {
     // reads beside its state (noteWork): one test while it is not kept.
     clearAwaiting: (sessionId, { keepLimit = false } = {}) => { const n = q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes; if (work.on) noteSession(sessionId); return n; },
     clearDeskAwaiting: (channel, agent) => { const n = q.clearDeskAwaiting.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
-    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
+    clearDeskError: (channel, agent, { keepLimit = false } = {}) => { if (!keepLimit) q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) => {
       const n = q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes;
       if (work.on) noteWork(channel, agent);

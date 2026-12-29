@@ -142,6 +142,11 @@ console.log('auto-nudge: the rule, pure');
     eq([due(d({ session: { awaiting_kind: null, limit_resets_at: new Date(NOW + 60_000).toISOString() } }), row()).wait, !!due(d({ session: { awaiting_kind: null, limit_resets_at: new Date(NOW - LIMIT_GRACE_MS).toISOString() }, ...none }), row()).send?.limit],
       ['limit', true], 'a limit whose Claude Code ended meanwhile (the app quit) is still waited out and restarted: the reset is kept without the error');
     eq([limitUntil({ resets_at: '2026-12-26T10:00:00.000Z' }), limitUntil({ resets_at: 'soon' }), limitUntil(null), limitUntil({ resets_at: 1798279200 })], ['2026-12-26T10:00:00.000Z', null, null, null], 'a host\'s word on the reset is kept only as a time that parses');
+    // OR-31: Date.parse reads a time with no zone in the board's own zone.
+    eq(['2026-12-27T03:00:00Z', '2026-12-27T04:00:00+01:00', '2026-12-27T04:00:00+0100', '2026-12-26T19:00:00.000-08:00'].map((t) => limitUntil({ resets_at: t })), Array(4).fill('2026-12-27T03:00:00.000Z'),
+      'a reset said with Z or an offset is the same instant on a board in any zone');
+    eq(['2026-12-27T03:00:00', '2026-12-27 03:00:00', '2026-12-27T03:00:00.000', 'Dec 27, 2026 03:00'].map((t) => limitUntil({ resets_at: t })), [null, null, null, null],
+      'one that names no zone is not a reset: it would be read in the board\'s local zone');
     eq([fromOf({ role: 'user', text: limitText() }).nudge, limitText().startsWith('nudge — auto-nudge: the usage limit that ended your last turn has reset. Carry on with the work it interrupted. '), /may not be reading this conversation/.test(limitText()), /poll your messages and list your open tasks/.test(limitText())],
       ['autopilot', true, true, true], 'the restart is Autopilot\'s own nudge: the work first, then the mail');
   }
@@ -652,6 +657,105 @@ try {
     eq([one.status, await resetOf('ben')], [200, 'object'], 'New session on one agent ends it');
     eq([several.status, await resetOf('dot')], [200, 'object'], 'and on several');
     eq(await resetOf('eve'), 'object', 'and /clear');
+  }
+
+  console.log('\na usage limit: the restart is remembered on disk, and nothing of the board\'s is sent into one (OR-6, OR-88, OR-31)');
+  {
+    const limits = (a) => (sent.get(a) ?? []).filter((t) => t === limitText()).length;
+    const other = (a) => (sent.get(`other:${a}`) ?? []).length;
+    const hit = (a, ms, resets = new Date(Date.now() + ms).toISOString()) => hostEvent({ type: 'turn', channel: CH, agent: a, session_id: `sdk-${a}`, role: 'error', text: 'You\'ve hit your 5-hour limit · resets 7:10pm (America/Los_Angeles)', at: new Date().toISOString(), uuid: `lim2-${a}-${ms}-${Date.now()}`, limit: { resets_at: resets, type: 'five_hour' } });
+    const resetOf = async (a) => typeof (on(await fl(), a).session?.limit_resets_at ?? null);
+    const turnOf = (a) => hostEvent({ type: 'state', channel: CH, agent: a, state: 'working', at: new Date().toISOString() }).then(() => hostEvent({ type: 'state', channel: CH, agent: a, state: 'idle', at: new Date().toISOString() }));
+    const all = ['ava', 'ben', 'cal', 'dot', 'eve'];
+    const reboot = async (more = {}) => {
+      server.kill('SIGTERM');
+      await sleep(600);
+      server = startServer(more);
+      server.stderr.on('data', (c) => { log += c; });
+      const up = await waitHealthy();
+      await register(all);
+      return up;
+    };
+    assert(await reboot(), 'the board restarted as it began');
+    await auto({ channel: CH, on: false });
+    for (const a of all) { await readAll(a); await hook(a, 'SessionStart'); await hit(a, -5000); await turnOf(a); }
+    await drain();
+    eq(await Promise.all(all.map(resetOf)), all.map(() => 'object'), 'the fixture: nobody on a limit (a turn that starts after the reset ends it, as before)');
+
+    // OR-6: the reset an agent was restarted for was a Map in the board's memory.
+    await auto({ channel: CH, agent: 'eve', on: true, period: 60 });
+    const e0 = limits('eve');
+    await hit('eve', 500);
+    assert(await until(() => limits('eve') === e0 + 1, 6000), 'the fixture: an agent restarted after its limit, and no turn from it since');
+    assert(await reboot(), 'the board restarted');
+    eq(await resetOf('eve'), 'string', 'the reset is still on its desk after the restart');
+    await sleep(3000);
+    await drain();
+    eq(limits('eve') - e0, 1, 'and the restart is not sent a second time: what it was restarted for is on disk');
+    await auto({ channel: CH, agent: 'eve', on: false });
+    await auto({ channel: CH, agent: 'eve', on: true, period: 60 });
+    await sleep(1500);
+    await drain();
+    eq(limits('eve') - e0, 1, 'nor after Autopilot is turned off and on');
+    await turnOf('eve');
+    eq(await resetOf('eve'), 'object', 'the turn that starts after the reset still ends it');
+
+    // OR-88, the seconds between a message and its refusal: the turn's working
+    // and idle reach the board before the limit's record does.
+    await readAll('eve');
+    await drain();
+    await hit('eve', 5000);
+    const until5 = Date.now() + 5000;
+    await mail('eve', 'while eve stands on its limit');
+    const c0 = count('eve');
+    await hook('eve', 'UserPromptSubmit');
+    await turnOf('eve');
+    eq(await resetOf('eve'), 'string', 'a turn that starts before the reset does not empty it, by the hook or by the host\'s word');
+    await hostEvent({ type: 'turn', channel: CH, agent: 'eve', session_id: 'sdk-eve', role: 'user', text: 'are you there?', at: new Date().toISOString(), uuid: `u-eve-${Date.now()}` });
+    eq(await resetOf('eve'), 'string', 'nor do its operator\'s words, which the limit is about to refuse');
+    await hook('eve', 'StopFailure', { error: 'rate_limit', last_assistant_message: 'You\'ve hit your 5-hour limit' });
+    eq(await resetOf('eve'), 'string', 'nor the hook\'s word of the refusal, which names no reset and comes before the transcript\'s');
+    await sleep(2200);
+    await drain();
+    eq([count('eve') - c0, Date.now() < until5], [0, true], 'so Autopilot sends nothing in the seconds before the refusal is read (it nudged into the limit there)');
+    assert(await until(() => limits('eve') === e0 + 2, 9000) && Date.now() >= until5, 'and the restart still comes once, after the reset');
+    await hit('eve', 60_000);
+    await turnOf('eve');
+    await hostEvent({ type: 'turn', channel: CH, agent: 'eve', session_id: 'sdk-eve', role: 'assistant', text: 'On I go.', at: new Date(Date.now() + 5).toISOString(), uuid: `a-eve-${Date.now()}` });
+    eq(await resetOf('eve'), 'object', 'the agent going on before the reset (a limit lifted early) ends it');
+    await auto({ channel: CH, on: false });
+    await readAll('eve');
+
+    // OR-88, the lead's mail and a room's notice: both were turns the limit refused.
+    const room = (await op('/api/floor/meeting', { channel: CH, agents: ['ben', 'cal'], hold: true })).body.room;
+    const led = await op('/api/floor/meeting/lead', { id: room.id, agent: 'ben' });
+    assert(led.status === 200 && await until(() => (sent.get('other:ben') ?? []).some((t) => /You lead this meeting/.test(t)), 6000), 'the fixture: a meeting, its lead told it leads');
+    await hit('ben', 3000);
+    const until3 = Date.now() + 3000;
+    const b0 = other('ben');
+    await mcpCall('cal', 'send_message', { body: 'a question for the lead', to: 'ben' });
+    await sleep(1500);
+    await drain();
+    eq(other('ben') - b0, 0, 'mail for a lead that stands on a usage limit is not passed into the limit');
+    assert(await until(() => other('ben') === b0 + 1, 8000) && Date.now() >= until3 && /sent you, as this meeting's lead/.test(sent.get('other:ben').at(-1)), 'and is passed once the limit has reset');
+    await hit('dot', 5000);
+    const until3b = Date.now() + 5000;
+    const [d0, a0] = [other('dot'), other('ava')];
+    const room2 = (await op('/api/floor/meeting', { channel: CH, agents: ['dot', 'ava'], hold: true })).body.room;
+    // A room's notices go at a look at the floor (sweep), so the row looks.
+    assert(await until(async () => { await fl(); return other('ava') === a0 + 1; }, 4000), 'a room\'s notice reaches the agent that is on no limit');
+    // Past the 2 s between two sweeps, or the wait is not seen.
+    for (let i = 0; i < 5; i++) { await sleep(500); await fl(); }
+    await drain();
+    eq([other('dot') - d0, Date.now() < until3b], [0, true], 'and waits for the one that is');
+    assert(await until(async () => { await fl(); return other('dot') === d0 + 1; }, 8000) && Date.now() >= until3b, 'until its limit has reset');
+    for (const r of [room, room2]) await op('/api/floor/meeting/end', { id: r.id, final: true });
+
+    // OR-31: a reset that names no zone is no reset.
+    await turnOf('cal');
+    await hit('cal', 0, '2031-01-01T03:00:00');
+    const fz = on(await fl(), 'cal');
+    eq([fz.session?.awaiting_kind, fz.session?.limit_resets_at ?? null], ['error', null], 'a limit whose reset names no zone stands as an error with no reset');
   }
 } catch (err) {
   failures++;

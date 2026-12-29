@@ -27,7 +27,7 @@
 //   npm run test:seats
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync, unlinkSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -504,6 +504,27 @@ try {
   const ended = await until(() => (runningBefore.every((p) => !alive(p)) ? true : null), 10000);
   assert(!!ended, 'its desks\' Claude Codes end with it: each is its child, and the conversation is on disk');
   eq(rosterIn(canonical(REPO)).length, 0, 'and none is left in the roster');
+  // Binding files of folders deleted while the host was down (OR-165): one
+  // for a folder inside a repository, one for a second session, and the same
+  // two on a disk that is not there. A folder still there keeps its own.
+  const { writeConfig, addSeat, listSeats, removeSeat } = await import('../host/seats.js');
+  const { folderGone } = await import('../host/identity.js');
+  const AWAY = process.platform === 'win32' ? 'Q:\\orch-no-such-disk\\desk' : `${process.platform === 'darwin' ? '/Volumes' : '/mnt'}/orch-no-such-disk/desk`;
+  const SWEPT = canonical(FIX) + '/swept';
+  mkdirSync(`${SWEPT}/.git`, { recursive: true });
+  for (const d of ['deleted', 'seated', 'here', 'mount']) mkdirSync(`${SWEPT}/${d}`);
+  const planted = {};
+  const claudeJson = JSON.parse(readFileSync(`${HOME}/.claude.json`, 'utf8'));
+  for (const [what, dir] of [['deleted', `${SWEPT}/deleted`], ['here', `${SWEPT}/here`], ['away', AWAY]]) {
+    const e = { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { 'X-Channel': 'swept', 'X-Agent': what, 'X-Orchestratinator-Key': KEY } };
+    claudeJson.projects[dir] = { mcpServers: { orchestratinator: e } };
+    planted[what] = writeConfig({ seat: `in-repo:${dir}`, channel: 'swept', agent: what }, { url: e.url, key: KEY });
+  }
+  writeFileSync(`${HOME}/.claude.json`, JSON.stringify(claudeJson, null, 2));
+  for (const [what, cwd] of [['seat', `${SWEPT}/seated`], ['seat-away', AWAY]]) planted[what] = writeConfig(addSeat({ channel: 'swept', agent: what, cwd, board: HOST }), { url: `${HOST}/mcp`, key: KEY });
+  const planted_ = () => Object.keys(planted).filter((k) => existsSync(planted[k]));
+  eq(planted_(), ['deleted', 'here', 'away', 'seat', 'seat-away'], 'the fixture: five binding files written');
+  for (const d of ['deleted', 'seated']) rmSync(`${SWEPT}/${d}`, { recursive: true });
   hostLog = '';
   host = startHost();
   const back = await until(async () => {
@@ -515,6 +536,17 @@ try {
   assert(/seat-b\/quinn\s+\S+\s+\(seat scope\)/.test(hostLog) && /seat-a\/quinn-2\s+\S+\s+\(seat scope\)/.test(hostLog), 'the seats come off its own record, and its startup lines say so', hostLog.split('\n').filter((l) => /scope\)/.test(l)));
   eq((back ?? []).map((d) => d.hosted.session_id), [sidA, sidB, sid2], 'each desk is on the conversation it was on');
   eq(starts().length, 3, 'with nothing started for it: a desk\'s Claude Code starts at its next message');
+  eq([existsSync(planted.deleted), existsSync(planted.seat)], [false, false], 'the binding file of a folder that was deleted is gone, and so is a second session\'s');
+  eq([existsSync(planted.away), existsSync(planted['seat-away'])], [true, true], 'on a disk that is not there, both are kept');
+  eq([existsSync(planted.here), existsSync(file)], [true, true], 'and so is one whose folder is there');
+  eq(listSeats().filter((s) => s.channel === 'swept').map((s) => s.agent), ['seat', 'seat-away'], 'a second session\'s record stays, so a folder put back is its desk again');
+  if (process.platform !== 'win32') symlinkSync(AWAY, `${SWEPT}/link`);
+  eq([folderGone(`${SWEPT}/a/b/c`), folderGone(`${SWEPT}/here`), folderGone(`${SWEPT}/mount/desk`), folderGone(`${SWEPT}/link`), folderGone(AWAY)], [true, false, false, process.platform === 'win32', false],
+    'deleted with the folders above it is deleted; one that is there, one under an empty mount point, a link to an absent disk and an absent disk are not');
+  for (const what of ['seat', 'seat-away']) removeSeat('swept', what, HOST);
+  { const c = JSON.parse(readFileSync(`${HOME}/.claude.json`, 'utf8')); for (const d of [`${SWEPT}/deleted`, `${SWEPT}/here`, AWAY]) delete c.projects[d]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+  for (const k of ['here', 'away']) rmSync(planted[k], { force: true });
+  rmSync(SWEPT, { recursive: true, force: true });
 
   a = await ask(SB, 'quinn', 'still you, after the restart?');
   assert(ON(SB, 'quinn').test(a.answer ?? '') && (a.answer ?? '').endsWith(sidB), 'a message to the seat resumes its own conversation, as itself', a);
