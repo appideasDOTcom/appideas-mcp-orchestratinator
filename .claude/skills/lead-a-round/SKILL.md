@@ -68,6 +68,43 @@ what each step needs so that nobody waits.
   "5 to 6 hours left" got "Really?", and starting the long runs side by side
   made it under two and a half.
 
+## When costmo hands you an epic, one card at a time
+
+OR-204 (Plans and billing, 2026-12-28) was the first: "work on the Jira epic
+OR-204, one item from the "To Do" column at a time". Seven cards, three other
+agents, no PR until the end. What it added to the order above:
+
+- **Ask costmo for the version at the start and bump it then**, in every repo
+  that carries it. Nobody did, and costmo had to say 0.20.6 after the last
+  card. The membership plugin has its own number (0.20.6 is its 3.4.6), and
+  the phone's moves only when the phone ships.
+- **The Lead moves the cards**: In Progress when the lane starts, Needs QA
+  when it is built and tested in the tree. When all are there, costmo opens
+  the QA session, and the PRs belong to that.
+- **Read every card against today's code before a lane gets it.** Of seven,
+  OR-12 named the wrong people as affected and OR-173 said no buyer was: it
+  held a real fault, refunds and disputes that never found their order. Put
+  the correction on the card.
+- **Group cards that change the same function** (OR-41, 43 and 47), and look
+  at the Backlog column's cards last: each is Done with a reason, or kept
+  with one.
+- **A lane's report is read, not relayed**: open the diff, run its new tests
+  yourself, and ask which rows are red on the released version. That question
+  found rows nobody had run there.
+- **Ask what happens later in time before you ask costmo.** "A lost dispute
+  stops the charges" was ruled, then had to be asked again for a dispute lost
+  after the next month was paid. For money, put these to the lane first: a
+  part of it, an earlier month, a later month already paid, the hour before a
+  renewal is charged, the same event twice, and Resume afterwards.
+- **What costmo does on production is one short command, after the upload.** A
+  pasted 3,000-character read-only line was turned down for that: the
+  readings went into `wp appideas-membership update` instead. The rule is in
+  the plugin's `ship-to-production` skill, section 0 (2026-12-07).
+- **A card with a production reading in its "Done when"** goes to Needs QA
+  with a comment that says so, and is not Done until the reading is taken.
+- **Before the report, ask each lane what is only in its session**, and have
+  it written down before the tree goes quiet for QA.
+
 ## When the round is about a rule (accounts, seats, money, who may do what)
 
 0.19.4 lost most of a night here. Every lane read the rule back correctly and

@@ -75,6 +75,8 @@ the board and both files change the same day.
   after measuring it; it goes to Done when the release holding it is live.
   The move to Needs QA is the only one a developer makes; in a round QA
   leads, QA writes everything else.
+  When costmo hands a Lead an epic to work through, the Lead moves its cards
+  as far as Needs QA (OR-204; **lead-a-round**, "one card at a time").
 
 ## Epics
 
@@ -99,8 +101,8 @@ follows its card.
 An epic is what one team can finish and ship. So a check goes with the app
 it is read on, tooling with its own repo, and everything that needs a phone
 update is in OR-206, core's half included. The order inside an epic is in
-its description. Four hold a card that waits on an event nobody can bring
-about (OR-39, 46, 68, 109): the epic's Done when leaves it out by key, or
+its description. Three hold a card that waits on an event nobody can bring
+about (OR-39, 46, 109): the epic's Done when leaves it out by key, or
 the epic never closes. A new epic does the same.
 
 ## Is a Backlog card already fixed?
