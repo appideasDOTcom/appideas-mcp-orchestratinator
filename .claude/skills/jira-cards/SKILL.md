@@ -32,8 +32,11 @@ the board and both files change the same day.
   `0ad8dd4a-b759-4abf-ba18-4f8e2d9ac3cc`, project key `OR`.
 - Tools: `mcp__addon-jira__*` (the Jira add-on on the app's board). They are
   deferred: load them with ToolSearch (`select:mcp__addon-jira__createJiraIssue,…`).
-- Types: Story, Bug, Task, Subtask (and Epic, not used).
-- Columns: To Do, Backlog, Defer, In Progress, Done.
+- Types: Epic, Story, Bug, Task, Subtask. The epics are below, "Epics".
+- Columns: To Do, Backlog, Defer, In Progress, Needs QA, Passed QA, Done
+  (costmo added the two QA ones on 2026-12-28). Both count as in progress
+  to Jira, so `statusCategory != Done` still finds them. The move into
+  Needs QA is a transition named "QA": go by the status it leads to.
 
 ## His rules (each said that evening)
 
@@ -55,7 +58,8 @@ the board and both files change the same day.
   `transitionJiraIssue` with `targetStatus: {"name":"Backlog"}` or
   `{"name":"Defer"}`. Defer is for what he deferred, or what
   its source says to put off; everything else is Backlog. A subtask takes
-  its parent's column.
+  its parent's column. A Backlog card is given its epic at create
+  (`parent`); see "Epics".
 - **Do not make the backlog look bigger than it is.** After the copy he
   wrote: "What you are proposing makes me feel like we have thousands of
   backlogged items when 0.19 was supposed to resolve our backlog." What did
@@ -65,6 +69,59 @@ the board and both files change the same day.
   run yet), never a bare total; count a list before asking him about it; and
   each lane cards its own leftovers when its next round opens (his answer to
   that question: "Stop here").
+
+- **Who moves a card** (costmo, 2026-12-28, by QA's dialog): the developer
+  moves it to Needs QA when its fix is pushed; QA moves it to Passed QA
+  after measuring it; it goes to Done when the release holding it is live.
+  The move to Needs QA is the only one a developer makes; in a round QA
+  leads, QA writes everything else.
+  When costmo hands a Lead an epic to work through, the Lead moves its cards
+  as far as Needs QA (OR-204; **lead-a-round**, "one card at a time").
+
+## Epics
+
+costmo, 2026-12-28: "create several epics to contain our backlog items so
+that they are in manageable chunks". **A card in Backlog has a parent epic;
+a card in Defer has none** (his ruling) until he takes it up. A subtask
+follows its card.
+
+| Epic | Holds |
+|---|---|
+| OR-204 | Plans and billing |
+| OR-205 | Board and agents, day to day |
+| OR-206 | Phone: the next store update |
+| OR-207 | Desktop app: faults |
+| OR-208 | Desktop app: checks and tooling |
+| OR-209 | Add-ons in the app, and the work record |
+| OR-210 | Add-ons list and our own add-ons |
+| OR-211 | Service |
+| OR-212 | Core tests, tooling and records |
+| OR-213 | Website and launch |
+
+An epic is what one team can finish and ship. So a check goes with the app
+it is read on, tooling with its own repo, and everything that needs a phone
+update is in OR-206, core's half included. The order inside an epic is in
+its description. Three hold a card that waits on an event nobody can bring
+about (OR-39, 46, 109): the epic's Done when leaves it out by key, or
+the epic never closes. A new epic does the same.
+
+## Is a Backlog card already fixed?
+
+When the epics were made, 16 cards that 0.20.5 had fixed were still in
+Backlog, a day after the release. So before sorting, counting or starting
+on cards:
+
+1. Look for their keys, from the core folder:
+   `command grep -rnE 'OR-[0-9]+' docs/agents/rounds src host test scripts ../orchestratinator-{desktop,service,mobile,add-ons}/{docs,src,internal,tools} 2>/dev/null | command grep -v retired/ | cut -c1-200`
+2. That misses some: OR-33, 83, 129 and 136 were fixed with no key beside
+   the fix. For each card left, open the function it names and read whether
+   the code still does what "Seen" says.
+3. Read its "Done when" against the round's record. A fix with a reading not
+   taken is closed only if that reading goes on another card (OR-140 and
+   OR-193 went to OR-110); a race's fix with no run count stays open
+   (OR-195).
+4. Send QA one line a card: DONE with the file and line, partly done with
+   what is left, or still open; and whether you ran it or only read it.
 
 ## A card
 
@@ -142,6 +199,33 @@ that carries the rules above, and their cards get the same cold read.
 Before creating, search so a rerun makes no duplicate. Other cards, and
 costmo's own (OR-2 to OR-5), are not touched.
 
+## Reading a card about your own code (0.20.5, 2026-12-28)
+
+QA wrote five cards from its readers' notes and asked core to read them. Four
+had a wrong line, each of a kind that reads well:
+
+- **A comment in the code is not a reading.** OR-196 said a quit loses an
+  agent's last words, which is what a comment in `stop()` implies. That
+  comment had been out of date since 0.19.7. Run on a real host the words were
+  late, not lost, and the same run showed a fault nobody had seen: another
+  desk's last words twice. **A card that says something is lost, or never
+  comes, is run before it is believed** (**mutate-in-a-copy**, "A question put
+  to a real host").
+- **"Cured" and "no longer needed" are different.** OR-197 said the release
+  had cured what held the workers. It had stopped depending on them.
+- **Work already tried and taken out** (OR-200). Search the code's comments
+  and the round's record for the card's own noun first.
+- **A step nobody can do**: "if no computer runs 0.20.3 any more". There is no
+  telemetry.
+
+Answer one line a card: CORRECT, or WRONG with the right statement and the
+file, and say of each whether it was run or only read.
+
+**A card written from a reader's notes goes to that lane's developer as a
+draft before it is created**, for two or three cards too (QA's rule since that
+day). And "Seen" holds only what was read or run; reasoning goes under "Not
+known".
+
 ## A round's leftovers (0.20.3, 2026-12-27)
 
 - Five cards from nine backlog lines and QA's notes. Findings with one cure
@@ -161,6 +245,8 @@ costmo's own (OR-2 to OR-5), are not touched.
 project = "OR" AND labels = backlog-import                         (count)
 project = "OR" AND labels = backlog-import AND status = "To Do"    (none)
 project = "OR" AND labels = backlog-import AND fixVersion is not EMPTY   (none)
+project = "OR" AND status = Backlog AND issuetype not in (Epic, Subtask) AND parent is EMPTY   (none)
+project = "OR" AND status = Defer AND issuetype != Subtask AND parent is not EMPTY   (none)
 ```
 
 Plus a line-to-card map for the source file, every line with exactly one
@@ -180,3 +266,9 @@ he had marked DROP on 12-21 and the won't-do list).
 - Jira's markdown read-back escapes brackets (`\[Core\]`); write them plain.
 - A new card lands in To Do whatever is asked; the move is a second call.
 - `searchResultMode: "count"` gives the total without the rows.
+- A search gives 100 rows at most. For the rest, ask again with
+  `AND key > OR-<last key>`; it is shorter than the page token.
+- Thirty cards with descriptions are about 50 KB and land in a file instead
+  of the answer: read that file with a script, or ask for ten at a time.
+- When cards are sorted into groups, check with a few lines of Python that
+  each open card is in exactly one, before the list goes to anybody.

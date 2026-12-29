@@ -54,7 +54,7 @@ directions), and not taken to costmo as a threshold to lower.
 ## real-inbox.mjs: a real address, read over mail.tm's API
 
 ```sh
-node ../measure-a-real-window/real-inbox.mjs new partner     # → partner462749@euploading.com
+node ../measure-a-real-window/real-inbox.mjs new partner     # → partner<number>@euploading.com
 node ../measure-a-real-window/real-inbox.mjs wait <address> [--subject re] [--timeout 120]
 node ../measure-a-real-window/real-inbox.mjs list
 ```
@@ -69,10 +69,10 @@ arrived about 20 s after Send. Getting the code out:
 CODE=$(node -e 'const j=JSON.parse(require("fs").readFileSync("email.json","utf8")); console.log(j.text.match(/code:\s+(\S+)/)[1])')
 ```
 
-Inboxes made so far: `walker522896`, `owner761022` (Walk Owner), and
-`partner462749` (joined Walk Owner's Headquarters), all `@euploading.com`.
-Make a **new** one for each first-time-invitee walk. An address that has
-already joined tests a different path.
+`owner761022@euploading.com` is Walk Owner. Make a **new** inbox for each
+first-time-invitee walk: an address that has already joined tests a
+different path. Its account on staging is removed when the round ends (29
+were left there by 2026-12-28, Jira OR-99): give membership the login name.
 
 ## The steps
 

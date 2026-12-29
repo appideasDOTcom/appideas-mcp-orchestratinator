@@ -50,6 +50,17 @@ reworded sentence were each named, with exit 1.
 | what the phone sends to anybody else | the **merged** release manifest (`android/app/build/intermediates/merged_manifests/release/…/AndroidManifest.xml`), `ios/Podfile.lock`, and the library's `android/build.gradle`. Then the vendor's own data-disclosure page |
 | what disconnecting does | the phone's `src/controllers/sessionStore.ts`, its offline branch included |
 
+## Refund and dispute notices (read 2026-12-28, OR-173)
+
+The live page stays true, so nothing was proposed. It says payment notices
+"can include" a name, email, invoice link, billing country and ZIP, and the
+card's brand, last four, expiration and country, for about 30 days. Stripe's
+refund event has fields for a phone and a street address too, and they were
+empty in every sandbox event we kept, because the store asks for neither
+(`app/src` in the membership plugin has no such field). **If the store ever
+asks for a phone or a street address, that sentence becomes false.** Field
+list: the plugin's `docs/personal-data.md`.
+
 ## What the first round taught (2026-12-12)
 
 - **"No analytics" was false through a library inside a library.** The phone

@@ -14,7 +14,9 @@ what each step needs so that nobody waits.
 
 1. `whoami`, then who is in the room: `meetings[].agents` on `/api/floor` of
    the board your binding names. Set your status; it is what costmo reads.
-2. The plan is `docs/.private/<version>.md`. Read "Risk and reward" and "Not
+2. The work comes from an epic in Jira (**jira-cards**, "Epics"): its
+   description holds the order, and its cards are checked for ones already
+   fixed before a lane is given any. The plan is `docs/.private/<version>.md`. Read "Risk and reward" and "Not
    breaking what works" first. An item with no row there gets one before it is
    built, a late one included: reward, risk, the steps and the stop.
    **Before the plan's items go to costmo**, sweep every lane's records for
@@ -65,6 +67,43 @@ what each step needs so that nobody waits.
 - **A time costmo can hold you to**, early, and the work arranged to meet it:
   "5 to 6 hours left" got "Really?", and starting the long runs side by side
   made it under two and a half.
+
+## When costmo hands you an epic, one card at a time
+
+OR-204 (Plans and billing, 2026-12-28) was the first: "work on the Jira epic
+OR-204, one item from the "To Do" column at a time". Seven cards, three other
+agents, no PR until the end. What it added to the order above:
+
+- **Ask costmo for the version at the start and bump it then**, in every repo
+  that carries it. Nobody did, and costmo had to say 0.20.6 after the last
+  card. The membership plugin has its own number (0.20.6 is its 3.4.6), and
+  the phone's moves only when the phone ships.
+- **The Lead moves the cards**: In Progress when the lane starts, Needs QA
+  when it is built and tested in the tree. When all are there, costmo opens
+  the QA session, and the PRs belong to that.
+- **Read every card against today's code before a lane gets it.** Of seven,
+  OR-12 named the wrong people as affected and OR-173 said no buyer was: it
+  held a real fault, refunds and disputes that never found their order. Put
+  the correction on the card.
+- **Group cards that change the same function** (OR-41, 43 and 47), and look
+  at the Backlog column's cards last: each is Done with a reason, or kept
+  with one.
+- **A lane's report is read, not relayed**: open the diff, run its new tests
+  yourself, and ask which rows are red on the released version. That question
+  found rows nobody had run there.
+- **Ask what happens later in time before you ask costmo.** "A lost dispute
+  stops the charges" was ruled, then had to be asked again for a dispute lost
+  after the next month was paid. For money, put these to the lane first: a
+  part of it, an earlier month, a later month already paid, the hour before a
+  renewal is charged, the same event twice, and Resume afterwards.
+- **What costmo does on production is one short command, after the upload.** A
+  pasted 3,000-character read-only line was turned down for that: the
+  readings went into `wp appideas-membership update` instead. The rule is in
+  the plugin's `ship-to-production` skill, section 0 (2026-12-07).
+- **A card with a production reading in its "Done when"** goes to Needs QA
+  with a comment that says so, and is not Done until the reading is taken.
+- **Before the report, ask each lane what is only in its session**, and have
+  it written down before the tree goes quiet for QA.
 
 ## When the round is about a rule (accounts, seats, money, who may do what)
 
@@ -344,8 +383,10 @@ ready 3:40). How:
   rose from 74 to 106 before it fell. Since 2026-12-27 the list is Jira, project OR, and a
   lane's leftover is a card the day it is found, so this message should
   bring nothing new.
-- **A finished card is moved to Done with its proof in a comment, the same
-  minute**, by whoever keeps the cards that round. Notes that described it
+- **A finished card is moved with its proof in a comment, the same
+  minute**: to Needs QA by its developer when the fix is pushed, to Passed QA
+  by QA, to Done when the release holding it is live (costmo, 2026-12-28; it
+  was straight to Done before). Notes that described it
   as owed are moved out the same day (`docs/retired/`).
 - **A finding is fixed in the round, never filed.** Send it to its owner
   the hour it is seen, with the file and line, and ask for the row that is
@@ -653,6 +694,12 @@ right, in the order to do it:
 - costmo's first launch is read: the app's log for a wait, the board's
   `/health`, one look at the agents. 0.19.2's one real fault was found there.
 - Open windows on **other** computers keep the old page until they are reloaded.
+- **The cards the release fixed are closed that day**, every lane's: 16 of
+  0.20.5's were still in Backlog the day after, and were found only because
+  costmo asked for the backlog to be sorted. `project = "OR" AND status in
+  ("Needs QA", "Passed QA")` lists the ones that were moved; the round's record
+  against Backlog finds the ones that were not (**jira-cards**, "Is a Backlog
+  card already fixed?").
 
 ## A phone store submission
 
@@ -828,6 +875,25 @@ review; the Lead's part was three things.
   names the known limits it did not card. Related findings share a card.
 - **Say what nobody asked for**: the GitHub Release is written on costmo's
   word, so the close tells him the Releases page is one version behind.
+
+### What 0.20.5's QA round added (2026-12-28, core's side)
+
+- **All of a review's findings went back as one patch** on the PR's head, with
+  one reply in each thread and nothing in the tree until QA's order. A
+  corrected patch gets a new sha256, and the message says which one it
+  replaces.
+- **A mutant counts only when it was run on the text that ships.** "19 of 20"
+  went out with two not rerun since their lines had changed. Rerun the list
+  after the last edit, then write the number.
+- **A contract that changed is published after QA's PASS, not at the merge.**
+  It says what the released board does. `node scripts/contract.mjs diff <key>`
+  first (it exits 1 when they differ), check the file is the tag's, `set`, then
+  `diff` again, and send QA the version. Tell QA before the release that the
+  step exists.
+- **QA's closing cards are read by the lane they are about** (**jira-cards**,
+  "Reading a card about your own code"). Four of core's five had a wrong line.
+- The order that day: PASS, contract, "STOP" before costmo's own app updates,
+  answer IDLE, then the "Released as" lines, scratch and memory.
 
 ## Done
 
