@@ -14,7 +14,9 @@ what each step needs so that nobody waits.
 
 1. `whoami`, then who is in the room: `meetings[].agents` on `/api/floor` of
    the board your binding names. Set your status; it is what costmo reads.
-2. The plan is `docs/.private/<version>.md`. Read "Risk and reward" and "Not
+2. The work comes from an epic in Jira (**jira-cards**, "Epics"): its
+   description holds the order, and its cards are checked for ones already
+   fixed before a lane is given any. The plan is `docs/.private/<version>.md`. Read "Risk and reward" and "Not
    breaking what works" first. An item with no row there gets one before it is
    built, a late one included: reward, risk, the steps and the stop.
    **Before the plan's items go to costmo**, sweep every lane's records for
@@ -344,8 +346,10 @@ ready 3:40). How:
   rose from 74 to 106 before it fell. Since 2026-12-27 the list is Jira, project OR, and a
   lane's leftover is a card the day it is found, so this message should
   bring nothing new.
-- **A finished card is moved to Done with its proof in a comment, the same
-  minute**, by whoever keeps the cards that round. Notes that described it
+- **A finished card is moved with its proof in a comment, the same
+  minute**: to Needs QA by its developer when the fix is pushed, to Passed QA
+  by QA, to Done when the release holding it is live (costmo, 2026-12-28; it
+  was straight to Done before). Notes that described it
   as owed are moved out the same day (`docs/retired/`).
 - **A finding is fixed in the round, never filed.** Send it to its owner
   the hour it is seen, with the file and line, and ask for the row that is
@@ -653,6 +657,12 @@ right, in the order to do it:
 - costmo's first launch is read: the app's log for a wait, the board's
   `/health`, one look at the agents. 0.19.2's one real fault was found there.
 - Open windows on **other** computers keep the old page until they are reloaded.
+- **The cards the release fixed are closed that day**, every lane's: 16 of
+  0.20.5's were still in Backlog the day after, and were found only because
+  costmo asked for the backlog to be sorted. `project = "OR" AND status in
+  ("Needs QA", "Passed QA")` lists the ones that were moved; the round's record
+  against Backlog finds the ones that were not (**jira-cards**, "Is a Backlog
+  card already fixed?").
 
 ## A phone store submission
 
