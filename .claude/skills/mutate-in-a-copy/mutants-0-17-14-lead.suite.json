@@ -45,7 +45,7 @@
   "the lead is not told now",
   "floor",
   "src/floor.js",
-  "  store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });",
+  "  (live.queueChat ?? ((...a) => store.enqueueHostWork(a[0], a[1], a[2], 'chat', a[3])))(lh.host_id, channel, lead, { text: words.notice, notice: true });",
   ""
  ],
  [

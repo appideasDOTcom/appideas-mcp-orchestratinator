@@ -411,7 +411,7 @@ const startDelay = Number(flag('start-delay.flag')) || 0;
 if (fs.existsSync(path.join(FIX, 'die-at-start.flag'))) { process.stderr.write('stand-in: cannot start\n'); process.exit(1); }
 const applied =(() => { const f = flag('settings-applied.flag'); try { if (f) return JSON.parse(f); } catch {} return { model: 'claude-opus-5-5', effort: 'medium' }; })();
 const ROSTER = path.join(SESSIONS, process.pid + '.json');
-const announce = () => { fs.mkdirSync(SESSIONS, { recursive: true }); fs.writeFileSync(ROSTER, JSON.stringify({ pid: process.pid, sessionId: session, cwd: process.cwd(), kind: 'interactive', startedAt: Date.now(), name: 'stand-in' })); };
+const announce = () => { fs.mkdirSync(SESSIONS, { recursive: true }); fs.writeFileSync(ROSTER, JSON.stringify({ pid: process.pid, sessionId: session, cwd: process.cwd(), kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now(), name: 'stand-in' })); };
 announce();
 process.on('exit', () => { try { fs.rmSync(ROSTER, { force: true }); } catch {} });
 for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => process.exit(0));
@@ -491,8 +491,13 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
     return;
   }
   if (r.type !== 'user') return;
-  const text = typeof r.message.content === 'string' ? r.message.content : JSON.stringify(r.message.content);
-  logIn({ type: 'user', text });
+  // The board's notes in front of a message come as blocks of their own, the
+  // words last (OR-222, userLine in host/agent.js): the words are what is
+  // answered, and the record keeps the blocks, as Claude Code's does.
+  const blocks = Array.isArray(r.message.content) ? r.message.content.filter((b) => b && b.type === 'text') : [];
+  const text = typeof r.message.content === 'string' ? r.message.content : blocks.length ? blocks[blocks.length - 1].text : '';
+  const whole = blocks.length > 1 ? blocks : text;
+  logIn({ type: 'user', text, ...(blocks.length > 1 ? { before: blocks.slice(0, -1).map((b) => b.text) } : {}) });
   // Ended before it took the message (0.19.3): what a Claude Code that was
   // already on its way out does to a message written into it.
   if (fs.existsSync(path.join(FIX, 'lose-all.flag'))) process.exit(3);
@@ -505,14 +510,21 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   taken.push(r.uuid);
   // Taken into a turn already running, as 2.1.330 does: echoed when taken,
   // answered in that turn's one result, and in the conversation by its end.
-  if (inTurn) { out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); queued.push(text); return; }
+  if (inTurn) { out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); queued.push(whole); return; }
   inTurn = true;
   pending++;
   init();
   out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } });
   const finish = (words, ok = true, subtype = 'success') => { flushQueued(); if (words) reply(words); result(words, ok, subtype); };
-  const slash = /^\/(\w+)/.exec(text);
-  if (!slash) said(text);
+  // A command is one line, a name Claude Code has, then a space or the end.
+  // Anything else that begins with "/" is the person's words: a path, or a
+  // name it does not know (real 2.1.358, OR-227: "/Users/x/y.txt …", "/tmp
+  // is a folder…", "/etc/hosts" and "/nosuchcommandxyz hello" each filed a
+  // user turn and were answered). This took every "/word" for a command, so
+  // a message that began with a path filed no turn.
+  const named = /^\/([A-Za-z][\w:-]*)(?:\s|$)/.exec(text.includes('\n') ? '' : text);
+  const slash = named && ['clear', 'compact', 'context', 'cost', 'exit', 'help', 'login', 'logout', 'mcp', 'resume', 'review', 'status', 'usage'].includes(named[1].toLowerCase()) ? named : null;
+  if (!slash) said(whole);
   if (signedOut) {
     reply('Not logged in · Please run /login', { isApiErrorMessage: true });
     result('Not logged in · Please run /login', false, 'error_during_execution');
@@ -840,11 +852,11 @@ const hungDesks = async (name, env) => {
     h, a, b,
     say: (agent, text) => appendFileSync(files[agent], `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`),
     /** The same of a subagent of its, in the file of its own. */
-    sub: (agent, text) => {
+    sub: (agent, text, id = 'q1') => {
       const dir = `${files[agent].replace(/\.jsonl$/, '')}/subagents`;
       mkdirSync(dir, { recursive: true });
-      writeFileSync(`${dir}/agent-q1.meta.json`, JSON.stringify({ agentType: 'Explore', description: 'A helper' }));
-      appendFileSync(`${dir}/agent-q1.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, isSidechain: true, agentId: 'q1', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`);
+      writeFileSync(`${dir}/agent-${id}.meta.json`, JSON.stringify({ agentType: 'Explore', description: 'A helper' }));
+      appendFileSync(`${dir}/agent-${id}.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, isSidechain: true, agentId: id, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`);
     },
     filed: async (agent, text) => (await rows(agent)).filter((r) => r.text === text).length,
     replies: async (agent) => (await rows(agent)).filter((r) => r.role === 'assistant').length,
@@ -1106,6 +1118,15 @@ try {
   eq((await chat('free', '/mcp')).status, 200, 'a bare /mcp is taken');
   eq((await controlOf('mcp_reconnect', cmark))?.serverName, 'team-board', 'and reconnects the desk\'s own server, by the name its binding gives it');
   assert(!!(await hostLine(mark, /^\/mcp — Reconnected to team-board$/)), 'said on the desk');
+  // Words that begin with a path are the person's words (OR-227; read on a
+  // real 2.1.358 with slash-path-probe.sh): the turn is on the floor and the
+  // agent answers it. The stand-in took every "/word" for a command.
+  for (const words of ['/Users/x/y.txt is empty, what wrote it?', '/nosuchcommandxyz hello']) {
+    mark = await lastId();
+    eq((await chat('free', words)).status, 200, `"${words.split(' ')[0]} …" is taken`);
+    const got = await until(async () => { const rs = await newRows(mark); return rs.some((r) => r.role === 'assistant' && r.text === `ECHO:${words}`) ? rs : null; }, 10000);
+    eq([(got ?? []).filter((r) => r.role === 'user').map((r) => r.text), (got ?? []).some((r) => r.role === 'assistant')], [[words], true], 'it is on the floor as the person\'s message, once, and the agent answered it');
+  }
   mark = await lastId();
   eq((await chat('free', '/compact')).status, 200, '/compact is taken');
   assert(await until(async () => ((await newRows(mark)).some((r) => r.role === 'context' && r.tool_name === 'compact') ? true : null), 10000), 'it compacts, and the boundary Claude Code writes is a line on the desk');
@@ -1156,6 +1177,45 @@ try {
     assert(!!(await said('A second message, about something else')), 'the fixture: more real words');
     await sleep(1500);
     eq(titleAsks(tmark).length, 1, 'asked once for a conversation, whatever is said in it afterwards');
+
+    // OR-222: a room's notice rides in front of the desk's next message, as
+    // a block of its own. What the person sees of their message is their
+    // words alone (site-designer's rule, board message 21996): on the floor,
+    // in the title, in History's list and in a search's snippet.
+    {
+      const T3 = '6a6a6a6a-aaaa-4444-4444-555555555555';
+      const noteRoom = (await (await json('/api/floor/meeting', { channel: CH, agents: ['free'], hold: true })).json()).room?.id;
+      assert(!!noteRoom && !!(await fresh(T3)), 'the fixture: the desk in a meeting room, on a new conversation');
+      tmark = controlsSent().length;
+      const m3 = await lastId();
+      const RW = 'Rideword plans under a room note';
+      assert(!!(await said(RW)), 'the fixture: words sent to it, answered');
+      const sent = stdinRecords().filter((x) => x.type === 'user' && x.text === RW).at(-1);
+      eq([sent?.before?.length, /^<meeting-room>You are now in a meeting room/.test(sent?.before?.[0] ?? '')], [1, true], 'the host sends the room\'s notice in front of the words, as a block of its own');
+      const after3 = await newRows(m3);
+      eq([after3.filter((r) => r.role === 'user').map((r) => r.text), after3.filter((r) => /<meeting-room>/.test(r.text ?? '')).length], [[RW], 0],
+        'the person\'s turn on the floor is their words alone, and no row served to a person holds the notice');
+      const { default: Database } = await import('better-sqlite3');
+      const db3 = new Database(DB_PATH, { readonly: true });
+      const filed = db3.prepare(`SELECT role, tool_name FROM turns WHERE channel = ? AND agent = 'free' AND id > ? AND text LIKE '<meeting-room>%'`).all(CH, m3);
+      db3.close();
+      eq(filed.map((r) => `${r.role}/${r.tool_name}`), ['context/meeting-room'], 'the notice is filed once, as the agents-only line it always was');
+      const asked3 = await until(() => titleAsks(tmark)[0] ?? null, 8000);
+      eq(asked3?.description, RW, 'the title is asked from the words alone');
+      assert(await until(() => (keptTitles()[T3]?.ai === `Named: ${RW}` ? true : null), 8000), 'the fixture: and kept');
+      eq(listed(T3)?.title, `Named: ${RW}`, 'History calls the conversation by them');
+      const found = JSON.parse(execFileSync(process.execPath, ['host/history.js'], {
+        input: JSON.stringify({ op: 'search', query: 'rideword', desks: [{ channel: CH, agent: 'free', cwd: REPO }], titles: `${FIX}/titles.json` }),
+        env: { ...process.env, HOME, ORCH_HOST_CLAUDE: `${FIX}/claude` }, encoding: 'utf8',
+      })).rows.find((r) => r.id === T3);
+      eq((found?.snippets ?? []).filter((sn) => sn.role === 'user').map((sn) => sn.text), [RW], 'and a search\'s snippet of the person\'s message is the words, with nothing of the notice');
+      await json('/api/floor/meeting/end', { id: noteRoom, final: true });
+      const m4 = await lastId();
+      assert(!!(await said('Back on the floor now')), 'the fixture: the next message, after End meeting');
+      eq([stdinRecords().filter((x) => x.type === 'user' && x.text === 'Back on the floor now').at(-1)?.before?.map((t) => /back on the floor/.test(t)), (await newRows(m4)).filter((r) => r.role === 'user').map((r) => r.text)], [[true], ['Back on the floor now']],
+        'the way back rides the next message the same way');
+      eq(titleAsks(tmark).length, 1, 'the fixture: no second title');
+    }
 
     // A conversation the person named: the name can sit anywhere in the file.
     const T2 = '55555555-aaaa-4444-4444-555555555555';
@@ -1383,6 +1443,24 @@ try {
   const idOf = (text) => ordered?.find((r) => r.text === text)?.id ?? -1;
   assert(idOf('ORDER-SUB thought earlier') < idOf('ORDER-MAIN said later'),
     'a subagent line stamped earlier is filed first even though its stamp sorts later as a string — merged by the clock, not by file order or string order');
+
+  /* And its hand-back is not the person speaking (2026-12-29, desktop-dev's
+   * walk on 2.1.358: "YOU <agent-message from=…> [Subagent hand-back] …" in
+   * the person's own bubble). Claude Code queues the report for the caller
+   * with isMeta on the attachment; the report is the subagent's row above. */
+  appendTurn({ type: 'attachment', uuid: 'hb-1', isSidechain: false, isMeta: true, timestamp: new Date().toISOString(),
+    attachment: { type: 'queued_command', isMeta: true, commandMode: 'prompt', prompt: '<agent-message from="sub1">\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:\n  HANDBACK-REPORT done.\n</agent-message>',
+      origin: { kind: 'peer', from: 'sub1', senderTaskId: 'sub1', handback: true, handbackReportText: 'HANDBACK-REPORT done.' } } });
+  appendFileSync(`${subDir}/agent-sub1.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: 'sa-back', isSidechain: true, agentId: 'sub1', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', id: 'toolu_hb', name: 'SubagentHandback', input: { message: 'HANDBACK-REPORT done.' } }] } })}\n`);
+  appendTurn({ type: 'assistant', uuid: 'hb-2', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'HANDBACK-AFTER read the report' }] } });
+  const afterBack = await until(async () => {
+    const rows = (await turns('free')).rows ?? [];
+    return rows.some((r) => r.text === 'HANDBACK-AFTER read the report') && rows.some((r) => String(r.text ?? r.tool_name ?? '').includes('Handback') || r.text === 'HANDBACK-REPORT done.') ? rows : null;
+  });
+  assert(!!afterBack, 'the caller carries on after a subagent hands back');
+  eq((afterBack ?? []).filter((r) => String(r.text ?? '').includes('HANDBACK-REPORT')).map((r) => `${r.role}:${r.via}:${r.text}`), ['assistant:Docs lookup:HANDBACK-REPORT done.'],
+    "a subagent's report is on the floor once, as the subagent's own words: no row of the person's, and no tool row in its place");
+  assert(!(afterBack ?? []).some((r) => /SubagentHandback/.test(`${r.text ?? ''}${r.tool_name ?? ''}`)), 'and the call that carried it is not a row beside it');
 
   /* 0.19.8 P4: a pick the host refuses (another app holds the picked
    * conversation) puts the desk back where it was, its subagents' places
@@ -1870,6 +1948,10 @@ try {
     {
       const handedNow = () => { try { return JSON.parse(readFileSync(`${FIX}/handed.json`, 'utf8'))[`${CH}|hand`]?.id ?? null; } catch { return null; } };
       await give('handback');
+      // Waited for: the stand-in writes argv.log before its roster entry, and
+      // in that gap the file is not written yet (core-windows, 2026-12-29:
+      // staged at 1.5 s, the entry came 0.6 s after the first look).
+      await until(() => handedNow() === 'hand-1', 5000);
       eq(handedNow(), 'hand-1', 'Open in VS Code: which conversation was handed over is kept on disk (0.19.3)');
       host.kill('SIGTERM');
       await new Promise((r) => host.once('exit', r));
@@ -1985,7 +2067,7 @@ try {
   eq((await json('/api/floor/open', { channel: CH, agent: 'pane' })).status, 200, 'the floor opens it');
   const paneEnvLine = await until(() => {
     const log = existsSync(`${FIX}/env.log`) ? readFileSync(`${FIX}/env.log`, 'utf8') : '';
-    return log.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.cwd.endsWith('/repo-pane')) ?? null;
+    return log.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => /[\\/]repo-pane$/.test(l.cwd)) ?? null;
   }, 20000);
   eq(paneEnvLine?.key ?? null, KEY, "the desk's Claude Code has the variable, set to the host's key");
   eq(paneEnvLine?.orch ?? 'unread', [], 'and nothing else of the host\'s ORCH_ settings');
@@ -4483,6 +4565,7 @@ syncBuiltinESMExports();
     const editor = spawn(process.execPath, ['-e', spin, '--', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json', '--permission-prompt-tool=stdio', '--replay-user-messages'], { stdio: 'ignore' });
     let leftGone = false;
     left.on('exit', () => { leftGone = true; });
+    rosterEntry(left.pid, '/somewhere', 'sess-left', 'stand-in', { entrypoint: 'sdk-cli' }); left.on('exit', () => dropRosterEntry(left.pid));   // as a desk writes it: on Windows the host looks only there
     await sleep(300);
     mkdirSync(`${HOME}/.orchestratinator`, { recursive: true });
     writeFileSync(file, JSON.stringify([{ pid: left.pid, cwd: '/somewhere', session: 'sess-left' }, { pid: other.pid, cwd: '/elsewhere', session: null }, { pid: editor.pid, cwd: '/editor', session: 'sess-editor' }]));
@@ -5082,6 +5165,75 @@ process.exit(1);
     await gone;
   }
 
+  /* ── the start after a kill (OR-223) ─────────────────────────────────────────
+   * A host killed outright has no last read. A desk's own words were read from
+   * its kept place at the next start; its subagents' files were joined at
+   * their end, so what they had said since was never on the floor. */
+  console.log('\n  what a subagent said just before the host was killed, at the next start');
+  {
+    const k = await hungDesks('killed', {});
+    k.say(k.a, 'KILL-EARLIER');
+    k.sub(k.a, 'KILL-SUB-EARLIER');
+    assert(await until(async () => ((await k.filed(k.a, 'KILL-EARLIER')) + (await k.filed(k.a, 'KILL-SUB-EARLIER')) === 2 ? true : null), 8000), 'the fixture: a line of the agent\'s and one of its subagent\'s are filed');
+    await sleep(1500);   // and their places kept
+    const dead = new Promise((res) => k.h.once('exit', res));
+    k.h.kill('SIGKILL');
+    await dead;
+    k.say(k.a, 'KILL-LAST');
+    k.sub(k.a, 'KILL-SUB-LAST');
+    k.sub(k.a, 'KILL-NEW-SUB', 'q2');
+    const words = ['KILL-EARLIER', 'KILL-SUB-EARLIER', 'KILL-LAST', 'KILL-SUB-LAST', 'KILL-NEW-SUB'];
+    const said = () => Promise.all(words.map((w) => k.filed(k.a, w)));
+    eq(await said(), [1, 1, 0, 0, 0], 'the fixture: what was written with no host running is not on the floor');
+    const again = startHost('host-test-killed', { ORCH_HOST_ROOTS: `${FIX}/killed-root` });
+    assert(await until(async () => ((await k.filed(k.a, 'KILL-LAST')) ? true : null), 30000), 'the fixture: the host is started again, and reads the agent\'s last words');
+    k.sub(k.a, 'KILL-SUB-NEXT');
+    assert(await until(async () => ((await k.filed(k.a, 'KILL-SUB-NEXT')) ? true : null), 8000), 'the fixture: what the subagent says after it is filed');
+    eq(await said(), [1, 1, 1, 1, 1], 'the subagent\'s last words are on the floor, once, and those of one begun meanwhile');
+    const gone = new Promise((res) => again.once('exit', res));
+    again.kill('SIGTERM');
+    await gone;
+  }
+
+  /* ── a room's note on a message that never arrived (OR-222) ──────────────────
+   * The board writes the note down as said when it queues the message. One the
+   * agent never took gives it back, so the words sent again carry it. */
+  console.log('\n  a room\'s note rides again when its message never arrived');
+  {
+    // Its Claude Code, which does not start while the file is there.
+    const broken = `${FIX}/rides-broken`;
+    writeFileSync(`${FIX}/claude-rides`, `#!/bin/sh\n[ -f '${broken}' ] && exit 1\nexec '${FIX}/claude' "$@"\n`, { mode: 0o755 });
+    const q = await hungDesks('rides', { ORCH_HOST_CLAUDE: `${FIX}/claude-rides` });
+    const given = (text) => stdinRecords().filter((r) => r.type === 'user' && r.text === text).map((r) => (r.before ?? []).map((t) => (/You are now in a meeting room/.test(t) ? 'enter' : /back on the floor/.test(t) ? 'leave' : t)).join('+') || 'none');
+    const refused = (words) => until(async () => (((await turns(q.b)).rows ?? []).some((r) => r.role === 'error' && words.test(r.text ?? '')) ? true : null), 15000);
+    const room = (await (await json('/api/floor/meeting', { channel: CH, agents: [q.a, q.b], hold: true })).json()).room?.id;
+    await chat(q.b, 'in the room');
+    assert(await until(() => (given('in the room').length ? true : null), 15000), 'the fixture: a message to a desk in a room arrives');
+    eq(given('in the room'), ['enter'], 'the fixture: told of the room by it');
+    await json('/api/floor/meeting/end', { id: room, final: true });
+    writeFileSync(broken, '');
+    await quitByHand(`${FIX}/rides-root/${q.b}`, q.b);
+    await chat(q.b, 'said to one that will not start');
+    assert(await refused(/^not delivered/), 'the fixture: a message to a desk whose Claude Code will not start is said as not delivered');
+    rmSync(broken);
+    await chat(q.b, 'said again');
+    assert(await until(() => (given('said again').length ? true : null), 15000), 'the fixture: the words sent again arrive');
+    eq(given('said again'), ['leave'], 'with the note the lost message carried');
+    const next = (await (await json('/api/floor/meeting', { channel: CH, agents: [q.a, q.b], hold: true })).json()).room?.id;
+    const up = await fetch(`${HOST}/api/floor/upload?name=gone.txt&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'X' }).then((r) => r.json());
+    writeFileSync(`${FIX}/uploads/${up.id}`, 'in the way');   // its folder: the host cannot write the file
+    const sent = stdinRecords().length;
+    await json('/api/floor/chat', { channel: CH, agent: q.b, text: 'with a file', files: [up.id] });
+    assert(await refused(/gone\.txt.*; nothing was typed$/), 'the fixture: a message whose file does not arrive is refused');
+    await sleep(1000);
+    eq(stdinRecords().slice(sent).filter((r) => r.type === 'user').length, 0, 'and its note does not go alone, a turn the agent would answer');
+    await chat(q.b, 'without the file');
+    assert(await until(() => (given('without the file').length ? true : null), 15000), 'the fixture: the next message arrives');
+    eq(given('without the file'), ['enter'], 'the next message carries it');
+    await json('/api/floor/meeting/end', { id: next, final: true });
+    await q.stop();
+  }
+
   /* ── a read that never comes back (0.20.5) ───────────────────────────────────
    * costmo's Mac, 2026-12-28: one round of reading never ended, every later
    * round waited behind it, and nothing any desk there wrote reached the
@@ -5136,11 +5288,21 @@ if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
     // beside it a host given the name (OR-197): a name is looked up by a file
     // worker, for each new connection. That one's board listens on 127.0.0.1
     // alone, where `localhost` may be ::1 first.
+    // What it is asked for is noted: a file, a send_file's refusal and an
+    // update's /health went by the name after OR-197 (OR-229).
     const open = new Set();
-    const door = net.createServer((c) => { const to = net.connect(PORT, '127.0.0.1'); open.add(c); c.on('close', () => open.delete(c)); c.pipe(to).pipe(c); for (const s of [c, to]) s.on('error', () => { c.destroy(); to.destroy(); }); });
+    const asked = [];
+    const door = net.createServer((c) => { c.on('data', (d) => { const m = /^(?:GET|POST) (\/[^ ?]*)/.exec(d.toString('latin1', 0, 200)); if (m) asked.push(m[1]); }); const to = net.connect(PORT, '127.0.0.1'); open.add(c); c.on('close', () => open.delete(c)); c.pipe(to).pipe(c); for (const s of [c, to]) s.on('error', () => { c.destroy(); to.destroy(); }); });
     await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
     const held = { NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '1500' };
-    const [h2, named] = await Promise.all([hungDesks('held4', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), ...held }), hungDesks('named', { ORCH_URL: `http://localhost:${door.address().port}`, ...held })]);
+    // The update is of a clone of its own, already on the commit, and ends at a docker that is not there: nothing is built and no host restarts.
+    const clone = `${FIX}/named-clone`;
+    mkdirSync(clone, { recursive: true });
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    git('init', '-q'); git('symbolic-ref', 'HEAD', 'refs/heads/main'); git('commit', '-q', '--allow-empty', '-m', 'one');
+    const commit = git('rev-parse', 'HEAD');
+    const updates = { ORCH_HOST_SUPERVISED: '1', ORCH_HOST_CLONE: clone, ORCH_UPDATE_FETCH_URL: clone, ORCH_HOST_DOCKER: '/nonexistent/docker' };
+    const [h2, named] = await Promise.all([hungDesks('held4', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), ...held }), hungDesks('named', { ORCH_URL: `http://localhost:${door.address().port}`, ...held, ...updates })]);
     const { h, a, b, say, filed } = h2;
     writeFileSync(`${FIX}/hold-now`, '');
     await sleep(1000);
@@ -5160,8 +5322,20 @@ if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
     const took = await h2.stop();
     assert(took !== null, `the host still stops (${took} ms)`, h.log.slice(-600));
     eq(await filed(b, 'HELD-LAST'), 1, 'and what was written just before the stop is filed');
-    await sleep(Math.max(0, 15000 - (Date.now() - cutAt)));
     const { default: Database } = await import('better-sqlite3');
+    const queue = new Database(DB_PATH);
+    const work = queue.prepare("INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES ('host-test-named', ?, ?, ?, ?)");
+    work.run('*', '*', 'update', JSON.stringify({ run_id: 0, commit, branch: 'main', repo: 'none/none' }));
+    work.run(CH, named.b, 'send_file', JSON.stringify({ transfer: 'none', path: '/not/in/its/folder' }));
+    queue.close();
+    const up = await fetch(`${HOST}/api/floor/upload?name=held.txt&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'HELD' }).then((r) => r.json());
+    eq((await json('/api/floor/chat', { channel: CH, agent: named.a, text: 'a file while they are held', files: [up.id] })).status, 200, 'the fixture: a desk of the host given localhost is sent a file');
+    const at = `${FIX}/uploads/${up.id}/held.txt`;
+    assert(!!(await until(() => stdinRecords().find((r) => r.type === 'user' && (r.text ?? '').includes(at)) ?? null, 15000)) && readFileSync(at, 'utf8') === 'HELD', 'the file arrives, its workers held', named.h.log.slice(-600));
+    assert(await until(() => (asked.includes('/api/host/file/fail') ? true : null), 10000), 'a send_file it refuses is answered to the board', named.h.log.slice(-600));
+    assert(await until(() => (/update \w{7}: server failed/.test(named.h.log) ? true : null), 15000), 'the fixture: its update got to the board\'s own step, and ended there', named.h.log.slice(-600));
+    assert(asked.includes('/health'), 'and an update reads the board\'s /health', named.h.log.slice(-600));
+    await sleep(Math.max(0, 15000 - (Date.now() - cutAt)));
     const board = new Database(DB_PATH, { readonly: true });
     const heard = board.prepare("SELECT CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', last_seen) AS INTEGER) AS s FROM hosts WHERE host_id = 'host-test-named'").get()?.s;
     board.close();
@@ -5677,6 +5851,19 @@ process.stdout.write(JSON.stringify(r));
     try {
       if (fileLinks) eq([(await send('ok.txt')).ok, (await send('to-mine')).name, took.splice(0)], [true, 'to-mine', ['MINE', 'MINE']], 'a file in the desk\'s folder is sent, and so is a link to one, under the link\'s name');
       else eq([(await send('ok.txt')).ok, took.splice(0)], [true, ['MINE']], 'a file in the desk\'s folder is sent');
+      {
+        // A board known by two addresses (OR-229), the first with nobody at it, then one that takes the connection and drops it.
+        const { askBoard } = await import('../host/identity.js');
+        const gone = net.createServer(), rude = net.createServer((c) => c.once('data', () => c.destroy()));
+        for (const s of [gone, rude]) await new Promise((r) => s.listen(0, '127.0.0.1', r));
+        const [nobody, drops] = [gone, rude].map((s) => `http://127.0.0.1:${s.address().port}`);
+        await new Promise((r) => gone.close(r));
+        const by = (bases) => send('ok.txt', { ask: (to, init) => askBoard(bases, to, init) });
+        const bases = [nobody, url];
+        eq([(await by(bases)).ok, took.splice(0), bases], [true, ['MINE'], [url, nobody]], 'a file goes whole to the board\'s next address when nobody is at the first, and that one is asked first from then on');
+        eq([!!(await by([drops, url])).error, took.splice(0)], [true, []], 'one the first address may have taken is not sent again');
+        rude.close();
+      }
       eq([await why(`${away}/there.txt`), await why(`${away}/not-there.txt`)], [OUT, OUT], 'a path outside is refused in the same words whether or not a file is there');
       eq([await why('../away/there.txt'), await why('../away/not-there.txt')], [OUT, OUT], 'and so is one climbing out of the folder');
       if (fileLinks) {

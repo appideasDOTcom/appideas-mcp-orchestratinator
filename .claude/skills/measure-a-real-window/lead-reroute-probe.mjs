@@ -59,7 +59,7 @@ row(mk.status === 200, 'meeting made (hold: true, no window)', JSON.stringify(mb
 const ROOM = mb.room?.id;
 const ld = await json('/api/floor/meeting/lead', { id: ROOM, agent: L });
 row(ld.status === 200 && (await ld.json()).lead?.agent === L, 'lead appointed');
-await sleep(6000); // the enter and lead notices go out; let them settle
+await sleep(6000); // the lead's own notice goes out as a turn; the member's rides its next message (0.20.7)
 await idle(L); await idle(M);
 
 // The member asks the operator.

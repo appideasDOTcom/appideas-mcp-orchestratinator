@@ -10,7 +10,7 @@
   "item 6: the restart joins at the end, not where the last run had relayed",
   "host",
   "host/index.js",
-  "read?.session === d.sdk_session_id ? read.offset : 'end');",
+  "read?.session === d.sdk_session_id ? read.offset : 'end', read?.subs);",
   "'end');"
  ],
  [

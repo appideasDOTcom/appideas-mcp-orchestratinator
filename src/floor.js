@@ -104,6 +104,8 @@ const CHAT_MAX = 20_000;
  * thing to be waiting on and the honest thing to say about it is "queued".
  */
 const DELIVERY_STALE_MS = 10 * 60_000;
+/** How many notes stand behind a desk's newest one (live.deliveryEarlier): the oldest go first. */
+const DELIVERY_EARLIER_MAX = 20;
 
 /**
  * The notification types that mean a human is the blocker.
@@ -3621,8 +3623,64 @@ export function deliveryNow(live, k, nowMs) {
   if (!q) return null;
   if (nowMs - Date.parse(q.at) < DELIVERY_STALE_MS) return q;
   live.delivery.delete(k);
+  live.deliveryEarlier.delete(k);
   live.publish(k, { type: 'delivery', delivery: null });
   return null;
+}
+
+/**
+ * A message that carried a room's notes (`before`, queueChat) never reached
+ * the agent: it is owed them again, by the record as it was before they were
+ * put on it (`before_was`). They were written down as told when the message
+ * was queued, so without this the person's words sent again went without
+ * them, and an agent stayed in a room, or out of one, that it was never told
+ * of. What is owed is worked out afresh, so a room ended since is not said.
+ */
+export function notesUnsaid(store, live, item) {
+  if (!item?.payload?.before?.length) return;
+  const { channel, agent, payload: { before_was: was } } = item;
+  if (was) {
+    store.setRoomTold(channel, agent, was.meeting_id, was.session_id ?? null);
+    store.setRoomToldLead(channel, agent, was.lead ?? '');
+    store.setRoomToldWaits(channel, agent, was.waits ?? null);
+    store.setRoomToldSince(channel, agent, was.told_at);
+    return;
+  }
+  const now = store.listRoomTold().find((t) => t.channel === channel && t.agent === agent);
+  if (now) live.roomOwed.set(deskKey(channel, agent), { room: now.meeting_id, at: now.told_at });
+  store.clearRoomTold(channel, agent);
+}
+
+/** The notes still standing behind a desk's newest one (live.deliveryEarlier), oldest first; [] for none. */
+export const deliveryEarlierNow = (live, k) => (live?.delivery.get(k) ? live.deliveryEarlier.get(k) ?? [] : []);
+
+/** A desk's notes as its stream says them: the newest as ever, and `earlier` only when one stands. */
+export function deliveryEvent(live, k) {
+  const earlier = deliveryEarlierNow(live, k);
+  return { type: 'delivery', delivery: live.delivery.get(k) ?? null, ...(earlier.length ? { earlier } : {}) };
+}
+
+/**
+ * Take down a desk's notes: all of them, or with `text` only the ones for
+ * that message. When the newest goes and others stand, the last of those is
+ * the newest. True when anything went.
+ */
+export function dropDelivery(live, k, text = null) {
+  const q = live.delivery.get(k);
+  const kept = live.deliveryEarlier.get(k) ?? [];
+  if (text == null) {
+    live.deliveryEarlier.delete(k);
+    return live.delivery.delete(k) || kept.length > 0;
+  }
+  const is = (n) => squash(text).includes(squash(n.text));
+  const rest = kept.filter((n) => !is(n));
+  let went = rest.length !== kept.length;
+  if (q && q.state !== 'done' && is(q)) {
+    went = true;
+    if (rest.length) live.delivery.set(k, rest.pop()); else live.delivery.delete(k);
+  }
+  if (rest.length) live.deliveryEarlier.set(k, rest); else live.deliveryEarlier.delete(k);
+  return went;
 }
 
 export function createLive() {
@@ -3641,6 +3699,15 @@ export function createLive() {
   // The newest message from its meeting's lead said into each member's
   // conversation (passLeadMail), by deskKey -> message id.
   const leadPassed = new Map();
+  // Desks owed a room's enter notice that has not ridden a message yet
+  // (OR-222, noticeRooms), by deskKey -> { room, at }: when the board first
+  // saw the desk in the room, which is where its part in the meeting begins
+  // (passLeadMail's anchor, and room_told.told_at once it is told). In
+  // memory: after a restart it begins at the board's first look.
+  const roomOwed = new Map();
+  // Rooms ended by End meeting, which is final: such a room holds nobody,
+  // at this look or a later one (noticeRooms), until it is opened again.
+  const roomsEnded = new Set();
   // Conversations a phone's Resume asked a host to reopen and has not heard
   // the end of (settleResumes), by "<meeting>|<agent>". In memory: after a
   // board restart the record still names the conversation each member is for.
@@ -3659,6 +3726,16 @@ export function createLive() {
    * it lost. Dropped the moment the real turn arrives; see the `turn` case.
    */
   const delivery = new Map(); // deskKey -> { state, text, at, held, waits? }
+  /**
+   * The notes a later one took the place of while their own messages were
+   * still on their way, oldest first (OR-226). `delivery` holds one note a
+   * desk, the newest, and that is what a phone reads. Two messages sent
+   * while a desk asked were each held by its host, and the second note
+   * replaced the first: the floor drew one held message of two, and the
+   * panel that had sent the first counted to thirty and called it "not
+   * recorded" while the host held it. Each goes when its own turn comes.
+   */
+  const deliveryEarlier = new Map(); // deskKey -> [{ state, text, at, held, waits? }]
   /**
    * Where the conversation stood when the operator's message was accepted:
    * the id of the desk's last user turn at that moment, per desk.
@@ -3818,9 +3895,12 @@ export function createLive() {
     pending,
     answered,
     leadPassed,
+    roomOwed,
+    roomsEnded,
     resuming,
     clearedAt,
     delivery,
+    deliveryEarlier,
     sentAfter,
     nudged,
     nudgedAuto,
@@ -3970,7 +4050,7 @@ function leadReroute(store, live, hostId, channel, agent, rid, ev) {
   const msgId = store.insertMessage(channel, agent, lead, draft.mail);
   const words = leadRerouteWords({ asker: agent, lead, room: room.id, msgId, questions, name });
   store.enqueueHostWork(hostId, channel, agent, 'permission', { request_id: rid, decision: 'deny', reason: words.deny });
-  store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });
+  (live.queueChat ?? ((...a) => store.enqueueHostWork(a[0], a[1], a[2], 'chat', a[3])))(lh.host_id, channel, lead, { text: words.notice, notice: true });
   // That line is the lead's word of this mail: passLeadMail says nothing
   // more of it (or of anything older).
   const lk = deskKey(channel, lead);
@@ -4352,7 +4432,7 @@ function applyHostEvent(store, live, hostId, ev) {
       state('offline');
       live.pending.delete(key);
       live.partial.delete(key);
-      live.delivery.delete(key);
+      dropDelivery(live, key);
       live.closing.delete(key);
       // The conversations listed for it are the folder's it left. The same
       // names taken in another folder showed them, to be clicked, until that
@@ -4515,8 +4595,10 @@ function applyHostEvent(store, live, hostId, ev) {
       // as the note and used to take it down before anyone read it.
       const done = live.delivery.get(key);
       if (done?.state === 'done' && role === 'user') {
-        live.delivery.delete(key);
-        live.publish(key, { type: 'delivery', delivery: null });
+        // A message's note the receipt came in front of is the newest again.
+        const behind = live.deliveryEarlier.get(key) ?? [];
+        if (behind.length) { live.delivery.set(key, behind.at(-1)); if (behind.length > 1) live.deliveryEarlier.set(key, behind.slice(0, -1)); else live.deliveryEarlier.delete(key); } else live.delivery.delete(key);
+        live.publish(key, deliveryEvent(live, key));
       }
       // A queued message stops being queued when it becomes a turn.
       //
@@ -4527,13 +4609,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // note while the message was still sitting in the queue.
       // A context turn carrying the queued words is that message too (one
       // wholly tagged, typed by the board), and retires it the same way.
-      if (role === 'user' || role === 'context') {
-        const q = live.delivery.get(key);
-        if (q && squash(ev.text).includes(squash(q.text))) {
-          live.delivery.delete(key);
-          live.publish(key, { type: 'delivery', delivery: null });
-        }
-      }
+      // Each message's own turn retires its own note, and the others stand
+      // (dropDelivery, OR-226).
+      if ((role === 'user' || role === 'context') && dropDelivery(live, key, ev.text)) live.publish(key, deliveryEvent(live, key));
       store.upsertSession({ session_id: sessionId, channel, agent, cwd: desk.cwd });
       break;
     }
@@ -4573,10 +4651,20 @@ function applyHostEvent(store, live, hostId, ev) {
       const already = store.deskLastUserTurn(channel, agent);
       const mark = live.sentAfter.get(key) ?? 0;
       if (already && already.id > mark && squash(already.text).includes(squash(text))) {
-        if (live.delivery.delete(key)) live.publish(key, { type: 'delivery', delivery: null });
+        if (dropDelivery(live, key, already.text)) live.publish(key, deliveryEvent(live, key));
         break;
       }
-      live.delivery.set(key, {
+      // Another message's note is standing: it stays, behind this one, until
+      // its own turn comes (live.deliveryEarlier). The same message said
+      // again (held, then queued) takes its own note's place, wherever that
+      // is. A command's receipt is not a message on its way and is replaced.
+      const standing = live.delivery.get(key);
+      const behind = live.deliveryEarlier.get(key) ?? [];
+      const again = behind.findIndex((n) => squash(n.text) === squash(text));
+      if (standing && standing.state !== 'done' && squash(standing.text) !== squash(text) && again < 0) {
+        live.deliveryEarlier.set(key, [...behind, standing].slice(-DELIVERY_EARLIER_MAX));
+      }
+      const note = {
         state: str(ev.state) ?? 'queued',
         text,
         // true: the window took it once it was free. 'compacting': it took
@@ -4589,8 +4677,10 @@ function applyHostEvent(store, live, hostId, ev) {
         ...(str(ev.waits) ? { waits: str(ev.waits) } : {}),
         detail: str(ev.detail),
         at: now,
-      });
-      live.publish(key, { type: 'delivery', delivery: live.delivery.get(key) });
+      };
+      if (again >= 0 && standing) live.deliveryEarlier.set(key, behind.map((n, i) => (i === again ? note : n)));
+      else live.delivery.set(key, note);
+      live.publish(key, deliveryEvent(live, key));
       break;
     }
 
@@ -4641,8 +4731,13 @@ function applyHostEvent(store, live, hostId, ev) {
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
       }
       const text = str(ev.text) ?? `/${command}`;
+      // A message still on its way keeps its note, behind the receipt
+      // (OR-226). Not the command's own note, queued a moment ago: the
+      // receipt is that one's end.
+      const onItsWay = live.delivery.get(key);
+      if (onItsWay && onItsWay.state !== 'done' && squash(onItsWay.text) !== squash(text)) live.deliveryEarlier.set(key, [...(live.deliveryEarlier.get(key) ?? []), onItsWay].slice(-DELIVERY_EARLIER_MAX));
       live.delivery.set(key, { state: 'done', text, said: str(ev.said), command, at: now });
-      live.publish(key, { type: 'delivery', delivery: live.delivery.get(key) });
+      live.publish(key, deliveryEvent(live, key));
       break;
     }
 
@@ -4928,6 +5023,8 @@ function applyHostEvent(store, live, hostId, ev) {
     }
 
     case 'error': {
+      // `unsaid`: the work whose notes went down with it (OR-222).
+      if (Number.isInteger(ev.unsaid)) notesUnsaid(store, live, store.hostWorkItem?.(hostId, ev.unsaid));
       // A rename the host could not carry out (0.18.4): the board's row for it
       // says so ("Renaming…" ends, with the host's words).
       if (str(ev.code) === 'rename_failed') store.renamingFailed?.(hostId, channel, agent, str(ev.message));
@@ -4935,7 +5032,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // the note up would have the desk showing "queued" beside the error
       // explaining that it was not — and the browser hands the words back to
       // the compose box on an error turn, so the message is not lost by this.
-      if (live.delivery.delete(key)) live.publish(key, { type: 'delivery', delivery: null });
+      if (dropDelivery(live, key)) live.publish(key, { type: 'delivery', delivery: null });
       // A model or effort change that ended here was not made, as far as
       // anyone read: the desk was working, the window was asking, or its
       // line never came. The host names the command it was typing (a host
@@ -5235,6 +5332,18 @@ export function withFromLine(t, raw, { names = false, viewer = null } = {}) {
   return { ...t, text: raw, words: `${line}${typed}${list && typed ? '\n\n' : ''}${list}` };
 }
 
+/**
+ * A kept row that is Claude Code's, not the person's. From 2.1.331 Claude
+ * Code hands a subagent's report to its caller as a queued message that
+ * begins `<agent-message from="<the subagent's id>">` and a new line (229 of
+ * 229 on costmo's Mac, 2.1.331 to 2.1.358; an id is 17 letters and digits),
+ * and every host up to 0.20.6 filed it as a user turn, which since OR-214 is
+ * the viewer's own bubble. A host now files none (readTranscript), and the
+ * rows a board already has are read here, by that opening. No migration: the
+ * rule is one line, and a restore from an old backup brings such rows back.
+ */
+const HAND_BACK = /^\s*<agent-message from="[\w-]{1,80}">[ \t]*\r?\n/;
+
 export function fromOf(t, ctx = null) {
   // An error about one request, not the desk (PASSING_ERRORS): marked, so
   // a reader says it on the message or as a notice, never as the agent's
@@ -5243,6 +5352,15 @@ export function fromOf(t, ctx = null) {
   // A system line carries its parts (systemOf). `text` stays as it was.
   if (t?.role === 'context') return { ...t, system: systemOf(t) };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
+  // A subagent's hand-back a host before 0.20.7 filed as the person's words
+  // (HAND_BACK): served as the system line it is, on every route, without
+  // its frame. The stored row is not touched.
+  const back = HAND_BACK.exec(t.text);
+  if (back) {
+    const text = t.text.slice(back[0].length).replace(/\s*<\/agent-message>\s*$/, '');
+    const quiet = { ...t, role: 'context', tool_name: 'agent-message', text };
+    return { ...quiet, system: systemOf(quiet) };
+  }
   // Another operator's bell (bellFromText, 0.17.5): its sender, the bell's word.
   const b = BELL_FROM.exec(t.text);
   if (b) return { ...t, from: b[1], text: NUDGE_WORD, nudge: 'operator' };
@@ -5772,6 +5890,10 @@ export function buildFloor(store, live = null, sessions = null) {
           // queue behind a genuinely long turn is a real thing to be waiting on,
           // and saying so for ten minutes is better than lying after one.
           delivery: deliveryNow(live, k, nowMs),
+          // The notes still standing behind that one, oldest first, and only
+          // when there are any (OR-226). Beside `delivery`, which a shipped
+          // phone reads as the one note.
+          ...(deliveryEarlierNow(live, k).length ? { delivery_earlier: deliveryEarlierNow(live, k) } : {}),
           session: s
             ? {
                 session_id: s.session_id,
@@ -6134,6 +6256,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // new id (`rename` work, 0.18.4). A host from before is refused a rename in
     // words (renameRefusal).
     store.setHostRenames?.(hostId, req.body?.renames === true);
+    // `before`: it sends a board's notes in front of a message as blocks of
+    // their own (OR-222, queueChat). A host from before is sent each note as
+    // a turn of its own, as every host was.
+    store.setHostBefore?.(hostId, req.body?.before === true);
     // `addons`: it runs add-ons (0.20). Kept, and the host told its rows
     // when it has any; with none, nothing more is asked of it than before. One
     // that registers through the service has none, a guest's or not: a
@@ -6308,6 +6434,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const item of store.unfinishedHostWork(hostId, boot)) {
         if (REHANDED_WORK.has(item.kind)) { store.rehandHostWork(item.id); continue; }
         store.doneHostWork(hostId, [item.id]);
+        if (item.kind === 'chat') notesUnsaid(store, live, item);
         const words = lostWorkWords(item);
         if (words) applyHostEvent(store, live, hostId, { type: 'error', channel: item.channel, agent: item.agent, code: 'work_lost', message: words });
       }
@@ -6414,7 +6541,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           live.nudgedAuto.add(deskKey(first.desk.channel, first.desk.agent));
           store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);
         }
-        store.enqueueHostWork(hostId, first.desk.channel, first.desk.agent, 'chat', { text: auto ? autoText({ unread: first.w.unread, tasks: first.w.tasks.length }) : wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
+        queueChat(hostId, first.desk.channel, first.desk.agent, { text: auto ? autoText({ unread: first.w.unread, tasks: first.w.tasks.length }) : wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
         lastWake.set(hostId, now);
         asked = true;
       }
@@ -6592,7 +6719,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           const hostId = d.hosted.host_id;
           if (woke.includes(hostId) || now - (lastAuto.get(hostId) ?? 0) < WAKE_SPACING_MS) continue;
           live.sentAfter.set(k, store.deskLastUserTurn(r.channel, r.agent)?.id ?? 0);
-          store.enqueueHostWork(hostId, r.channel, r.agent, 'chat', { text: v.send.limit ? limitText() : autoText(v.send) });
+          queueChat(hostId, r.channel, r.agent, { text: v.send.limit ? limitText() : autoText(v.send) });
           if (v.send.limit) store.autopilotLimitDone(r.channel, r.agent, v.send.limit);
           store.autopilotSent(r.channel, r.agent, v.sig, now);
           if (v.busy) { autoBusy.add(k); autoBusyLast.add(k); } else autoBusyLast.delete(k);
@@ -6785,7 +6912,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // The board's own "From <name>:" line (attributedText), so the floor
     // draws the sending agent as the speaker (fromOf), then the file.
     const text = `From ${t.sender.agent}${opWord}:\n\nA file: ${file.name} (${fmtSize(file.size)}).${t.note ? `\n\n${t.note}` : ''}`;
-    store.enqueueHostWork(t.recvHost, t.sender.channel, t.to, 'chat', { text, files: [{ id: file.id, name: file.name, size: file.size }], attached_by: t.sender.agent });
+    queueChat(t.recvHost, t.sender.channel, t.to, { text, files: [{ id: file.id, name: file.name, size: file.size }], attached_by: t.sender.agent });
     live.wake(t.recvHost);
     uploads.sweep();
     settle(transfer, { sent: true, to: t.to, name: file.name, size: file.size, transfer });
@@ -6925,17 +7052,24 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   };
 
   /**
-   * Send each desk the notice it is owed (roomNoticePlan): one as it enters
-   * a meeting room, one as it is back on the floor. Run with the sweep, so
-   * from the routes a page polls and every route a room's window calls.
-   * Through the chat route's own checks, as a message the board types:
+   * Each desk's notice that it entered a meeting room, and that it is back
+   * on the floor (roomNoticePlan). Run with the sweep, so from the routes a
+   * page polls and every route a room's window calls, and by queueChat for
+   * one desk (`riding`) as a message for it is queued. Sent as a turn
+   * (the lead's own, and any on a host from before `before`), it goes
+   * through the chat route's own checks, as a message the board types:
    * a desk that cannot take one now (host offline, held by an editor, its
    * window asking) is not marked told, and is tried again at a later look.
    * A desk with no hosted row any more has nobody to tell: its row goes.
    */
-  const noticeRooms = (nowMs, ended) => {
+  const noticeRooms = (nowMs, ended, riding = null) => {
+    // End meeting is remembered: the "you have left" note is no longer sent
+    // at that look, and the message that carries it may come within the
+    // grace a reloading window is given.
+    if (ended != null) live.roomsEnded.add(ended);
+    for (const r of store.allMeetings()) if (r.live) live.roomsEnded.delete(r.id);
     const rooms = store.allMeetings().map((r) => ({
-      id: r.id, channel: r.channel, open: r.live, holding: roomHolds(live, r, nowMs, ended),
+      id: r.id, channel: r.channel, open: r.live, holding: roomHolds(live, r, nowMs, live.roomsEnded.has(r.id) ? r.id : ended),
       present: r.participants.filter((p) => !p.absent).map((p) => p.agent),
       absent: r.participants.filter((p) => p.absent).map((p) => p.agent),
       seats: Object.fromEntries(r.participants.filter((p) => !p.absent).map((p) => [p.agent, p.session_id ?? null])),
@@ -6957,37 +7091,117 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const sessionOf = (channel, agent) => store.hostedDesk(channel, agent)?.sdk_session_id ?? null;
     const leadOf = new Map(store.allMeetings().map((r) => [r.id, meetingLead(r)]));
     const limited = limitedDesks(store);
+    // OR-222. A notice that asks nothing of the agent takes no turn of its
+    // own on a host that says `before`: it waits, and rides in front of the
+    // next message that reaches the desk (queueChat, which runs this with
+    // `riding`: that desk's key and the list its notes go on). Nothing is
+    // kept meanwhile: what is owed is this plan, worked out again when the
+    // message is queued, and room_told is written then. So a restart loses
+    // nothing, and a desk put in a room and taken out with nothing said
+    // between is told nothing. Sent as a turn it was answered every time,
+    // though each ends "This note needs no reply": 18 of 18 on Haiku and on
+    // Sonnet (room-notice-probe, 2026-12-29, 2.1.358), each answer a line on
+    // the desk and a turn paid for. Wording was tried first, three closings:
+    // Haiku fell to 2 of 18 and Sonnet stayed at 18, only shorter. The
+    // notice to the lead itself still takes a turn (it ends in LEAD_WAIT,
+    // costmo's sentence, and briefs it before the others write to it), and
+    // so does every notice on a host from before `before`.
+    const rides = (hostId) => store.hostTakesBefore?.(hostId) === true;
+    const seen = new Set();
     for (const n of roomNoticePlan(rooms, store.listRoomTold(), twins, sessionOf)) {
+      const k = deskKey(n.channel, n.agent);
+      if (riding && k !== riding.key) continue;
       if (n.kind === 'forget') { store.clearRoomTold(n.channel, n.agent); continue; }
       if (n.kind === 'quiet') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); continue; }
+      // Where its part in the room began, whenever it is told (roomOwed).
+      if (n.kind === 'enter' && !n.again) {
+        seen.add(k);
+        if (live.roomOwed.get(k)?.room !== n.room) live.roomOwed.set(k, { room: n.room, at: new Date(nowMs).toISOString().slice(0, 19).replace('T', ' ') });
+      }
       // Its conversation is still being reopened (a phone's Resume): told once
       // it is on it, not in the one it is leaving.
-      if (n.kind === 'enter' && live.resuming.has(`${n.room}|${n.agent}`)) continue;
+      // A message sent meanwhile is behind that reopen in its host's line, so it
+      // carries the note.
+      if (n.kind === 'enter' && !riding && live.resuming.has(`${n.room}|${n.agent}`)) continue;
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.code === 'not_hosted') {
         if (n.kind === 'leave') store.clearRoomTold(n.channel, n.agent);
         continue;
       }
-      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted) || limited.has(deskKey(n.channel, n.agent))) continue;
-      // `notice`: the host types it only into an empty box (F2, 0.14.5 review).
       const lead = n.kind === 'enter' ? (leadOf.get(n.room) ?? null) : null;
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
-      live.wake(check.hosted.host_id);
-      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead(n.channel, n.agent, lead ?? ''); }
-      else store.clearRoomTold(n.channel, n.agent);
+      if (!riding) {
+        // Waits for the desk's next message. Not the lead's own.
+        if (check.hosted && rides(check.hosted.host_id) && lead !== n.agent) continue;
+        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;
+      }
+      const text = roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent, name: (a) => store.agentLabel?.(a) ?? a });
+      if (riding) riding.out.push(text);
+      else {
+        // `notice`: the host types it only into an empty box (F2, 0.14.5 review).
+        store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text, notice: true });
+        live.wake(check.hosted.host_id);
+      }
+      if (n.kind === 'enter') {
+        store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);
+        store.setRoomToldLead(n.channel, n.agent, lead ?? '');
+        const owed = live.roomOwed.get(k);
+        if (owed?.room === n.room && !n.again) store.setRoomToldSince?.(n.channel, n.agent, owed.at);
+        live.roomOwed.delete(k);
+      } else store.clearRoomTold(n.channel, n.agent);
     }
+    // A desk no longer owed an enter (told, or out of the room again).
+    if (!riding) for (const k of [...live.roomOwed.keys()]) if (!seen.has(k)) live.roomOwed.delete(k);
     // A lead appointed, changed or let go while desks were in the room
-    // (0.17.14): each is told, by the same checks as a room's notice.
+    // (0.17.14): each is told, by the same checks as a room's notice. To the
+    // others it rides their next message, as the room's notice does; the new
+    // lead's own is a turn.
     const leadRooms = rooms.map((r) => ({ ...r, lead: leadOf.get(r.id) ?? null }));
     for (const n of leadNoticePlan(leadRooms, store.listRoomTold())) {
+      const k = deskKey(n.channel, n.agent);
+      if (riding && k !== riding.key) continue;
       const check = hostedOrWhyNot(n.channel, n.agent);
-      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted) || limited.has(deskKey(n.channel, n.agent))) continue;
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, away: n.away, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
-      live.wake(check.hosted.host_id);
+      if (!riding) {
+        // Nor one that tells it to ask again, its lead having left: an agent
+        // waiting for that answer is idle, and may be sent no other message.
+        const asksAgain = n.left.length > 0 || (n.gone && n.was !== n.agent);
+        if (check.hosted && rides(check.hosted.host_id) && !(n.kind === 'lead' && n.lead === n.agent) && !asksAgain) continue;
+        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;
+      } else if (!check.hosted) continue;
+      const text = roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, away: n.away, name: (a) => store.agentLabel?.(a) ?? a });
+      if (riding) riding.out.push(text);
+      else {
+        store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text, notice: true });
+        live.wake(check.hosted.host_id);
+      }
       store.setRoomToldLead(n.channel, n.agent, n.lead ?? '');
       store.setRoomToldWaits?.(n.channel, n.agent, n.waits);
     }
   };
+
+  /**
+   * Queue a message for a desk, the notes it is owed in front (OR-222;
+   * noticeRooms has the why). Every chat goes through here, whoever wrote it:
+   * the operator's, a room's, a wake, Autopilot's, a file from another
+   * agent, mail passed to or from a lead. `before` is a field of its own, so
+   * `text` stays the sender's words for the receipt, the pending send and
+   * the title. Not on a command, which is the desk's settings and no
+   * message: the note waits for the next one. Only for a host that says it
+   * sends them apart; joined into one text, the host's reader files the lot
+   * as the person's turn, tag and all.
+   */
+  const queueChat = (hostId, channel, agent, payload) => {
+    let p = payload;
+    try {
+      if (store.hostTakesBefore?.(hostId) === true && typeof p?.text === 'string' && !commandOf(p.text)) {
+        const out = [];
+        const was = store.listRoomTold().find((t) => t.channel === channel && t.agent === agent) ?? null;
+        noticeRooms(Date.now(), null, { key: deskKey(channel, agent), out });
+        if (out.length) p = { ...p, before: out, before_was: was };
+      }
+    } catch (err) { console.error(`[floor] notes before a message: ${err.message}`); }
+    return store.enqueueHostWork(hostId, channel, agent, 'chat', p);
+  };
+  live.queueChat = queueChat;
 
   // Mail between a meeting's lead and its members, said into the reader's
   // conversation: what the lead wrote to a member (leadMailText; F1 and F2 of
@@ -7011,7 +7225,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // Resume keeps from the room's first day, nor a lead_set note, which a
   // member's mail to a desk that came to lead later would fall before. A
   // desk not yet told of this room is passed nothing: its enter notice
-  // comes first, at the same look or the next.
+  // comes first, at the same look or the next. Unless that notice is
+  // waiting for a message to ride (OR-222): this line is one.
   const passLeadMail = () => {
     const name = (a) => store.agentLabel?.(a) ?? a;
     const toldAt = new Map(store.listRoomTold().map((t) => [deskKey(t.channel, t.agent), t]));
@@ -7029,7 +7244,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         if (!from.length) continue;
         const k = deskKey(r.channel, a);
         const told = toldAt.get(k);
-        if (!told || told.meeting_id !== r.id || !told.told_at) continue;
+        // Not told of this room yet because its notice waits for a message
+        // (OR-222): this mail is one, and carries it (queueChat). Its part
+        // in the meeting began when the board first saw it there.
+        const owed = live.roomOwed.get(k);
+        const since = told && told.meeting_id === r.id ? told.told_at
+          : owed?.room === r.id && store.hostTakesBefore?.(store.hostedDesk(r.channel, a)?.host_id) === true ? owed.at : null;
+        if (!since) continue;
         // A former lead is told of what is written TO it, and of the present
         // lead's word to the room as any member is. Not of the others'
         // broadcasts: each one was a turn, "sent you, as this meeting's
@@ -7037,14 +7258,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // for it (nine in twelve minutes on 2026-12-26, all about the run
         // slot; seen in 0.19.6 too). It still reads them at its next poll.
         const formerLead = leaders.has(a) && a !== lead;
-        const u = store.unreadFrom?.(r.channel, a, from, told.told_at, formerLead ? from.filter((x) => x === lead) : from);
+        const u = store.unreadFrom?.(r.channel, a, from, since, formerLead ? from.filter((x) => x === lead) : from);
         if (!u || (live.leadPassed.get(k) ?? 0) >= u.id) continue;
         const check = hostedOrWhyNot(r.channel, a);
         if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;
         const text = leaders.has(a) && u.from.every((x) => !leaders.has(x))
           ? leadInboxText(u.from, u.id, u.n, name, a !== lead)
           : meetingMailText({ from: u.from, id: u.id, n: u.n, name, roleOf });
-        store.enqueueHostWork(check.hosted.host_id, r.channel, a, 'chat', { text, notice: true });
+        queueChat(check.hosted.host_id, r.channel, a, { text, notice: true });
         live.leadPassed.set(k, u.id);
         live.wake(check.hosted.host_id);
       }
@@ -7085,7 +7306,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted) || limited.has(deskKey(n.channel, n.agent))) continue;
       const me = desks.find((d) => d.channel === n.channel && d.agent === n.agent);
       const others = (n.others ?? []).map((o) => ({ channel: o.channel, agent: o.agent, room: inRoom.has(deskKey(o.channel, o.agent)) }));
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: sessionNoticeText(n.kind, { channel: n.channel, agent: n.agent, cwd: n.cwd, host: me?.host }, others), notice: true });
+      queueChat(check.hosted.host_id, n.channel, n.agent, { text: sessionNoticeText(n.kind, { channel: n.channel, agent: n.agent, cwd: n.cwd, host: me?.host }, others), notice: true });
       live.wake(check.hosted.host_id);
       store.setSessionTold(n.channel, n.agent, n.sig, n.session ?? null);
     }
@@ -7914,7 +8135,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // next event to learn there is a reply mid-stream or a prompt open.
       if (live.partial.get(key)) send({ type: 'partial', text: live.partial.get(key) });
       if (live.pending.get(key)) send({ type: 'permission', request: live.pending.get(key) });
-      if (live.delivery.get(key)) send({ type: 'delivery', delivery: live.delivery.get(key) });
+      if (live.delivery.get(key)) send(deliveryEvent(live, key));
       return live.subscribe(key, send);
     });
     const heartbeat = setInterval(() => { try { res.write(': hb\n\n'); } catch { /* closed */ } }, 15_000);
@@ -8069,7 +8290,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (!h.window_id || h.outside_pid) continue;
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted) || limited.has(deskKey(n.channel, n.agent))) continue;
-      store.enqueueHostWork(h.host_id, n.channel, n.agent, 'chat', { text: n.text, notice: true });
+      queueChat(h.host_id, n.channel, n.agent, { text: n.text, notice: true });
       live.wake(h.host_id);
       store.dropNotice(n.id);
     }
@@ -8267,7 +8488,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // settings and context, not a message to it.
     const said = attributed(req, channel, agent, text, bell);
     if (said.refused) return { status: 403, body: said.refused };
-    store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files, ...(said.by ? { attached_by: said.by } : {}) } : { text: said.text });
+    queueChat(h.host_id, channel, agent, files.length ? { text: said.text, files, ...(said.by ? { attached_by: said.by } : {}) } : { text: said.text });
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
@@ -10725,7 +10946,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // arrive at a composer that the decline has just put there.
     if (clarify) {
       const words = clarifyMessage(pendingReq.questions, answers);
-      if (words) store.enqueueHostWork(check.hosted.host_id, channel, agent, 'chat', { text: clip(words, 4000) });
+      if (words) queueChat(check.hosted.host_id, channel, agent, { text: clip(words, 4000) });
     }
     store.logAdmin(channel, clarify ? 'permission.clarified' : 'permission.answered',
       { target: agent, detail: clip(said, 500) });

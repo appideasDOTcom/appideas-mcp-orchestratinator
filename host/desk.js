@@ -195,6 +195,10 @@ export class Desk {
    * now, 'tail' its recent past, or a number: the byte an earlier run of this
    * host had read it to (Host.noteRead, 0.19.7). What was written after it
    * while no host was running is new to the floor, so it is not `replay`.
+   * `subs` is the same for its subagents' files (subsRead): one it does not
+   * name was begun after that run's last read, so it is read from its first
+   * word. With none kept (a record from before OR-223) they are joined at
+   * their end.
    *
    * Where its files end is found first, and the desk is put on it in one go
    * after. The watch runs beside this on its own loop: named first, as it
@@ -205,7 +209,7 @@ export class Desk {
    * it back, so nothing can leave the desk deaf. Of two at once the one
    * asked for last wins.
    */
-  async follow(id, mode = 'end') {
+  async follow(id, mode = 'end', subs = null) {
     if (mode === true) mode = 'start';
     else if (mode === false) mode = 'end';
     const turn = ++this.follows;
@@ -221,12 +225,19 @@ export class Desk {
       // A conversation shorter than where it was read to has been written
       // anew; it is joined at its end, as before.
       offset = at != null && at <= size ? at : mode === 'tail' ? await W.tailFrom(path, size, { turns: TAIL_TURNS, from: TAIL_BYTES, max: TAIL_MAX_BYTES }) : size;
-      for (const sub of await W.subagentTranscripts(path).catch(() => [])) subOffsets.set(sub.path, await W.transcriptSize(sub.path));
+      for (const sub of await W.subagentTranscripts(path).catch(() => [])) {
+        const end = await W.transcriptSize(sub.path);
+        const kept = at != null && at <= size && subs ? subs[basename(sub.path)] ?? 0 : end;
+        subOffsets.set(sub.path, Math.min(kept, end));
+      }
       if (turn !== this.follows) return;
       this.joining = null;
     }
     Object.assign(this, { lastSessionId: id, offset, subOffsets, joinedAt, model: null });
   }
+
+  /** How far each of its subagents' files has been read, by name, for the record on disk (Host.notePids). */
+  subsRead() { return Object.fromEntries([...this.subOffsets].map(([file, offset]) => [basename(file), offset])); }
 
   /** Say on the floor what the host did on the person's behalf: a line labeled host. */
   told(text, sessionId) {
@@ -691,8 +702,15 @@ export class Desk {
     return { ok: true, done: true };
   }
 
-  /** Deliver the operator's words, starting the desk's Claude Code if it is not running. */
-  async say(text) {
+  /**
+   * Deliver the operator's words, starting the desk's Claude Code if it is
+   * not running. `before`: the board's notes that ride in front of the words (OR-222),
+   * sent as blocks of their own in the same message. Only with a message:
+   * the board puts none on a command. `item` is that work's id, said back on
+   * an error (`unsaid`), so the board owes the notes again.
+   */
+  async say(text, { before: notes = [], item = null } = {}) {
+    const unsaid = notes.length && item != null ? { unsaid: item } : {};
     const plan = commandPlan(text, this.server);
     const cmdName = plan.name ?? plan.command ?? null;
     if (plan.kind === 'refuse') {
@@ -702,7 +720,7 @@ export class Desk {
     const before = this.proc;   // what was running when the message came (below)
     const up = await this.ensure();
     if (!up.ok) {
-      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: up.error, code: up.code ?? null, command: cmdName }, true);
+      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: up.error, code: up.code ?? null, command: cmdName, ...unsaid }, true);
       return up;
     }
     if (plan.kind === 'control') {
@@ -734,7 +752,7 @@ export class Desk {
     }
     let proc = this.proc;
     let wasWorking = proc.working;
-    let r = await proc.send(plan.text);
+    let r = await proc.send(plan.text, { before: notes });
     // Its Claude Code ended before it took the message (0.19.3, QA's 0.18.6
     // review): it was running when the message came, so it was written in
     // and then lost with the process, and the floor said "not delivered" for
@@ -756,11 +774,11 @@ export class Desk {
         log(`${this.label}: its Claude Code ended before it took a message, so the host started it again and sent the message once more`);
         proc = this.proc;
         wasWorking = proc.working;
-        r = await proc.send(plan.text);
+        r = await proc.send(plan.text, { before: notes });
       }
     }
     if (!r.ok) {
-      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName }, true);
+      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName, ...unsaid }, true);
       return r;
     }
     this.titleWords ??= W.realWords(text);
@@ -770,7 +788,7 @@ export class Desk {
     if (r.held) {
       this.host.emit({ type: 'delivery', channel: this.channel, agent: this.agent, state: 'queued', text, held: 'asking' }, true);
       r.taken.then((t) => {
-        if (!t.ok) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${t.error}`, code: t.code ?? 'not_delivered', command: cmdName }, true);
+        if (!t.ok) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${t.error}`, code: t.code ?? 'not_delivered', command: cmdName, ...unsaid }, true);
       });
       return { ok: true, queued: true, held: true };
     }

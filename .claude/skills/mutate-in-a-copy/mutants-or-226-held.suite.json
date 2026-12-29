@@ -1,0 +1,51 @@
+[
+ [
+  "OR-226: a second held message's note takes the first one's place",
+  "floor",
+  "src/floor.js",
+  "live.deliveryEarlier.set(key, [...behind, standing].slice(-DELIVERY_EARLIER_MAX));",
+  ""
+ ],
+ [
+  "OR-226: one message's turn takes down every note",
+  "floor",
+  "src/floor.js",
+  "&& dropDelivery(live, key, ev.text)) live.publish(key, deliveryEvent(live, key));",
+  "&& dropDelivery(live, key)) live.publish(key, deliveryEvent(live, key));"
+ ],
+ [
+  "OR-226: a message its host says again takes the newest note's place, not its own",
+  "floor",
+  "src/floor.js",
+  "if (again >= 0 && standing) live.deliveryEarlier.set(key, behind.map(",
+  "if (again >= 0 && !standing) live.deliveryEarlier.set(key, behind.map("
+ ],
+ [
+  "OR-226: a command's receipt takes the place of a held message's note",
+  "floor",
+  "src/floor.js",
+  "if (onItsWay && onItsWay.state !== 'done' && squash(onItsWay.text) !== squash(text)) live",
+  "if (false) live"
+ ],
+ [
+  "OR-226: when a receipt goes, no held message is the desk's note again",
+  "floor",
+  "src/floor.js",
+  "if (behind.length) { live.delivery.set(key, behind.at(-1));",
+  "if (false) { live.delivery.set(key, behind.at(-1));"
+ ],
+ [
+  "OR-226: an error leaves the earlier notes to come back",
+  "floor",
+  "src/floor.js",
+  "if (dropDelivery(live, key)) live.publish(key, { type: 'delivery', delivery: null });",
+  "if (live.delivery.delete(key)) live.publish(key, { type: 'delivery', delivery: null });"
+ ],
+ [
+  "OR-226: the newest recorded first leaves no note for the earlier one",
+  "floor",
+  "src/floor.js",
+  "if (rest.length) live.delivery.set(k, rest.pop()); else live.delivery.delete(k);",
+  "live.delivery.delete(k);"
+ ]
+]

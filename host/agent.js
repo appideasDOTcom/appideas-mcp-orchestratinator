@@ -92,9 +92,16 @@ export function agentArgs({ resume = null, mcpConfig = null, model = null, permi
   ];
 }
 
-/** A user message as the input stream takes it. */
-export function userLine(text, uuid) {
-  return `${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: text } })}\n`;
+/**
+ * A user message as the input stream takes it. `before`: the board's notes
+ * that ride in front of it (OR-222), each its own text block, so the
+ * transcript reader files each as an agents-only line and the words alone as
+ * the person's (readTranscript's block rule; measured on 2.1.358 for a
+ * message taken at once and one taken mid-turn).
+ */
+export function userLine(text, uuid, before = []) {
+  const content = before.length ? [...before.map((t) => ({ type: 'text', text: t })), { type: 'text', text }] : text;
+  return `${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } })}\n`;
 }
 
 /** A control request, and the answer to one Claude Code sent us. */
@@ -406,7 +413,7 @@ export class Agent extends EventEmitter {
   }
 
   /** Send a message. Resolves once Claude Code has taken it, or says why not. */
-  send(text, { timeoutMs = TAKEN_TIMEOUT_MS } = {}) {
+  send(text, { timeoutMs = TAKEN_TIMEOUT_MS, before = [] } = {}) {
     const uuid = randomUUID();
     this.sentIds.add(uuid);
     if (this.sentIds.size > 200) this.sentIds.delete(this.sentIds.values().next().value);
@@ -423,13 +430,13 @@ export class Agent extends EventEmitter {
       const w = { resolve: null, timer: null, held: true, timeoutMs, uuid };
       const taken = new Promise((res) => { w.resolve = res; });
       this.takenWaits.set(uuid, w);
-      if (!this.write(userLine(text, uuid))) { this.takenWaits.delete(uuid); return Promise.resolve({ ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' }); }
+      if (!this.write(userLine(text, uuid, before))) { this.takenWaits.delete(uuid); return Promise.resolve({ ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' }); }
       return Promise.resolve({ ok: true, held: true, uuid, taken });
     }
     return new Promise((resolve) => {
       const timer = setTimeout(() => { this.takenWaits.delete(uuid); resolve({ ok: false, code: 'not_taken', uuid, error: `Claude Code did not take the message within ${Math.round(timeoutMs / 1000)}s` }); }, timeoutMs);
       this.takenWaits.set(uuid, { resolve, timer });
-      if (!this.write(userLine(text, uuid))) { clearTimeout(timer); this.takenWaits.delete(uuid); resolve({ ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' }); }
+      if (!this.write(userLine(text, uuid, before))) { clearTimeout(timer); this.takenWaits.delete(uuid); resolve({ ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' }); }
     });
   }
 

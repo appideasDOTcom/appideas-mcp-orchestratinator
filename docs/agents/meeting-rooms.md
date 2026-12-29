@@ -541,6 +541,11 @@ What each piece is, and why, is on the code.
   moved while its room stood ended, which Resume is about to reopen on
   the room's own conversation, is not told on the way out: without that
   rule, check-meeting's busy-Resume rows went red.
+- **Since 0.20.7 a room's notice takes no turn of its own** (OR-222): it
+  rides in front of the desk's next message, and a desk cleared in a room
+  is owed it again the same way. The rule, the measurement and what still
+  takes a turn are in `asks-and-notices.md`, "A desk is told that it
+  entered a meeting room".
 - **The participant boxes take the To chips' rule** (`meetingShowClick`).
   With everyone shown, a click shows only that desk; a click on the only
   one shown shows everyone. A click on another adds it, and otherwise a

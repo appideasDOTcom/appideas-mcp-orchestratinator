@@ -714,6 +714,12 @@ runs that disagree, where whichever wrote last decides for all of them.
   from the repo's root, given a check-host core copy with its
   host-preload.mjs. desk-on-putback needs a signed-in Claude Code to start a
   desk; on a signed-out one the floor answers 409 signed_out.
+- **`windows/open-in-claude/`** (OR-225, core-windows, 2026-12-29): what
+  Open in Claude's Windows Terminal starts `claude --resume` with, read by a
+  recorder standing in for claude.exe; its README has the two commands. It
+  read PASS on Windows Terminal 1.25: `wt.exe` hands its caller's
+  environment on, so `CLAUDE_CONFIG_DIR` needs no place in the Windows line.
+  A `real` run opens three windows that take the front: say so first.
 - **A new test:host row that compares a settings file's entries** compares
   them in name order: a put-back writes its entry after the ones left beside
   it.

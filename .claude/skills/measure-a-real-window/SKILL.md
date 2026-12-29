@@ -297,6 +297,30 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/autopilot-probe.sh [port]
    ```
 
+   `limit-restart-probe.sh [port]` (OR-6, 2026-12-29) is its sibling for a
+   usage limit: the reset is written into the scratch database, the board is
+   killed the moment the restart message is seen and started again. It read
+   one message before and one in all, with the fix AND on a copy without
+   it (a real agent's turn empties the reset first), so it shows what a real
+   desk does, not that the fix is there. The red row is test:autopilot's.
+
+   Two more of the same shape (2026-12-29, their headers hold the readings):
+   `slash-path-probe.sh [port]` (OR-227) sends a real desk messages that
+   begin with "/" and are not commands, and prints the rows the floor files;
+   `room-notice-probe.sh [port]` (OR-222) puts three real desks through a
+   meeting's enter, lead and leave notices and counts the desks that answer
+   with words (`PROBE_MODEL=sonnet`, `PROBE_ROUNDS`). To try other closing
+   words, run it from a copy of the tree with `src/floor.js` changed there.
+   Since 0.20.7 the notice rides the desk's next message, so its steps read
+   0 filed and 0 answered, the lead's own notice counted apart, and it asks
+   each desk where it is after `enter` and `leave`.
+   `notice-rides-probe.sh [port]` (8994) is what a real Claude Code files
+   for a note in front of a message: one taken mid-turn (the
+   `queued_command` record still holds two blocks), one with a file, the
+   lead's mail to a member not yet told, and the way back. Read the RESULT
+   lines; "holding a tag" must be 0 on every user row.
+
+
 8. **`room-asking-probe.sh`: a meeting-room message to a desk that is
    asking** (issue #74, 0.17.3). One command, about a minute of haiku
    turns, its own board (8988, with a key) and dev host, two scratch

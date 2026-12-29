@@ -118,5 +118,11 @@
   "src/ui/app.js",
   "  over.style.top = `${Math.floor(top - B.top)}px`;\n  over.style.height = `${Math.ceil(bottom - top)}px`;\n",
   ""
+ ],
+ [
+  "OR-228: a refused rename's note names a colour defined nowhere",
+  "src/ui/styles.css",
+  ".id-note.danger { color: color-mix(in srgb, var(--block) 92%, black); }",
+  ".id-note.danger { color: var(--danger-undefined); }"
  ]
 ]

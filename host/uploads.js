@@ -32,7 +32,7 @@ import { closeSync, constants, createReadStream, existsSync, fstatSync, mkdirSyn
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { isUnder } from './identity.js';
+import { askBoard, isUnder } from './identity.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_RETENTION_DAYS = 30;
@@ -252,10 +252,12 @@ function mayDeskSend(real, desk) {
  * lifetime starts again from now. `desk` ({cwd, seat}) is who it is for, put on
  * the file's record, which is what lets that desk send it on (mayDeskSend).
  *
+ * `ask` is the host's way to its board (Host.ask); without one, `url` is asked.
+ *
  * Written to a `.part` and renamed, so a fetch cut off halfway never leaves
  * a file the agent could be told about.
  */
-export async function fetchUpload({ url, token, hostId, file, desk = null, dir = uploadsDir() }) {
+export async function fetchUpload({ url, ask = (path, init) => askBoard([url], path, init), token, hostId, file, desk = null, dir = uploadsDir() }) {
   const id = String(file?.id ?? '');
   if (!ID_RE.test(id)) throw new Error('an attachment with no id');
   const name = String(file?.name ?? '').replace(/[\\/]/g, ' ').replace(/^\.+/, '').trim() || 'file';
@@ -271,7 +273,7 @@ export async function fetchUpload({ url, token, hostId, file, desk = null, dir =
   // slow one no longer holds the line, so a second desk can ask meanwhile.
   let fetching = coming.get(path);
   if (!fetching) {
-    fetching = bring({ url, token, hostId, id, name, home, path }).finally(() => coming.delete(path));
+    fetching = bring({ ask, token, hostId, id, name, home, path }).finally(() => coming.delete(path));
     coming.set(path, fetching);
   }
   await fetching;
@@ -282,7 +284,7 @@ export async function fetchUpload({ url, token, hostId, file, desk = null, dir =
 /** The fetches under way, by the path each will have. */
 const coming = new Map();
 
-async function bring({ url, token, hostId, id, name, home, path }) {
+async function bring({ ask, token, hostId, id, name, home, path }) {
   // Named, as every other failure here is: the desk is told which file, and
   // a bare "EEXIST: … mkdir '<path>'" named none.
   try { mkdirSync(home, { recursive: true }); } catch (err) { throw new Error(`${name} could not be written on this machine (${err.code ?? err.message})`); }
@@ -312,7 +314,7 @@ async function bring({ url, token, hostId, id, name, home, path }) {
   try {
     let res;
     try {
-      res = await orStalled(fetch(`${url}/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
+      res = await orStalled(ask(`/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
         headers: { 'x-orchestratinator-key': token ?? '' },
         signal: ac.signal,
       }));
@@ -378,11 +380,11 @@ export const SEND_MAX_BYTES = 100 * 1024 * 1024;
  * (POST /api/host/file/fail), which tells the agent that asked. Returns
  * {ok} or {error}.
  */
-export async function sendFile({ url, token, hostId, transfer, path, cwd, seat = null, maxBytes = SEND_MAX_BYTES }) {
+export async function sendFile({ url, ask = (to, init) => askBoard([url], to, init), token, hostId, transfer, path, cwd, seat = null, maxBytes = SEND_MAX_BYTES }) {
   const headers = { 'x-orchestratinator-key': token ?? '' };
   const fail = async (message) => {
     try {
-      await fetch(`${url}/api/host/file/fail`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ host_id: hostId, transfer, message }), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      await ask('/api/host/file/fail', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ host_id: hostId, transfer, message }), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     } catch { /* the board's own wait ends it as slow */ }
     return { error: message };
   };
@@ -420,23 +422,26 @@ export async function sendFile({ url, token, hostId, transfer, path, cwd, seat =
   // Opened without following a link put there since, and looked at again once
   // open: what is sent is the file that was checked. O_NONBLOCK so a pipe put
   // in its place cannot hold the host. Windows has neither flag.
-  let fd = null;
+  const open = () => {
+    let fd = null;
+    try {
+      fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+      st = fstatSync(fd);
+      if (!st.isFile() || st.size > maxBytes || whereItIs(real) !== real) throw Object.assign(new Error('not the file that was checked'), { code: 'ESTALE' });
+    } catch (err) {
+      if (fd !== null) closeSync(fd);
+      throw err;
+    }
+    return createReadStream(null, { fd });
+  };
+  let bytes;
+  try { bytes = open(); } catch (err) { return fail(`${raw} could not be read (${err.code ?? err.message})`); }
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   try {
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-    st = fstatSync(fd);
-    if (!st.isFile() || st.size > maxBytes || whereItIs(real) !== real) throw Object.assign(new Error('not the file that was checked'), { code: 'ESTALE' });
-  } catch (err) {
-    if (fd !== null) closeSync(fd);
-    return fail(`${raw} could not be read (${err.code ?? err.message})`);
-  }
-  const bytes = createReadStream(null, { fd });
-  try {
-    const res = await fetch(`${url}/api/host/file?host_id=${encodeURIComponent(hostId)}&transfer=${encodeURIComponent(transfer)}&name=${encodeURIComponent(name)}`, {
-      method: 'POST',
-      headers: { ...headers, 'content-type': 'application/octet-stream', 'content-length': String(st.size) },
-      body: Readable.toWeb(bytes),
-      duplex: 'half',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    const res = await ask(`/api/host/file?host_id=${encodeURIComponent(hostId)}&transfer=${encodeURIComponent(transfer)}&name=${encodeURIComponent(name)}`, (again) => {
+      // The first address's body is spent, so the file is opened anew, looked at as before.
+      if (again) { bytes.destroy(); bytes = open(); }
+      return { method: 'POST', headers: { ...headers, 'content-type': 'application/octet-stream', 'content-length': String(st.size) }, body: Readable.toWeb(bytes), duplex: 'half', signal };
     });
     if (!res.ok) {
       const why = await res.json().then((b) => b?.error).catch(() => null);

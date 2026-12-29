@@ -646,6 +646,26 @@ export function originOf(url) {
   try { return new URL(url).origin; } catch { return null; }
 }
 
+/**
+ * One request to a board known by more than one address (Host.findBoard):
+ * the next is asked only when the connection itself failed, since nothing
+ * was sent then, and the one that answered is asked first from then on.
+ * `init` may be a function, called again with true for a later address: a
+ * body that is a stream cannot be sent twice.
+ */
+export async function askBoard(bases, path, init) {
+  const asked = [...bases];
+  for (const base of asked) {
+    try {
+      const res = await fetch(`${base}${path}`, typeof init === 'function' ? init(base !== asked[0]) : init);
+      if (base !== asked[0]) bases.sort((a, b) => (b === base) - (a === base));
+      return res;
+    } catch (err) {
+      if (err?.cause?.syscall !== 'connect' || base === asked.at(-1)) throw err;
+    }
+  }
+}
+
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**

@@ -992,6 +992,11 @@ export function openDb(path) {
   // `seats`' reason; a host from before it would drop the work, and its
   // folders would keep the old id for good.
   addColumn(db, 'hosts', 'renames', 'INTEGER NOT NULL DEFAULT 0');
+  // Whether the host sends a board's notes in front of a message as blocks of
+  // their own (`before` on chat work, OR-222). On the row, as `renames` is,
+  // so a board that restarted still knows before the host registers again: a
+  // host from before it would drop the field, and the note with it.
+  addColumn(db, 'hosts', 'notes_before', 'INTEGER NOT NULL DEFAULT 0');
   // Whose a host is (board.relay v4, M2): NULL for a host registered at the
   // board's own machine, which is the owner's; the service's operator id for
   // one registered through the relay as a guest. A desk belongs to its host's
@@ -1848,6 +1853,7 @@ export function makeStore(db) {
          meeting_id = excluded.meeting_id, session_id = excluded.session_id`
     ),
     setRoomToldLead: db.prepare(`UPDATE room_told SET lead = ? WHERE channel = ? AND agent = ?`),
+    setRoomToldSince: db.prepare(`UPDATE room_told SET told_at = ? WHERE channel = ? AND agent = ?`),
     setRoomToldWaits: db.prepare(`UPDATE room_told SET waits = ? WHERE channel = ? AND agent = ?`),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     listSessionTold: db.prepare(`SELECT channel, agent, others, session_id FROM session_told`),
@@ -2584,6 +2590,8 @@ export function makeStore(db) {
     hostTeams: db.prepare(`SELECT teams FROM hosts WHERE host_id = ?`),
     hostRenames: db.prepare(`SELECT renames FROM hosts WHERE host_id = ?`),
     setHostRenames: db.prepare(`UPDATE hosts SET renames = ? WHERE host_id = ?`),
+    hostBefore: db.prepare(`SELECT notes_before FROM hosts WHERE host_id = ?`),
+    setHostBefore: db.prepare(`UPDATE hosts SET notes_before = ? WHERE host_id = ?`),
     setHostTeams: db.prepare(`UPDATE hosts SET teams = ? WHERE host_id = ?`),
     upsertHostedDesk: db.prepare(
       // Re-registering brings a desk back from offline; the session id it had
@@ -2655,6 +2663,7 @@ export function makeStore(db) {
     markWorkTaken: db.prepare(`UPDATE host_outbox SET taken_at = datetime('now'), boot = ? WHERE id = ?`),
     markWorkDone: db.prepare(`UPDATE host_outbox SET done_at = datetime('now') WHERE id = ? AND host_id = ? AND done_at IS NULL`),
     releaseWork: db.prepare(`UPDATE host_outbox SET taken_at = NULL, boot = NULL WHERE id = ? AND host_id = ? AND boot = ? AND done_at IS NULL`),
+    workItem: db.prepare(`SELECT id, channel, agent, kind, payload, created_at FROM host_outbox WHERE id = ? AND host_id = ?`),
     unfinishedWork: db.prepare(
       `SELECT id, channel, agent, kind, payload, created_at FROM host_outbox
         WHERE host_id = ? AND taken_at IS NOT NULL AND done_at IS NULL AND boot IS NOT NULL AND boot <> ? ORDER BY id`
@@ -3742,6 +3751,12 @@ export function makeStore(db) {
     },
     /** Who the desk was told leads its room: an agent id, or '' for nobody. */
     setRoomToldLead: (channel, agent, lead) => q.setRoomToldLead.run(lead ?? '', channel, agent).changes,
+    /**
+     * When the desk's part in its room began, where that was before it was
+     * told (OR-222: the note waits for the desk's next message, and mail
+     * written to it meanwhile is still this meeting's). datetime('now')-shaped.
+     */
+    setRoomToldSince: (channel, agent, at) => q.setRoomToldSince.run(at, channel, agent).changes,
     /** The former leads the desk was told still hold its questions: a comma list. */
     setRoomToldWaits: (channel, agent, waits) => q.setRoomToldWaits.run(waits || null, channel, agent).changes,
     /** What each session was last told of the others in its folder (session_told). */
@@ -4075,6 +4090,9 @@ export function makeStore(db) {
     /** Whether the host takes `rename` work (0.18.4), from its last registration. */
     hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
     setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,
+    /** Whether the host sends notes in front of a message (`before`, OR-222). */
+    hostTakesBefore: (hostId) => !!q.hostBefore.get(hostId)?.notes_before,
+    setHostBefore: (hostId, yes) => q.setHostBefore.run(yes ? 1 : 0, hostId).changes,
     touchHost: (hostId) => heardHost(hostId, () => q.touchHost.run(hostId).changes, true),
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,
@@ -4121,6 +4139,8 @@ export function makeStore(db) {
     enqueueHostWork: (hostId, channel, agent, kind, payload) =>
       n(q.enqueueHostWork.run({ host_id: hostId, channel, agent, kind, payload: JSON.stringify(payload ?? {}) }).lastInsertRowid),
     takeHostWork,
+    /** One item of a host's, whatever has become of it, or null (notesUnsaid). */
+    hostWorkItem: (hostId, id) => { const r = q.workItem.get(id, hostId); return r ? workOf(r) : null; },
     doneHostWork,
     releaseHostWork,
     unfinishedHostWork,

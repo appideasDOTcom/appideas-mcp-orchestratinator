@@ -398,6 +398,7 @@
     sending: [],         // messages accepted but not yet seen in the conversation
     attach: new Map(),   // the box's attachments (issue #31): attachKey() -> chips
     delivery: null,      // { state, text, held } — a message the window has but has not read
+    earlier: [],         // the notes that one took the place of, still standing (standingNotes)
     // The chat box's height (issue #13): what fitBox last drew it from, a
     // press on it in progress, and heights for desks with no session.
     boxSig: null,
@@ -5453,7 +5454,7 @@
     // A past conversation is open to read on this desk: its own shell, and
     // none of what follows — no composer to gate, no alert, no live turns.
     if (ui.reading && ui.reading.channel === channel && ui.reading.agent === agent) {
-      if (!ui.stream) ui.delivery = d.delivery ?? null;
+      if (!ui.stream) { ui.delivery = d.delivery ?? null; ui.earlier = d.delivery_earlier ?? []; }
       renderReading(wrap, d);
       return;
     }
@@ -5462,7 +5463,7 @@
     // stream is two seconds fresher and says the same thing, and letting a
     // stale poll write over it would put a delivery note back seconds after
     // the turn that ended it.
-    if (!ui.stream) ui.delivery = d.delivery ?? null;
+    if (!ui.stream) { ui.delivery = d.delivery ?? null; ui.earlier = d.delivery_earlier ?? []; }
     const forKey = `${channel}|${agent}`;
     if (ui.panelFor !== forKey) {
       panelShell(wrap, channel, agent);
@@ -5892,9 +5893,12 @@
     // (costmo, 2026-11-03: "an artifact outlined in white saying /model
     // opus"). What was typed and what happened are one line labeled `host`
     // in the conversation already; the bubble has nothing left to say.
-    if (ui.delivery && ui.delivery.state !== 'done' && !ui.sending.some((p) => deliveredNow(p.match ?? p.text))) {
-      const split = noteShown(ui.delivery);
-      box.insertBefore(pendingNode(split.text, ui.delivery, false, split.files), partialNode);
+    // One for each note standing, oldest first (standingNotes), but for a
+    // note this browser's own send above already stands for.
+    for (const note of standingNotes()) {
+      if (note.state === 'done' || ui.sending.some((p) => deliveredNow(p.match ?? p.text) === note)) continue;
+      const split = noteShown(note);
+      box.insertBefore(pendingNode(split.text, note, false, split.files), partialNode);
     }
 
     if (ui.partial) {
@@ -6418,9 +6422,17 @@
    * reports what it typed in, and this is the copy that was typed.
    */
   function deliveredNow(text) {
-    const d = ui.delivery;
-    if (!d || !text) return null;
-    return squash(d.text).includes(squash(text)) ? d : null;
+    if (!text) return null;
+    return standingNotes().find((d) => squash(d.text).includes(squash(text))) ?? null;
+  }
+  /**
+   * Every note the desk's host has standing, oldest first: the newest
+   * (`delivery`) and the ones it took the place of while their messages were
+   * still on their way (`delivery_earlier`, OR-226). Two messages sent while
+   * a desk asked are two notes, and each is its own message's.
+   */
+  function standingNotes() {
+    return [...(ui.delivery ? ui.earlier ?? [] : []), ui.delivery].filter(Boolean);
   }
 
   /**
@@ -8617,7 +8629,7 @@
       agent,
       since: since ?? d?.last_turn?.id ?? 0,
       session: d?.hosted?.session_id ?? null,
-      turns: before?.turns ?? [], partial: '', delivery: d?.delivery ?? null,
+      turns: before?.turns ?? [], partial: '', delivery: d?.delivery ?? null, earlier: d?.delivery_earlier ?? [],
       release, mem: boundTo(d), fate: null, reopen,
       // A second session the room asked for a moment ago (meetingTwin): its
       // desk has no host yet. Until it does, or MOVE_MS has gone, it is
@@ -8818,7 +8830,11 @@
         const p = meetEveryone().find((x) => x.agent === e.agent);
         const d = deskIn(m.channel, e.agent);
         if (e.opens && e.readyAt == null && d?.nudge?.ok && !d.nudge.opens) e.readyAt = Date.now();
-        Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, p?.delivery));
+        // The desk's note for THIS message when it has several standing
+        // (two sent while it asked, OR-226), else its newest as before.
+        const words = meetSquash(s.match ?? s.text);
+        const note = (p?.delivery ? p.earlier ?? [] : []).find((n) => meetSquash(n.text).includes(words)) ?? p?.delivery;
+        Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, note));
         // Behind another message whose file is still coming (fileWaitAt).
         if (e.state === 'line') e.fileAt = fileWaitAt(p?.delivery, e.fileAt, Date.now());
       }
@@ -8873,7 +8889,7 @@
         p.cursor = p.since;
         if (sid && !String(sid).startsWith('host:')) moved = true;
       }
-      if (!ui.stream) p.delivery = d?.delivery ?? null;
+      if (!ui.stream) { p.delivery = d?.delivery ?? null; p.earlier = d?.delivery_earlier ?? []; }
       if (p.reopen) await meetingSettleReopen(p, d);
     }
     // A Remove whose save did not land is saved again: until it does, this
@@ -9225,6 +9241,7 @@
       render();
     } else if (ev.type === 'delivery') {
       p.delivery = ev.delivery ?? null;
+      p.earlier = ev.earlier ?? [];
       meetingFollow();
       render();
     } else if (ev.type === 'permission' || ev.type === 'state' || ev.type === 'session' || ev.type === 'compacting') {
@@ -10942,6 +10959,7 @@
       // bubble is waiting to hear, and two seconds of "sending…" over a
       // message already delivered is the whole complaint this answers.
       ui.delivery = ev.delivery ?? null;
+      ui.earlier = ev.earlier ?? [];
       // A command's receipt ends its send outright: there is no user turn
       // coming to retire the bubble, and the bubble is not kept — the
       // host's line in the conversation says what was typed and what
@@ -11673,18 +11691,41 @@
      label in the same place: no click, 5 of 5). So the press is finished
      here: down on the label, that node gone at the release, the release on
      the same meeting's label. A node still there gets the browser's own
-     click, below, and nothing is done twice. */
-  let raiseDown = null;
+     click, below, and nothing is done twice.
+
+     Every other control of a room is replaced with it, and lost its press
+     the same way (OR-224; forced, 2026-12-29: the room's Select, a desk in a
+     meeting's box and End meeting, each lost). So the rule is one for all of
+     them: down on a control of a room, that node gone at the release, the
+     release on the same control as it is drawn now (pressedOn: its data-fk,
+     or its desk and which part of it). "In a meeting" is finished as it
+     was, with the release's own place on the screen; any other gets the
+     click the browser did not make, on the node under the release, and the
+     click handler below does what it would have. */
+  const PRESSED_PARTS = ['.deskArrow', '.roomPut', '.deskPill', '.plate[data-act="details"]', 'svg.face', '.bell', '.pill[data-act]', '.desk'];
+  const pressedOn = (t) => {
+    const room = t?.closest?.('svg.room');
+    if (!room) return null;
+    const keyed = t.closest('[data-fk]');
+    if (keyed && room.contains(keyed)) return { node: keyed, key: `fk ${keyed.dataset.fk}` };
+    for (const part of PRESSED_PARTS) {
+      const n = t.closest(part);
+      if (n && room.contains(n)) return { node: n, key: [room.dataset.channel, part, n.dataset.agent ?? n.closest('.desk')?.dataset.agent, n.dataset.act, n.dataset.kind, part === '.deskArrow' && n.classList.contains('left')].join(' ') };
+    }
+    return null;
+  };
+  let pressDown = null;
   document.addEventListener('mousedown', (e) => {
-    const c = e.button === 0 ? e.target.closest?.('svg.room [data-act="meet-raise"]') : null;
-    raiseDown = c ? { node: c, fk: c.dataset.fk } : null;
+    pressDown = e.button === 0 ? pressedOn(e.target) : null;
   }, true);
   document.addEventListener('mouseup', (e) => {
-    const d = raiseDown;
-    raiseDown = null;
+    const d = pressDown;
+    pressDown = null;
     if (!d || e.button !== 0 || !ui.on || d.node.isConnected) return;
-    const c = e.target.closest?.('svg.room [data-act="meet-raise"]');
-    if (c && c.dataset.fk === d.fk) raiseMeeting(c.dataset.channel, c.dataset.meeting, pointerOf(e, c));
+    const up = pressedOn(e.target);
+    if (!up || up.key !== d.key) return;
+    if (up.node.dataset.act === 'meet-raise') { raiseMeeting(up.node.dataset.channel, up.node.dataset.meeting, pointerOf(e, up.node)); return; }
+    e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey }));
   }, true);
 
   document.addEventListener('click', async (e) => {

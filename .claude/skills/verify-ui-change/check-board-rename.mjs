@@ -252,6 +252,16 @@ await p.key('Enter');
 await until(p, `/already in use/.test(document.querySelector('.idbox[data-key="a|alpha|ann"]')?.closest('.agent')?.querySelector('.agent-sub')?.textContent ?? '')`, 'the taken refusal stood');
 s = await subOf(p, 'alpha', 'ann');
 ok(s.danger && s.text === 'bo is already in use on this board.', 'the sub-line: "bo is already in use on this board."', JSON.stringify(s));
+// Its colour, in both themes (OR-215, OR-228): the rule once named a colour
+// defined nowhere, so the note was drawn in the sub-line's own grey and no
+// row said so. Red, and not what another agent's sub-line is drawn in.
+for (const theme of ['light', 'dark']) {
+  await p.scheme(theme);
+  await new Promise((r) => setTimeout(r, 150));
+  const c = await js(p, `(() => { const rgb = (el) => { const c = getComputedStyle(el).color; const n = (c.replace(/^color\\(srgb/, '').match(/[\\d.]+/g) ?? []).slice(0, 3).map(Number); return /^color\\(/.test(c) ? n.map((v) => Math.round(v * 255)) : n; }; const note = document.querySelector('.agent-sub.id-note.danger'); const plain = [...document.querySelectorAll('.agent-sub')].find((x) => !x.classList.contains('id-note')); return note && plain ? { note: rgb(note), plain: rgb(plain) } : null; })()`);
+  ok(!!c && c.note[0] > c.note[1] + 60 && c.note[0] > c.note[2] + 60 && c.note.join() !== c.plain.join(), `in ${theme} the refusal is red, not the sub-line's own colour`, JSON.stringify(c));
+}
+await p.scheme(null);
 await p.type('x');
 s = await subOf(p, 'alpha', 'ann');
 t = await idText(p, 'a|alpha|ann');

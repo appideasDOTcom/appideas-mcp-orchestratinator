@@ -52,7 +52,7 @@ const m = await json('/api/floor/meeting', { channel: CH, agents: [A, B], hold: 
 const mb = await m.json();
 row(m.status === 200, 'meeting made (hold: true, no window)', JSON.stringify(mb).slice(0, 200));
 const ROOM = mb.room?.id;
-await sleep(4000); // room notices go out; let them settle
+await sleep(4000); // (before 0.20.7 the room's notices went out here as turns; since, they ride each desk's next message)
 await idle(A); await idle(B);
 
 // alpha stands on a Bash permission

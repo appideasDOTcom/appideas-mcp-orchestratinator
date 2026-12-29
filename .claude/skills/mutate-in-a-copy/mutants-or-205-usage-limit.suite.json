@@ -17,15 +17,15 @@
   "OR-88: the lead's mail is passed into a usage limit",
   "autopilot",
   "src/floor.js",
-  "signedOutWhy(check.hosted) || limited.has(k)) continue;",
-  "signedOutWhy(check.hosted)) continue;"
+  "signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)",
+  "signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
  ],
  [
   "OR-88: nobody is counted as standing on a limit for the board's notices",
   "autopilot",
   "src/floor.js",
-  "    const limited = limitedDesks(store);\n    for (const n of roomNoticePlan(",
-  "    const limited = new Set();\n    for (const n of roomNoticePlan("
+  "    const limited = limitedDesks(store);\n    // OR-222. A notice that asks nothing",
+  "    const limited = new Set();\n    // OR-222. A notice that asks nothing"
  ],
  [
   "OR-88: the host's word that a turn started empties a reset still ahead",

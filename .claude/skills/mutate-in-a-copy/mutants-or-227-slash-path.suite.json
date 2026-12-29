@@ -1,0 +1,9 @@
+[
+ [
+  "OR-227: the stand-in takes every \"/word\" for a command, so words that begin with a path file no turn",
+  "host",
+  "test/host.mjs",
+  "  const slash = named && ['clear', 'compact', 'context', 'cost', 'exit', 'help', 'login', 'logout', 'mcp', 'resume', 'review', 'status', 'usage'].includes(named[1].toLowerCase()) ? named : null;\n  if (!slash) said(whole);",
+  "  const slash = /^\\/(\\w+)/.exec(text);\n  if (!slash) said(whole);"
+ ]
+]

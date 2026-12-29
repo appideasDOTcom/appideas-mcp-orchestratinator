@@ -69,13 +69,45 @@ started again.
   25 s in its wait. The host sends `mcp_reconnect` (on the process path the
   tools came back at once, measured) and says it on the desk. A lost
   `reconnect` item is said nowhere (`lostWorkWords`): the board asks again.
-- **A desk is sent a message as it enters a meeting room, and another as
-  it is back on the floor** (`roomNoticeText`, `roomNoticePlan`,
-  `noticeRooms` in `src/floor.js`). He used to type the first one himself
-  at the start of every room. His pick was a message at each change. The
-  other offers were the note riding on the next message, and hidden
-  context from the plugin's UserPromptSubmit hook. Do not re-propose
-  either. Each notice is one line, wholly one `<meeting-room>…</meeting-room>`
+- **A desk is told that it entered a meeting room, and that it is back on
+  the floor, in front of its next message** (0.20.7, OR-222; costmo by
+  dialog, 2026-12-29: "Build the real cure now"). `queueChat` in
+  `src/floor.js` puts what `roomNoticePlan` owes the desk on the chat work
+  as `before`, and the host sends each note as a text block of its own in
+  the same user message (`userLine` in `host/agent.js`), which
+  `readTranscript` already files as the agents-only `meeting-room` line.
+  Nothing is kept: the plan is worked out again when a message is queued,
+  and `room_told` is written then, so a restart loses nothing and a desk
+  put in and taken out with nothing said is told nothing. **This reverses
+  his November pick, and the paragraph below is how it worked until then**
+  (a message at each change; the offers he passed over were this one and
+  hidden context from the plugin's UserPromptSubmit hook, which stays
+  passed over). What changed his mind is the measurement: as a turn of its
+  own every notice was answered, 18 of 18 on Haiku and on Sonnet
+  (`room-notice-probe.sh`), each answer a line on the desk and a turn paid
+  for. Three wordings were tried first: Haiku fell to 2 of 18, Sonnet
+  stayed at 18 ("Noted."). Riding, 0 on both, and each agent still said
+  where it was when asked. Do not send it as a turn again, and do not try
+  wording again. What still takes a turn: the notice to the lead itself
+  (it ends in `LEAD_WAIT`, his sentence, and briefs it before the others
+  write), mail passed to and from a lead, the sessions notice (it asks for
+  a hello), the rename line, and every notice on a host that does not say
+  `before` at registration (`hosts.notes_before`). Each of those is a
+  message like any other, so it carries what the desk is owed. Not on a
+  command. A lead change rides for the members too. **Joined into one
+  text it is the person's turn, tag and all**: the reader's rule is per
+  block, so the board never joins them and a host from before is sent the
+  turn. A message taken mid-turn keeps its blocks (`queued_command`,
+  measured on 2.1.358 with `notice-rides-probe.sh`). A message whose file
+  does not arrive is not sent, and the host says its notes alone then.
+  `live.roomOwed` is when the board first saw the desk in the room: mail to
+  or from the lead counts from there (`passLeadMail`), and it becomes
+  `room_told.told_at`. `live.roomsEnded` remembers End meeting, since the
+  way back is no longer sent at that look. site-designer's rule (board
+  message 21996): the person sees only the words they typed, everywhere,
+  and the pending row finds its turn by those words;
+  `check-notice-rides.mjs` holds it on the page, the title and search rows
+  in `test:host` ("OR-222"). Each notice is one line, wholly one `<meeting-room>…</meeting-room>`
   block, so the relay files it as a `context` turn labeled `meeting-room`
   (`contextTagOf`) and the floor draws it as a quiet line, never as his
   bubble. On a real window, each got one short line back ("Okay, I'm in

@@ -256,6 +256,48 @@ ok(roomOf(r).boxes.length === 1 && r.floor === 'lab' && await floor.evalJs(`docu
   await floor.evalJs('window.floorPollNow?.()');
   await sleep(300);
 }
+// And every other control of the room the same way (OR-224): the room's
+// Select, a desk in the box, and End meeting. Each press goes down, the
+// rooms are redrawn under it (Gus, outside the box, starts or stops working)
+// and it comes up on what was drawn in its place.
+{
+  const flip = () => db.prepare(`UPDATE hosted_desks SET state = CASE state WHEN 'working' THEN 'idle' ELSE 'working' END WHERE channel = 'lab' AND agent = 'gus'`).run();
+  const gusWas = db.prepare(`SELECT state FROM hosted_desks WHERE channel = 'lab' AND agent = 'gus'`).get().state;
+  // `corner`: press the control's top left corner, not its middle (a desk's
+  // middle is its sign, which opens the details card, not the desk).
+  const under = async (sel, corner = false) => {
+    const at = corner
+      ? JSON.parse(await floor.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + 5, y: r.y + 5 }); })()`))
+      : sel;
+    await floor.evalJs(`(() => { window.__pressed = ${corner ? `document.elementFromPoint(${at.x}, ${at.y})` : `document.querySelector(${JSON.stringify(sel)})`}; return true; })()`);
+    let gone = false;
+    await floor.press(at, at, { held: async () => {
+      flip();
+      for (let k = 0; k < 40 && !gone; k++) { await floor.evalJs('window.floorPollNow?.()'); await sleep(100); gone = await floor.evalJs('window.__pressed?.isConnected === false'); }
+      return true;
+    } });
+    await sleep(400);
+    return gone;
+  };
+  const SELECT = 'svg.room[data-channel="lab"] [data-act="select-room"]';
+  let redrawn = await under(SELECT);
+  ok(redrawn && await floor.evalJs(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`), 'Select, pressed with the rooms redrawn under it, still starts selecting', JSON.stringify({ redrawn }));
+  if (await floor.evalJs(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`)) await floor.click(SELECT);
+  await floor.waitFor(`!document.querySelector('svg.room.selecting')`).catch(() => {});
+  redrawn = await under('svg.room[data-channel="lab"] .desk[data-agent="cy"] .deskHit', true);
+  ok(redrawn && await floor.evalJs(`document.querySelector('#floor-panel')?.dataset.agent === 'cy'`), 'a desk in the box, pressed the same way, still opens', JSON.stringify({ redrawn, panel: await floor.evalJs(`document.querySelector('#floor-panel')?.dataset.agent ?? null`) }));
+  if (await floor.evalJs(`!!document.querySelector('#floor-panel [data-act="close-panel"]')`)) await floor.click('#floor-panel [data-act="close-panel"]');
+  await sleep(300);
+  const E = await meet(floor, ['ivy', 'jo']);
+  redrawn = await under(`svg.room .meetBox[data-meeting="${E.id}"] .meetEnd`);
+  const ended = await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${E.id}"]')`, { timeout: 6000 }).then(() => true, () => false);
+  ok(redrawn && ended && await gone(E.url), 'and End meeting, pressed the same way, still ends that meeting and closes its window', JSON.stringify({ redrawn, ended }));
+  if (!ended) { await floor.press(`svg.room .meetBox[data-meeting="${E.id}"] .meetEnd`); await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${E.id}"]')`, { timeout: 6000 }).catch(() => {}); await gone(E.url); }
+  // Gus as he was, whatever the count of flips.
+  db.prepare(`UPDATE hosted_desks SET state = ? WHERE channel = 'lab' AND agent = 'gus'`).run(gusWas);
+  await floor.evalJs('window.floorPollNow?.()');
+  await sleep(300);
+}
 // Larger than the screen it is brought to: made to fit it.
 const scr = await screenOf(floor);
 await A.m.windowBounds({ left: 0, top: 0, width: scr.width + 200, height: scr.height + 150 });

@@ -234,8 +234,8 @@
     "a message to the former lead by name is kept from it too",
     "floor",
     "src/floor.js",
-    "const u = store.unreadFrom?.(r.channel, a, from, told.told_at,",
-    "const u = store.unreadFrom?.(r.channel, a, formerLead ? [lead] : from, told.told_at,"
+    "const u = store.unreadFrom?.(r.channel, a, from, since,",
+    "const u = store.unreadFrom?.(r.channel, a, formerLead ? [lead] : from, since,"
   ],
   [
     "an agent with no Claude Code is started into its usage limit",

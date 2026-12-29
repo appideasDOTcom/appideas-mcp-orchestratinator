@@ -710,7 +710,7 @@ export async function leftoverDesks(file) {
   // start went missing on the floor (QA, core #101's review; 0.19.8 C4).
   const read = rows
     .filter((r) => typeof r?.channel === 'string' && typeof r?.agent === 'string' && typeof r?.read === 'string' && Number.isInteger(r?.offset) && r.offset >= 0)
-    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.read, offset: r.offset }));
+    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.read, offset: r.offset, ...(r.subs && typeof r.subs === 'object' ? { subs: r.subs } : {}) }));
   return { live, read };
 }
 
@@ -1940,7 +1940,7 @@ export function realWords(text) {
 export function realWordsOf(d) {
   if (!d || d.isSidechain) return null;
   let content;
-  if (d.type === 'attachment' && d.attachment?.type === 'queued_command') content = d.attachment.prompt;
+  if (d.type === 'attachment' && d.attachment?.type === 'queued_command') { if (d.attachment.isMeta === true) return null; content = d.attachment.prompt; }
   else if (d.type === 'user' && !d.isMeta && !d.isCompactSummary) content = d.message?.content;
   else return null;
   const blocks = typeof content === 'string' ? [content]
@@ -2320,6 +2320,17 @@ export async function readTranscript(path, { after = 0, via = null } = {}) {
      * visible and fixable; the other mistake is silent.
      */
     if (d.type === 'attachment' && d.attachment?.type === 'queued_command' && !d.isSidechain) {
+      // Claude Code's own, by its own mark, as a `user` record with isMeta
+      // is (below): a subagent handing back (`<agent-message from="…">
+      // [Subagent hand-back] …`), or another session's message. Its tag
+      // carries an attribute, which contextTagOf does not read, so the whole
+      // frame was filed as the person's words and drawn as their own bubble
+      // (desktop-dev's walk, 2026-12-29, 2.1.358). Every one of 229 such
+      // records on this machine, 2.1.331 to 2.1.358, has isMeta true, and no
+      // message a person sent mid-turn has it (3,771). Not a turn at all: a
+      // subagent's report is already on the floor as that subagent's own
+      // last words (`via`), as its tool result never was one.
+      if (d.attachment.isMeta === true) continue;
       // Not always a person. Claude Code delivers its own notices through
       // this same queue — a background command finishing, a subagent's result
       // — as one <task-notification> block, and this used to file each as the
@@ -2424,6 +2435,18 @@ export async function readTranscript(path, { after = 0, via = null } = {}) {
     else if (model && !via) turns.push({ role: 'model', text: '', model, at, uuid });
     for (const block of Array.isArray(content) ? content : []) {
       if (block?.type !== 'tool_use') continue;
+      // A subagent's report to its caller, since 2.1.331, is not its last
+      // text: it is the `message` of a SubagentHandback call (431 of 431
+      // calls in 325 subagent files on costmo's Mac, 2.1.331 to 2.1.358, and
+      // 429 of them with no text beside the call), and the floor drew the
+      // call as a tool row reading only "SubagentHandback" (desktop-dev's
+      // walk, 2026-12-29). Filed as what it is, the subagent's own words,
+      // the row its text has always been. The copy Claude Code queues for
+      // the caller is not filed (the queued_command branch above).
+      if (via && block.name === 'SubagentHandback' && typeof block.input?.message === 'string' && block.input.message.trim()) {
+        turns.push({ role: 'assistant', text: block.input.message, at, uuid, ...(model ? { model } : {}), via });
+        continue;
+      }
       turns.push({ role: 'tool', text: '', tool_name: block.name ?? 'tool', tool_input: reduceToolInput(block.input), at, uuid, ...(via ? { via } : {}) });
     }
   }

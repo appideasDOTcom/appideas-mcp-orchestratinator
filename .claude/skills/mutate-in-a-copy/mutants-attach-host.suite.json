@@ -10,8 +10,8 @@
   "a file that did not arrive does not stop the message",
   "host",
   "host/index.js",
-  "            this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'upload_failed', message: `${err.message}; nothing was typed` }, true);\n            break;\n",
-  ""
+  "nothing was typed`, ...(before.length ? { unsaid: item.id } : {}) }, true);\n            break;\n",
+  "nothing was typed`, ...(before.length ? { unsaid: item.id } : {}) }, true);\n"
  ],
  [
   "retention under a day",
@@ -31,8 +31,8 @@
   "PR #58: I6 the host says \"not sent — \" first again",
   "host",
   "host/index.js",
-  "message: `${err.message}; nothing was typed` }",
-  "message: `not sent — ${err.message}` }"
+  "message: `${err.message}; nothing was typed`,",
+  "message: `not sent — ${err.message}`,"
  ],
  [
   "PR #58: I3 a file sent again keeps its old time (QA Q2)",

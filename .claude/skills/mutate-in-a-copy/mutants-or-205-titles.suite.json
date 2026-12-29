@@ -45,8 +45,8 @@
   "OR-219: words sent mid-turn are not read",
   "claude",
   "host/claude.js",
-  "d.attachment?.type === 'queued_command') content = d.attachment.prompt;",
-  "d.attachment?.type === 'queued_cmd') content = d.attachment.prompt;"
+  "d.attachment?.type === 'queued_command') { if (d.attachment.isMeta === true) return null;",
+  "d.attachment?.type === 'queued_cmd') { if (d.attachment.isMeta === true) return null;"
  ],
  [
   "OR-219: no file is read past the two reads",

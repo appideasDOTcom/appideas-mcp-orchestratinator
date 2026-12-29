@@ -152,7 +152,7 @@
  [
   "the leave is asked on a desktop of one screen",
   "src/ui/floor.js",
-  "if (!scr.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);",
+  "if (!window.screen.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);",
   "if (typeof window.getScreenDetails !== 'function') return Promise.resolve(false);"
  ],
  [
@@ -188,7 +188,7 @@
  [
   "PR #56 Info 3 (QA's): the leave is asked on a desktop of one screen",
   "src/ui/floor.js",
-  "if (!scr.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);",
+  "if (!window.screen.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);",
   "if (typeof window.getScreenDetails !== 'function') return Promise.resolve(false);"
  ],
  [
@@ -202,5 +202,23 @@
   "src/ui/floor.js",
   "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); render(); } }, REJOIN_MS + 50);",
   "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); renderPanel(); } }, REJOIN_MS + 50);"
+ ],
+ [
+  "OR-224: only In a meeting is finished after a redraw; no other control gets its click",
+  "src/ui/floor.js",
+  "e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window,",
+  "void (() => new MouseEvent('click', { bubbles: true, cancelable: true, view: window,"
+ ],
+ [
+  "OR-224: a control named by its data-fk (Select, End meeting) is not one a press is finished on",
+  "src/ui/floor.js",
+  "if (keyed && room.contains(keyed)) return { node: keyed, key: `fk ${keyed.dataset.fk}` };",
+  "if (keyed && room.contains(keyed) && keyed.dataset.act === 'meet-raise') return { node: keyed, key: `fk ${keyed.dataset.fk}` };"
+ ],
+ [
+  "OR-224: a desk is not one a press is finished on",
+  "src/ui/floor.js",
+  "'.bell', '.pill[data-act]', '.desk'];",
+  "'.bell', '.pill[data-act]'];"
  ]
 ]

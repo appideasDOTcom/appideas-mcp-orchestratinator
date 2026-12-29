@@ -2249,6 +2249,21 @@ windows, cy and gil without, di held by an editor, ed with no host.
 round's three rows; it was 52). A change to the toolbar's rows changes that
 constant in both files.
 
+### check-notice-rides.mjs — a room's notice in front of a message (0.20.7, OR-222)
+
+`PORT=8937 CDP=9287 run-check-notice-rides.sh <dir>` (about 20 s, 16
+rows). seed-desk.mjs's desk, its host marked as saying `before`. The check
+is the host: it takes the chat work and files each block as a real host's
+reader does (a block that is wholly one tag is a context line, the rest the
+person's turn), so a board that joined the notice to the words is seen as a
+real host would show it. In the room's window the first message carries
+"You are now in a meeting room …"; in the desk's own panel, after End
+meeting, the next carries the way back. Each time: the pending row finds
+its turn, the message is drawn once as the words typed, the notice is
+nowhere on the page, and no row a phone is served holds it
+(site-designer's rule, board message 21996). Mutants:
+`mutants-or-222-notice-rides.page.json`.
+
 ### check-meeting-lead.mjs — a meeting's lead, and the sticky floor head (0.17.14)
 
 `PORT=9061 CDP=9401 run-check-meeting-lead.sh <dir>` (about a minute, 41

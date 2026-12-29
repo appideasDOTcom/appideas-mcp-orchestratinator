@@ -1,0 +1,32 @@
+[
+ [
+  "OR-226: the panel draws the newest note alone",
+  "src/ui/floor.js",
+  "for (const note of standingNotes()) {",
+  "for (const note of [ui.delivery].filter(Boolean)) {"
+ ],
+ [
+  "OR-226: a message this browser sent is matched against the newest note alone",
+  "src/ui/floor.js",
+  "return standingNotes().find((d) => squash(d.text).includes(squash(text))) ?? null;",
+  "return [ui.delivery].filter(Boolean).find((d) => squash(d.text).includes(squash(text))) ?? null;"
+ ],
+ [
+  "OR-226: a second held message's note takes the first one's place",
+  "src/floor.js",
+  "live.deliveryEarlier.set(key, [...behind, standing].slice(-DELIVERY_EARLIER_MAX));",
+  ""
+ ],
+ [
+  "OR-226: a desk's stream says its newest note alone",
+  "src/floor.js",
+  "return { type: 'delivery', delivery: live.delivery.get(k) ?? null, ...(earlier.length ? { earlier } : {}) };",
+  "return { type: 'delivery', delivery: live.delivery.get(k) ?? null };"
+ ],
+ [
+  "OR-226: the floor carries no earlier notes",
+  "src/floor.js",
+  "...(deliveryEarlierNow(live, k).length ? { delivery_earlier: deliveryEarlierNow(live, k) } : {}),",
+  ""
+ ]
+]
