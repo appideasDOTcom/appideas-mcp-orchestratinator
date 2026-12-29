@@ -21,7 +21,7 @@ which turn each desk is on.
 Before the app starts, run `seed-canary.mjs` with the app's own bundled host
 folder, the `ORCH_HOST_CONFIG` file the app gives its host, and the version in
 the installed demo.json. Otherwise the host checks the stand-in on first
-launch (it passes, 32 of 32) and writes a "host" line saying so into every
+launch (it passes every row) and writes a "host" line saying so into every
 desk's chat.
 
 `dry-run.mjs` reports any board call the board refuses, a task closed before
@@ -35,7 +35,7 @@ The skill **demo-stand-in** lists every fault seen on footage, with its cause.
 
 ## What it does with no script
 
-- Passes the host's protocol check (`host/canary.js`, 32 of 32), so the floor
+- Passes the host's protocol check (`host/canary.js`, every row), so the floor
   shows no "checks differ" banner.
 - Answers `--version`, `auth`, `agents`, `stop`, `mcp add/remove/list` and
   every `plugin …` at once. `plugin list --json` reads back what `plugin

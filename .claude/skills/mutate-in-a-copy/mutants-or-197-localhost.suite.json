@@ -1,0 +1,16 @@
+[
+ [
+  "OR-197: a board given as localhost is looked up at each connection",
+  "host",
+  "host/index.js",
+  "  host.findBoard();\n",
+  ""
+ ],
+ [
+  "OR-197: only the first address found is asked",
+  "host",
+  "host/index.js",
+  "      this.boardAt = found.map(",
+  "      this.boardAt = found.slice(0, 1).map("
+ ]
+]

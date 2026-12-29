@@ -1,0 +1,9 @@
+[
+ [
+  "OR-196: the place the stop's last read got to is not kept",
+  "host",
+  "host/index.js",
+  "    await this.flush();\n    if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);\n    // Best effort",
+  "    await this.flush();\n    // Best effort"
+ ]
+]

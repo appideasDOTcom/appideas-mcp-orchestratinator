@@ -173,6 +173,9 @@ async function answer(ask) {
   const desks = Array.isArray(ask.desks) ? ask.desks : [];
   const max = Number.isInteger(ask.max) && ask.max > 0 ? ask.max : HISTORY_MAX;
   const ours = new Set(Array.isArray(ask.ours) ? ask.ours : []);
+  // What the host keeps of each conversation's title (W.useTitles): read
+  // here, never written, so a result is called what the list calls it.
+  if (typeof ask.titles === 'string' && ask.titles) W.useTitles(ask.titles);
   return ask.op === 'recent'
     ? { rows: await recentAcross(desks, { max, ours }) }
     : searchAcross(desks, ask.query, { deep: ask.deep === true, max, ours });

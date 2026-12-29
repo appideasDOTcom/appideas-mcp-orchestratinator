@@ -325,7 +325,9 @@ span.id-slot { cursor: default; }
 .floor-id .id-edit { font-size: 13px; font-weight: 600; }
 .id-glass { color: var(--muted); }
 .id-note { color: var(--muted); }
-.id-note.danger { color: var(--block); }
+/* Darkened as --seg-on is: the note stands on --surface-2, where --block
+   alone is 4.39:1 in light (designer, 2026-12-29: 5.05 light, 5.49 dark). */
+.id-note.danger { color: color-mix(in srgb, var(--block) 92%, black); }
 
 /* ── 0.18.4: the board's bell (SPEC B). A 16 px glyph in a 24 px target,
    reserved always; shown only while somebody is due. Autopilot is a ring,

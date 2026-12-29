@@ -11665,6 +11665,28 @@
     return box ? { channel: box.dataset.forChannel, agent: box.dataset.forAgent } : ui.open;
   }
 
+  /* A press on "In a meeting" that the rooms were rebuilt under (OR-21). The
+     rooms are replaced whenever what they depict changes, so the label the
+     button went down on can be out of the document when it comes up, and a
+     browser makes no click from a press whose first element is gone: the
+     press did nothing (measured 2026-12-29: down, one rebuild, up, on the new
+     label in the same place: no click, 5 of 5). So the press is finished
+     here: down on the label, that node gone at the release, the release on
+     the same meeting's label. A node still there gets the browser's own
+     click, below, and nothing is done twice. */
+  let raiseDown = null;
+  document.addEventListener('mousedown', (e) => {
+    const c = e.button === 0 ? e.target.closest?.('svg.room [data-act="meet-raise"]') : null;
+    raiseDown = c ? { node: c, fk: c.dataset.fk } : null;
+  }, true);
+  document.addEventListener('mouseup', (e) => {
+    const d = raiseDown;
+    raiseDown = null;
+    if (!d || e.button !== 0 || !ui.on || d.node.isConnected) return;
+    const c = e.target.closest?.('svg.room [data-act="meet-raise"]');
+    if (c && c.dataset.fk === d.fk) raiseMeeting(c.dataset.channel, c.dataset.meeting, pointerOf(e, c));
+  }, true);
+
   document.addEventListener('click', async (e) => {
     // The prompt menu's own clicks, and the click that dismisses it.
     //

@@ -149,6 +149,103 @@ try {
     eq(await W.sessionsIn(`${FIX}/never-opened`), [], 'a folder Claude Code never opened has none');
     rmSync(liveFile);
 
+    // OR-219: 95 of costmo's 100 History rows read "(untitled)". A
+    // conversation begun on the floor opens with Claude Code's own records
+    // (a 68 KB prompt_snapshot before the first turn is over, on 2.1.358),
+    // so the operator's first words are past the 64 KB the list reads, and
+    // such a conversation has no ai-title unless the host asked for one.
+    console.log('\n  what a conversation is called when the list\'s two reads do not say (OR-219)');
+    {
+      const named = `${FIX}/titles`;
+      mkdirSync(named, { recursive: true });
+      const tdir = W.projectDir(W.canonical(named));
+      mkdirSync(tdir, { recursive: true });
+      // Real shapes: what Claude Code writes ahead of a first turn, and the
+      // tool output most of a long transcript is.
+      const snapshot = (n = 2) => Array.from({ length: n }, (_, i) => line({ type: 'attachment', uuid: `snap-${i}`, timestamp: '2026-12-01T10:00:00Z', entrypoint: 'sdk-cli', attachment: { type: 'prompt_snapshot', text: 's'.repeat(68_000) } }));
+      const output = (n = 7) => Array.from({ length: n }, (_, i) => line({ type: 'user', uuid: `out-${i}`, timestamp: '2026-12-01T10:05:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: `the user said "type":"user" in a file ${'o'.repeat(50_000)}` }] } }));
+      const user = (text, at, more = {}) => line({ type: 'user', uuid: `u-${at}`, timestamp: at, entrypoint: 'sdk-cli', ...more, message: { role: 'user', content: text } });
+      const agent = (text, at, more = {}) => line({ type: 'assistant', uuid: `a-${at}`, timestamp: at, ...more, message: { role: 'assistant', model: 'claude-test-1', content: [{ type: 'text', text }] } });
+      const file = (id, lines) => writeFileSync(`${tdir}/${id}.jsonl`, [...lines, ''].join('\n'));
+      file('late', [...snapshot(), user('Plan the billing move to Postgres', '2026-12-01T10:01:00Z'), agent('On it.', '2026-12-01T10:01:05Z'), ...output()]);
+      file('nudged', [...snapshot(), user('nudge', '2026-12-02T10:00:00Z'), agent('Polled.', '2026-12-02T10:00:05Z'),
+        user('nudge — auto-nudge: 2 unread messages waiting for you on the board. ', '2026-12-02T10:01:00Z'), user('nudge — the floor woke you: 1 task waiting for you on the board.', '2026-12-02T10:01:30Z'),
+        user('nudge — from Gail, who rang your bell on the board: poll your board messages and list your open tasks, then act on what is yours.', '2026-12-02T10:01:40Z'),
+        user('/model opus', '2026-12-02T10:02:00Z'), user('This session is being continued from a previous conversation…', '2026-12-02T10:02:10Z', { isCompactSummary: true }),
+        user('[Request interrupted by user]', '2026-12-02T10:02:20Z'), user('Please continue.', '2026-12-02T10:02:30Z'),
+        user('<task-notification><summary>a job ended</summary></task-notification>', '2026-12-02T10:02:40Z'),
+        user('From Gail:\n\n<pasted_content id="4a60">\nShip the report today\nand tell me\n</pasted_content id="4a60">', '2026-12-02T10:03:00Z'), user('A later message', '2026-12-02T10:04:00Z'), ...output()]);
+      file('wordless', [...snapshot(), user('nudge', '2026-12-03T10:00:00Z'), agent('API Error', '2026-12-03T10:00:01Z', { isApiErrorMessage: true }),
+        agent('Polled the board; nothing is waiting.\nI will carry on.', '2026-12-03T10:00:05Z'), agent('A later line', '2026-12-03T10:00:09Z'), ...output()]);
+      file('ai-mid', [user('First words in the head', '2026-12-04T10:00:00Z'), ...snapshot(), line({ type: 'ai-title', aiTitle: 'Written by Claude', sessionId: 'ai-mid' }), ...output()]);
+      file('named-mid', [user('First words in the head', '2026-12-05T10:00:00Z'), ...snapshot(), line({ type: 'custom-title', customTitle: 'Named by hand', sessionId: 'named-mid' }), ...output(), line({ type: 'ai-title', aiTitle: 'Claude in the tail', sessionId: 'named-mid' })]);
+      file('midturn', [...snapshot(), user('nudge', '2026-12-06T10:00:00Z'),
+        line({ type: 'attachment', uuid: 'q1', timestamp: '2026-12-06T10:00:03Z', attachment: { type: 'queued_command', prompt: [{ type: 'text', text: 'Also check the invoices' }] } }), agent('Checking.', '2026-12-06T10:00:09Z'), ...output()]);
+      file('small', [user('nudge', '2026-12-07T10:00:00Z'), agent('Polled.', '2026-12-07T10:00:02Z'), user('Words after a nudge, in a short file', '2026-12-07T10:01:00Z')]);
+      const ids = ['late', 'nudged', 'wordless', 'ai-mid', 'named-mid', 'midturn', 'small'];
+      const rows = async () => Object.fromEntries((await W.sessionsIn(named)).map((r) => [r.id, r]));
+      const titlesOf = (by) => ids.map((id) => [by[id].title, by[id].title_source]);
+
+      let by = await rows();
+      eq(titlesOf(by), [[null, null], [null, null], [null, null], ['First words in the head', 'prompt'], ['Claude in the tail', 'ai'], [null, null], ['Words after a nudge, in a short file', 'prompt']],
+        'the two reads alone: nothing for what sits past them, and a nudge is never what a conversation is called');
+      const TITLES = `${FIX}/host-state/titles.json`;
+      W.useTitles(TITLES, { scan: true });
+      const first = Date.now();
+      by = await rows();
+      const listMs = Date.now() - first;
+      eq([titlesOf(by).slice(0, 3), ids.filter((id) => W.titleKept(id))], [[[null, null], [null, null], [null, null]], []], 'the list is answered before any file is read whole');
+      await W.titlesIdle();
+      by = await rows();
+      eq([by.late.title, by.late.title_source, by.late.first_prompt, by.late.started_at, by.late.spoken], ['Plan the billing move to Postgres', 'prompt', 'Plan the billing move to Postgres', '2026-12-01T10:01:00Z', true],
+        'first words past the first 64 KB name the conversation, and say when it began');
+      eq([by.nudged.title, by.nudged.first_prompt, by.nudged.started_at], ['Ship the report today', 'Ship the report today\nand tell me', '2026-12-02T10:03:00Z'],
+        'after nudges of every kind, a command, a compaction\'s summary, a stop, a task\'s notice and a bare "continue": the first real words, without the paste wrapper or the "From" line');
+      eq([by.wordless.title, by.wordless.title_source, by.wordless.first_prompt], ['Polled the board; nothing is waiting.', 'reply', null], 'no operator words at all: the first line the agent said, and never Claude Code\'s own error under its name');
+      eq([by['ai-mid'].title, by['ai-mid'].title_source], ['Written by Claude', 'ai'], 'an ai-title in the middle of a file longer than both reads is found');
+      eq([by['named-mid'].title, by['named-mid'].title_source], ['Named by hand', 'custom'], 'a name the person gave wins from the middle of the file, over Claude\'s in the tail');
+      eq([by.midturn.title, by.midturn.title_source], ['Also check the invoices', 'prompt'], 'first words sent while a turn ran (queued_command) are the operator\'s');
+      console.log(`    (the list with ${ids.length} files: ${listMs} ms before the whole reads)`);
+
+      // Kept on disk: read once, and afterwards only what was added.
+      const keptFile = JSON.parse(readFileSync(TITLES, 'utf8'));
+      eq([keptFile.v, keptFile.sessions.late?.prompt, keptFile.sessions['named-mid']?.custom, keptFile.sessions.small ?? null], [1, 'Plan the billing move to Postgres', 'Named by hand', null],
+        'what the whole reads found is kept in the host\'s file, and a file the list reads whole anyway is not');
+      const readTo = W.titleKept('late').to;
+      W.useTitles(TITLES);
+      by = await rows();
+      await W.titlesIdle();
+      eq([titlesOf(by).map(([t]) => t), W.titleKept('late').to], [['Plan the billing move to Postgres', 'Ship the report today', 'Polled the board; nothing is waiting.', 'Written by Claude', 'Named by hand', 'Also check the invoices', 'Words after a nudge, in a short file'], readTo],
+        'a reader given the file (a search, the host after a restart) has every title at once, with no file read again');
+      W.useTitles(TITLES, { scan: true });
+      // Its first words changed where they stand (never so in life): a read
+      // from the file's start would find the new ones.
+      writeFileSync(`${tdir}/late.jsonl`, readFileSync(`${tdir}/late.jsonl`, 'utf8').replace('Plan the billing move to Postgres', 'PLAN THE BILLING MOVE TO POSTGRES'));
+      appendFileSync(`${tdir}/late.jsonl`, [line({ type: 'custom-title', customTitle: 'Renamed later', sessionId: 'late' }), ...output(), ''].join('\n'));
+      await rows();
+      await W.titlesIdle();
+      by = await rows();
+      eq([by.late.title, by.late.title_source, W.titleKept('late').to > readTo, by.late.first_prompt], ['Renamed later', 'custom', true, 'Plan the billing move to Postgres'], 'a file that grew is read from where it was read to, and a name given since is found');
+      W.titleAsked('late', '  Billing move  ');
+      W.titleAsked('wordless', null);
+      W.useTitles(TITLES);
+      eq([W.titleKept('late').asked, W.titleKept('late').ai, W.titleKept('wordless').asked, W.titleKept('wordless').ai], [true, 'Billing move', true, null], 'a title Claude wrote for the host, and that it was asked, are kept too');
+      eq((await rows()).late.title, 'Renamed later', 'and the person\'s name still wins over it');
+
+      // The whole read gives way between chunks: a long transcript holds the host for one chunk at most.
+      writeFileSync(`${tdir}/long.jsonl`, [...Array.from({ length: 180 }, (_, i) => line({ type: 'user', uuid: `big-${i}`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `b${i}`, content: 'z'.repeat(50_000) }] } })), user('Words nine megabytes in', '2026-12-08T10:00:00Z'), ''].join('\n'));
+      let pauses = 0;
+      const long = await W.scanTitles(`${tdir}/long.jsonl`, { pause: async () => { pauses++; } });
+      eq([long.prompt, pauses >= 2], ['Words nine megabytes in', true], `a 9 MB transcript is read in chunks with a pause between each (${pauses} pauses)`);
+      eq(await W.scanTitles(`${tdir}/no-such.jsonl`), null, 'a file that cannot be read is said as that');
+      W.useTitles(null);
+
+      eq([W.realWords('/Users/pat/app fails to build'), W.realWords('/compact'), W.realWords('continue'), W.realWords('continue with the second plan'), W.realWords('From Gail:\n\nnudge'), W.realWords('<agent-message from="a159">\nhanded back\n</agent-message>'), W.realWords('<b class="x">why</b> is this bold?')],
+        ['/Users/pat/app fails to build', null, null, 'continue with the second plan', null, null, '<b class="x">why</b> is this bold?'], 'real words: a path is not a command, "continue" with more said is, and a block Claude Code tagged is not');
+      const F = await import('../src/floor.js');
+      eq(W.NUDGE_WORDS, { word: F.NUDGE_WORD, auto: F.AUTO_PREFIX, wake: F.WAKE_PREFIX, bell: F.BELL_FROM_PREFIX }, 'the host and the board know a nudge by the same words');
+    }
+
     // 0.19.8 C1: on Windows a session file left by a Claude Code ended with
     // taskkill /F names a pid Windows may give another process. The file's
     // procStart against that pid's start (ORCH_START_LOOKUP stands in for

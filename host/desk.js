@@ -157,6 +157,7 @@ export class Desk {
     this.cwd = W.canonical(cwd);
     this.proc = null;             // the Agent running for this desk, if one is
     this.sessionId = null;        // the conversation our process is on, while it runs
+    this.titleWords = null;       // the operator's real words not yet answered, for nameIt
     this.lastSessionId = null;    // the conversation this desk is, which outlives any process
     this.holder = null;           // 'floor' | 'editor' | null, as last reported
     this.holders = 0;
@@ -472,6 +473,7 @@ export class Desk {
       this.tell('work.ended');
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
+      if (m.ok) this.nameIt(proc);
     });
     // What its Claude Code waits on (a background job, a long command), said
     // as it changes; the registration says it again (Host, desks[].waiting).
@@ -761,6 +763,7 @@ export class Desk {
       this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName }, true);
       return r;
     }
+    this.titleWords ??= W.realWords(text);
     // Held behind a prompt (agent.js send, F17): said as queued at once, and
     // said again only if Claude Code never takes it after the answer. Not
     // awaited, so the host's line is not held by a question nobody answers.
@@ -773,6 +776,42 @@ export class Desk {
     }
     if (wasWorking) this.host.emit({ type: 'delivery', channel: this.channel, agent: this.agent, state: 'queued', text, held: false }, true);
     return { ok: true, queued: wasWorking };
+  }
+
+  /**
+   * Ask Claude for the conversation's title, once the operator's real words
+   * have been answered (OR-219; costmo, 2026-12-29: a short title written by
+   * Claude, not the operator's first words). Once a conversation, an old one
+   * with no title included, and never one that has a title: the whole file
+   * is looked through first, since a name the person gave can sit anywhere
+   * in it. Claude Code writes the title into the conversation (`persist`);
+   * the host keeps it too (W.titleAsked says why).
+   *
+   * Measured on 2.1.358 (2026-12-29, desks on Haiku, Sonnet and Opus): Haiku
+   * writes it whatever the desk runs, about 1,220 tokens in and 24 out, in
+   * 0.6 s, and asked while a turn runs it is answered at once and the turn
+   * is no longer for it.
+   *
+   * Nothing is said when it is not done, on purpose: a Claude Code that does
+   * not know the request, a refusal and no answer all leave the conversation
+   * called by its first real words (sessionsIn), which is what it was called
+   * before this, so there is nothing for the operator to do or to read. Only
+   * a Claude Code that ended first is asked again, at the next real words.
+   */
+  async nameIt(proc) {
+    const words = this.titleWords;
+    const id = this.sessionId;
+    if (!words || !id || proc.naming) return;
+    this.titleWords = null;
+    proc.naming = true;
+    try {
+      if (W.titleKept(id)?.asked) return;
+      const kept = await W.titlesOf(W.transcriptPath(this.cwd, id), id);
+      if (kept.custom || kept.ai || kept.asked || this.proc !== proc || this.sessionId !== id) return;
+      const r = await proc.control('generate_session_title', { description: words.slice(0, 2000), persist: true });
+      if (!r.ok && (r.code === 'no_process' || r.code === 'exited')) return;
+      W.titleAsked(id, r.ok ? r.response?.title : null);
+    } catch (err) { warn(`${this.label}: the conversation's title: ${err.message}`); } finally { proc.naming = false; }
   }
 
   /** End the desk's Claude Code, for a handoff, a move, a leave or the host stopping. */

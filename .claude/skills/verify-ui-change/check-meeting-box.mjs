@@ -233,6 +233,29 @@ ok(now.left === want.left && now.top === want.top && now.width === small.width &
 r = await read(floor);
 ok(roomOf(r).boxes.length === 1 && r.floor === 'lab' && await floor.evalJs(`document.querySelector('#floor-panel')?.classList.contains('hidden') !== false`) && (await openWindows()).includes(A.url),
   'nothing else happened: no panel opened, no meeting ended, the floor is where it was');
+// A press the rooms are rebuilt under (OR-21). The label pressed is out
+// of the document by the release, and a browser makes no click of that.
+{
+  const SEL = `svg.room .meetBox[data-meeting="${A.id}"] .meetLabel`;
+  const flip = () => db.prepare(`UPDATE hosted_desks SET state = CASE state WHEN 'working' THEN 'idle' ELSE 'working' END WHERE channel = 'lab' AND agent = 'gus'`).run();
+  await A.m.windowBounds({ left: 12, top: 8, width: 420, height: 330, windowState: 'normal' });
+  await floor.evalJs(`(() => { window.__click = null; window.__pressed = document.querySelector(${JSON.stringify(SEL)}); return true; })()`);
+  await watchCalls(A.m);
+  let gone = false;
+  await floor.press(SEL, SEL, { held: async () => {
+    flip();
+    for (let k = 0; k < 40 && !gone; k++) { await floor.evalJs('window.floorPollNow?.()'); await sleep(100); gone = await floor.evalJs('window.__pressed?.isConnected === false'); }
+    return true;
+  } });
+  await sleep(400);
+  const took = await calls(A.m);
+  ok(gone, 'the rooms were redrawn while the button was down: the label pressed is out of the page');
+  ok(took.filter((c) => c[0] === 'moveTo').length === 1 && took[0]?.[0] === 'focus',
+    'and the release on the label drawn in its place still brings the room\'s window, once', JSON.stringify({ took, click: await lastClick(floor) }));
+  flip();
+  await floor.evalJs('window.floorPollNow?.()');
+  await sleep(300);
+}
 // Larger than the screen it is brought to: made to fit it.
 const scr = await screenOf(floor);
 await A.m.windowBounds({ left: 0, top: 0, width: scr.width + 200, height: scr.height + 150 });

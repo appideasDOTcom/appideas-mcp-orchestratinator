@@ -39,6 +39,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { stat as lookAsync } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
@@ -88,6 +89,10 @@ const CANARY_DIR = join(dirname(CONFIG_FILE), 'canary');
  *  host.json, one file a config as the handoffs are (handedFileFor). */
 const RENAMED_FILE = process.env.ORCH_HOST_RENAMED
   ?? join(dirname(CONFIG_FILE), basename(CONFIG_FILE).replace(/\.json$/i, '') === 'host' ? 'renamed.json' : `${basename(CONFIG_FILE).replace(/\.json$/i, '')}.renamed.json`);
+/** What each conversation is called, kept from the one read of its whole
+ *  file (W.useTitles, OR-219), beside host.json and one file a config too. */
+const TITLES_FILE = process.env.ORCH_HOST_TITLES
+  ?? join(dirname(CONFIG_FILE), basename(CONFIG_FILE).replace(/\.json$/i, '') === 'host' ? 'titles.json' : `${basename(CONFIG_FILE).replace(/\.json$/i, '')}.titles.json`);
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
 const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-allowed.json');
@@ -434,6 +439,30 @@ class Host {
   }
 
   /**
+   * A board given as `localhost`: its addresses, looked up once at the start
+   * and kept for request() (OR-197). A name is looked up by one of Node's
+   * four file workers, for each new connection, so with those held a host
+   * went silent as soon as its open connections were spent, and its stop
+   * waited on requests that never left (measured: last heard 27 s ago after
+   * 45 s, killed at 25 s; given 127.0.0.1, neither). Every address found is
+   * kept, not the first: here that is ::1, and a board may listen on
+   * 127.0.0.1 alone. Only the requests use them: the bindings, the origin
+   * and the log keep the name as it was typed. Not found is as before.
+   */
+  findBoard() {
+    const { protocol, hostname } = new URL(this.cfg.url);
+    if (protocol !== 'http:' || hostname !== 'localhost') return;
+    lookup(hostname, { all: true }).then((found) => {
+      this.boardAt = found.map(({ address, family }) => {
+        const at = new URL(this.cfg.url);
+        at.hostname = family === 6 ? `[${address}]` : address;
+        return at.href.replace(/\/+$/, '');
+      });
+      log(`localhost is ${found.map((f) => f.address).join(' and ')}, looked up once`);
+    }).catch(() => {});
+  }
+
+  /**
    * One request to the board. A failure is thrown as one sentence naming the
    * request, the board, what failed and how long it waited (requestFailed in
    * host/log.js) — and every caller logs err.message as it always has, so
@@ -446,16 +475,23 @@ class Host {
     const url = `${this.cfg.url}${path}`;
     const started = Date.now();
     const failed = (what) => new Error(requestFailed({ method, url, what, waitedMs: Date.now() - started, limitMs: timeout }));
+    const init = {
+      method,
+      headers: { 'content-type': 'application/json', 'x-orchestratinator-key': this.cfg.token ?? '' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    };
+    const bases = this.boardAt?.length ? this.boardAt : [this.cfg.url];
     let res;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: { 'content-type': 'application/json', 'x-orchestratinator-key': this.cfg.token ?? '' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeout),
-      });
-    } catch (err) {
-      throw failed(failureOf(err));
+    for (const base of bases) {
+      try {
+        res = await fetch(`${base}${path}`, init);
+        if (base !== bases[0]) this.boardAt = [base, ...bases.filter((b) => b !== base)];
+        break;
+      } catch (err) {
+        // Not connected is nothing sent, so the next address may be asked.
+        if (err?.cause?.syscall !== 'connect' || base === bases.at(-1)) throw failed(failureOf(err));
+      }
     }
     if (!res.ok) {
       // A refusal's words ride on the error, for the one caller that acts
@@ -2367,7 +2403,7 @@ class Host {
       warn(`search: "${query}" ${how}${tail ? `: ${tail}` : ''}`);
       say({ rows: [], error: `the search ${how}${tail ? `: ${tail}` : ''}` });
     });
-    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] }));
+    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE }));
     return undefined;
   }
 
@@ -2380,7 +2416,7 @@ class Host {
   searchInWorker(query, deep, say) {
     let worker;
     try {
-      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } } });
+      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE } } });
     } catch (err) {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
@@ -3327,10 +3363,15 @@ class Host {
     // One last read of every desk's transcript, so what was written between
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
-    // relayed, and the next run joins the transcript at its end).
+    // relayed). Its place is kept as the watch keeps one (noteRead), so the
+    // next run goes on after it: without that, these words were on the floor
+    // a second time at the next start (OR-196).
     await this.workersAnswer(2000);
     try { await this.watch({ wait: true }); } catch (err) { warn(`last read of the transcripts: ${err.message}`); }
+    const snapshot = [...this.desks.values()].map((d) => [d, d.lastSessionId, d.offset]);
+    const upTo = this.pushed;
     await this.flush();
+    if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);
     // Best effort — the board reads a host whose heartbeat has stopped as
     // gone anyway (HOST_STALE_SECONDS) — but said, like every other request
     // that fails.
@@ -3460,7 +3501,9 @@ async function main() {
     if (kept) log(`${kept} attachment${kept === 1 ? '' : 's'} from before 0.19.8 kept for this host's desks to send on`);
   } catch (err) { warn(`attachments from before 0.19.8: ${err.code ?? err.message}`); }
 
+  W.useTitles(TITLES_FILE, { scan: true });
   const host = new Host(cfg);
+  host.findBoard();
   // Told where add-ons go and not able to use it: said once, here, with why
   // (seams in host/addons.js). A host that was told nothing says nothing.
   if (!host.addons.capable() && ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE'].some((k) => process.env[k])) warn(`add-ons are not offered by this host: ${host.addons.seams.why}`);

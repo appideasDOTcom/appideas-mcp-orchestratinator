@@ -517,6 +517,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     if (q.subtype === 'set_permission_mode') { mode = q.mode; ok({ mode }); out({ type: 'system', subtype: 'status', status: null, permissionMode: mode, session_id: session }); return; }
     if (q.subtype === 'get_settings') { ok({ effective: {}, sources: [], applied: { model, effort: 'medium' } }); return; }
     if (q.subtype === 'side_question') { const m = /Reply with exactly: (.*)$/s.exec(String(q.question || '')); ok({ response: m ? m[1].trim() : fallback(), synthetic: false }); return; }
+    if (q.subtype === 'generate_session_title') { ok({ title: String(q.description || '').trim().split('\n')[0].slice(0, 60) || 'Untitled' }); return; }
     if (q.subtype === 'mcp_reconnect' && !mcpServers.includes(q.serverName)) { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: `Server not found: ${q.serverName}` } }); return; }
     ok({});
     return;

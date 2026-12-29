@@ -477,6 +477,16 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
     if (q.subtype === 'get_settings') { answer({ effective: {}, sources: [], applied }); return; }
     if (q.subtype === 'set_permission_mode') { mode = q.mode; answer({ mode }); out({ type: 'system', subtype: 'status', status: null, permissionMode: mode, session_id: session }); return; }
     if (q.subtype === 'side_question') { answer({ response: 'ASIDE:' + q.question, synthetic: false }); return; }
+    // A title for the conversation (OR-219), as 2.1.358 answers it and
+    // writes it down with persist. title.flag: answered (else {}, a Claude
+    // Code that names none); title-refuse.flag: refused in words.
+    if (q.subtype === 'generate_session_title' && fs.existsSync(path.join(FIX, 'title-refuse.flag'))) { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: 'Unsupported control request subtype: generate_session_title' } }); return; }
+    if (q.subtype === 'generate_session_title' && fs.existsSync(path.join(FIX, 'title.flag'))) {
+      const title = 'Named: ' + String(q.description).slice(0, 40);
+      if (q.persist) fs.appendFileSync(transcriptFile(), JSON.stringify({ type: 'ai-title', aiTitle: title, sessionId: session }) + '\n');
+      answer({ title });
+      return;
+    }
     answer({});
     return;
   }
@@ -669,6 +679,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     const ok = (response) => out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response } });
     if (q.subtype === 'interrupt') { ok({}); if (interrupted) interrupted(); return; }
     if (q.subtype === 'side_question') { ok({ response: 'PROBE-BTW' }); return; }
+    if (q.subtype === 'generate_session_title') { ok({ title: 'Probe title' }); return; }
     if (q.subtype === 'mcp_reconnect' && q.serverName !== 'probe') { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: 'Server not found: ' + q.serverName } }); return; }
     ok({});
     return;
@@ -704,6 +715,8 @@ function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
       // Which conversations were handed to VS Code or a terminal (0.19.3),
       // kept across a restart of the host.
       ORCH_HANDED_FILE: `${FIX}/handed.json`,
+      // What each conversation is called, kept by the host (OR-219).
+      ORCH_HOST_TITLES: `${FIX}/titles.json`,
       // A message's attachments are written here (host/uploads.js), not
       // beside a host.json that does not exist.
       ORCH_HOST_UPLOADS: `${FIX}/uploads`,
@@ -826,6 +839,13 @@ const hungDesks = async (name, env) => {
   return {
     h, a, b,
     say: (agent, text) => appendFileSync(files[agent], `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`),
+    /** The same of a subagent of its, in the file of its own. */
+    sub: (agent, text) => {
+      const dir = `${files[agent].replace(/\.jsonl$/, '')}/subagents`;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${dir}/agent-q1.meta.json`, JSON.stringify({ agentType: 'Explore', description: 'A helper' }));
+      appendFileSync(`${dir}/agent-q1.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: `${name}-${text}`, isSidechain: true, agentId: 'q1', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`);
+    },
     filed: async (agent, text) => (await rows(agent)).filter((r) => r.text === text).length,
     replies: async (agent) => (await rows(agent)).filter((r) => r.role === 'assistant').length,
     /** How long the stop took, or null when the host had to be killed. */
@@ -1107,6 +1127,67 @@ try {
   const backOn = await json('/api/floor/reopen', { channel: CH, agent: 'free', session_id: SESSION_ID });
   eq([backOn.status, backOn.status === 200 ? null : (await backOn.json()).error], [200, null], 'the fixture: back on the first conversation for what follows');
   assert(!!(await heldBy('free', 'floor', SESSION_ID)), 'the fixture: on it');
+
+  // OR-219: a conversation begun on the floor had no title but its first
+  // words, and 95 of costmo's 100 History rows had not even those. The host
+  // asks Claude for one, once the first real words have an answer.
+  console.log('\n  what a conversation is called (OR-219)');
+  {
+    const titleAsks = (from) => controlsSent().slice(from).filter((c) => c.subtype === 'generate_session_title');
+    const keptTitles = () => { try { return JSON.parse(readFileSync(`${FIX}/titles.json`, 'utf8')).sessions ?? {}; } catch { return {}; } };
+    const listed = (id) => JSON.parse(execFileSync(process.execPath, ['host/history.js'], {
+      input: JSON.stringify({ op: 'recent', desks: [{ channel: CH, agent: 'free', cwd: REPO }], titles: `${FIX}/titles.json` }),
+      env: { ...process.env, HOME, ORCH_HOST_CLAUDE: `${FIX}/claude` }, encoding: 'utf8',
+    })).rows.find((r) => r.id === id) ?? null;
+    const fresh = async (id) => { nextFreshId(id); await chat('free', '/clear'); return heldBy('free', 'floor', id, 10000); };
+    const said = async (words) => { const m = await lastId(); await chat('free', words); return until(async () => (await newRows(m)).find((r) => r.role === 'assistant' && r.text === `ECHO:${words}`) ?? null, 10000); };
+    writeFileSync(`${FIX}/title.flag`, '');
+    const T1 = '44444444-aaaa-4444-4444-555555555555';
+    assert(!!(await fresh(T1)), 'the fixture: a new conversation');
+    let tmark = controlsSent().length;
+    assert(!!(await said('continue')), 'the fixture: a bare "continue" is answered');
+    await sleep(1500);
+    eq(titleAsks(tmark).length, 0, 'a bare "continue" is not what a conversation is about: no title is asked for');
+    assert(!!(await said('Plan the title rows')), 'the fixture: the first real words are answered');
+    const asked = await until(() => titleAsks(tmark)[0] ?? null, 8000);
+    eq([asked?.description, asked?.persist], ['Plan the title rows', true], 'once the first real words are answered, Claude is asked for a title from them, to be written into the conversation');
+    assert(await until(() => (keptTitles()[T1]?.ai === 'Named: Plan the title rows' ? true : null), 8000), 'and the host keeps what it answered');
+    eq([listed(T1)?.title, listed(T1)?.title_source], ['Named: Plan the title rows', 'ai'], 'History and the desk\'s list call the conversation that');
+    assert(!!(await said('A second message, about something else')), 'the fixture: more real words');
+    await sleep(1500);
+    eq(titleAsks(tmark).length, 1, 'asked once for a conversation, whatever is said in it afterwards');
+
+    // A conversation the person named: the name can sit anywhere in the file.
+    const T2 = '55555555-aaaa-4444-4444-555555555555';
+    assert(!!(await fresh(T2)), 'the fixture: another new conversation');
+    assert(!!(await said('continue')), 'the fixture: begun, with no real words yet');
+    const pad = (n) => JSON.stringify({ type: 'user', uuid: `pad-${n}`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'pad', content: 'p'.repeat(n) }] } });
+    appendFileSync(transcriptOf(REPO, T2), `${pad(100_000)}\n${JSON.stringify({ type: 'custom-title', customTitle: 'Named by hand', sessionId: T2 })}\n${pad(400_000)}\n`);
+    tmark = controlsSent().length;
+    assert(!!(await said('Real words in a named conversation')), 'the fixture: real words in it');
+    await sleep(1500);
+    eq([titleAsks(tmark).length, listed(T2)?.title, listed(T2)?.title_source], [0, 'Named by hand', 'custom'], 'a conversation the person named is not asked about, and keeps its name: found past what the list\'s two reads cover');
+
+    // A Claude Code that refuses the request (an older one): nothing is said.
+    const T3 = '66666666-aaaa-4444-4444-555555555555';
+    writeFileSync(`${FIX}/title-refuse.flag`, '');
+    assert(!!(await fresh(T3)), 'the fixture: a third new conversation');
+    tmark = controlsSent().length;
+    const before = await lastId();
+    assert(!!(await said('Words a title is refused for')), 'the fixture: real words, answered');
+    assert(!!(await until(() => titleAsks(tmark)[0] ?? null, 8000)), 'the fixture: the title was asked for, and refused');
+    assert(!!(await said('And a second message')), 'the fixture: the desk goes on');
+    await sleep(1500);
+    const after = (await newRows(before)).filter((r) => r.role === 'error' || (r.tool_name === 'host' && /title|unsupported/i.test(r.text ?? '')));
+    const desk = deskOf(await floor(), 'free');
+    eq([after.map((r) => r.text), desk?.error ?? null, titleAsks(tmark).length, listed(T3)?.title, listed(T3)?.title_source], [[], null, 1, 'Words a title is refused for', 'prompt'],
+      'a refusal shows nothing on the desk, is not asked again, and leaves the conversation called by its first real words');
+    rmSync(`${FIX}/title.flag`, { force: true });
+    rmSync(`${FIX}/title-refuse.flag`, { force: true });
+    const home = await json('/api/floor/reopen', { channel: CH, agent: 'free', session_id: SESSION_ID });
+    eq(home.status, 200, 'the fixture: back on the first conversation for what follows');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID)), 'the fixture: on it');
+  }
 
   // And by itself: a desk whose agent had a session on this board, and has
   // none now (as after the desktop app restarts its board), is reconnected
@@ -4975,6 +5056,32 @@ process.exit(1);
     eq((await rows()).filter((r) => r.text === 'SAID-ONCE').length, 1, 'what was written just before the stop is filed, and once');
   }
 
+  /* ── the start after a quit (OR-196) ─────────────────────────────────────────
+   * What only the stop's own last read picked up was on the floor, and its
+   * place was not kept, so the next start read it again. */
+  console.log('\n  what was said just before a quit, at the next start');
+  {
+    const q = await hungDesks('quit', {});
+    q.say(q.a, 'QUIT-EARLIER');
+    q.sub(q.a, 'QUIT-SUB-EARLIER');
+    assert(await until(async () => ((await q.filed(q.a, 'QUIT-EARLIER')) + (await q.filed(q.a, 'QUIT-SUB-EARLIER')) === 2 ? true : null), 8000), 'the fixture: a line of the agent\'s and one of its subagent\'s are filed');
+    await sleep(1500);   // and their places kept
+    q.say(q.a, 'QUIT-LAST');
+    q.sub(q.a, 'QUIT-SUB-LAST');
+    await q.stop();
+    const said = async () => [await q.filed(q.a, 'QUIT-EARLIER'), await q.filed(q.a, 'QUIT-SUB-EARLIER'), await q.filed(q.a, 'QUIT-LAST'), await q.filed(q.a, 'QUIT-SUB-LAST')];
+    eq(await said(), [1, 1, 1, 1], 'the last words are filed by the stop, once');
+    const again = startHost('host-test-quit', { ORCH_HOST_ROOTS: `${FIX}/quit-root` });
+    assert(await until(async () => (/quit-1/.test(again.log) && deskOf(await floor(), q.a)?.hosted?.live ? true : null), 20000), 'the fixture: the host is started again');
+    await sleep(1500);
+    q.say(q.a, 'QUIT-NEXT');
+    assert(await until(async () => ((await q.filed(q.a, 'QUIT-NEXT')) ? true : null), 8000), 'the fixture: what is said after it is filed');
+    eq([...await said(), await q.filed(q.a, 'QUIT-NEXT')], [1, 1, 1, 1, 1], 'and after the next start each is still there once');
+    const gone = new Promise((res) => again.once('exit', res));
+    again.kill('SIGTERM');
+    await gone;
+  }
+
   /* ── a read that never comes back (0.20.5) ───────────────────────────────────
    * costmo's Mac, 2026-12-28: one round of reading never ended, every later
    * round waited behind it, and nothing any desk there wrote reached the
@@ -5018,19 +5125,28 @@ if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
     if (!existsSync(flag)) return;
     clearInterval(t);
     if (process.platform === 'win32') { for (let i = 0; i < 4; i++) pbkdf2('a', 'b', 2e9, 64, 'sha512', () => {}); return; }
-    execFileSync('mkfifo', [flag + '.pipe']);
-    for (let i = 0; i < 4; i++) fs.open(flag + '.pipe', 'r', () => {});
+    const pipe = flag + '.' + process.pid;
+    execFileSync('mkfifo', [pipe]);
+    for (let i = 0; i < 4; i++) fs.open(pipe, 'r', () => {});
   }, 50);
   t.unref();
 }
 `);
-    // The board by its number, as the desktop app gives it to its host: a
-    // name (`localhost`) is looked up by a file worker too, for each new
-    // connection, and a host given one is not cured of this.
-    const h2 = await hungDesks('held4', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '1500' });
+    // The board by its number, as the desktop app gives it to its host, and
+    // beside it a host given the name (OR-197): a name is looked up by a file
+    // worker, for each new connection. That one's board listens on 127.0.0.1
+    // alone, where `localhost` may be ::1 first.
+    const open = new Set();
+    const door = net.createServer((c) => { const to = net.connect(PORT, '127.0.0.1'); open.add(c); c.on('close', () => open.delete(c)); c.pipe(to).pipe(c); for (const s of [c, to]) s.on('error', () => { c.destroy(); to.destroy(); }); });
+    await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
+    const held = { NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '1500' };
+    const [h2, named] = await Promise.all([hungDesks('held4', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), ...held }), hungDesks('named', { ORCH_URL: `http://localhost:${door.address().port}`, ...held })]);
     const { h, a, b, say, filed } = h2;
     writeFileSync(`${FIX}/hold-now`, '');
     await sleep(1000);
+    // Its open connections would carry it for a while, so they end here.
+    const cutAt = Date.now();
+    for (const c of open) c.destroy();
     say(a, 'HELD-ONE');
     say(b, 'HELD-TWO');
     assert(await until(async () => ((await filed(a, 'HELD-ONE')) === 1 && (await filed(b, 'HELD-TWO')) === 1 ? true : null), 8000), "every desk's turn reaches the floor", h.log.slice(-600));
@@ -5044,8 +5160,17 @@ if (/host[\\\\/]index\\.js$/.test(process.argv[1] ?? '')) {
     const took = await h2.stop();
     assert(took !== null, `the host still stops (${took} ms)`, h.log.slice(-600));
     eq(await filed(b, 'HELD-LAST'), 1, 'and what was written just before the stop is filed');
+    await sleep(Math.max(0, 15000 - (Date.now() - cutAt)));
+    const { default: Database } = await import('better-sqlite3');
+    const board = new Database(DB_PATH, { readonly: true });
+    const heard = board.prepare("SELECT CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', last_seen) AS INTEGER) AS s FROM hosts WHERE host_id = 'host-test-named'").get()?.s;
+    board.close();
+    assert(heard <= 5, `a host whose board is given as localhost is still heard with its workers held, its open connections gone (last ${heard} s ago)`, named.h.log.slice(-600));
+    const tookNamed = await named.stop();
+    assert(tookNamed !== null && tookNamed < 10000, `and it stops in its usual time (${tookNamed} ms)`, named.h.log.slice(-600));
+    door.close();
     // Held since the last heartbeat, so only the stop itself can find it out: a process whose workers are held does not leave by itself.
-    rmSync(`${FIX}/hold-now`); rmSync(`${FIX}/hold-now.pipe`, { force: true });
+    rmSync(`${FIX}/hold-now`);
     const h3 = await hungDesks('held5', { ORCH_URL: HOST.replace('localhost', '127.0.0.1'), NODE_OPTIONS: `--import ${pathToFileURL(`${FIX}/hold-workers.mjs`).href}`, ORCH_HOST_HEARTBEAT_MS: '600000' });
     writeFileSync(`${FIX}/hold-now`, '');
     await sleep(1000);

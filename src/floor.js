@@ -2566,7 +2566,7 @@ function sessionRow(r) {
   return {
     id,
     title: s(r.title),
-    title_source: ['custom', 'ai', 'prompt'].includes(r.title_source) ? r.title_source : null,
+    title_source: ['custom', 'ai', 'prompt', 'reply'].includes(r.title_source) ? r.title_source : null,
     first_prompt: s(r.first_prompt),
     started_at: s(r.started_at),
     branch: s(r.branch),

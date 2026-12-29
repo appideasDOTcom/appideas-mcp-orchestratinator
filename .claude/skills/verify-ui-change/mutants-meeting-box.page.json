@@ -1,5 +1,11 @@
 [
  [
+  "a press on In a meeting that the rooms are redrawn under is lost",
+  "src/ui/floor.js",
+  "if (!d || e.button !== 0 || !ui.on || d.node.isConnected) return;",
+  "return;"
+ ],
+ [
   "the window's first word does not name the room for the rest of its click's desks",
   "src/ui/floor.js",
   "if (batch && msg.meeting) for (const o of ui.outs.values()) if (o.batch === batch && o.meeting === 'new') o.meeting = msg.meeting;",
