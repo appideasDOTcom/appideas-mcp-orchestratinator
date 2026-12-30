@@ -14,7 +14,7 @@
  [
   "a room sends the words without the files",
   "src/ui/floor.js",
-  "        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}) });",
-  "        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text });"
+  "agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}), ...(key ? { key } : {}) });",
+  "agent: e.agent, text: s.text, ...(key ? { key } : {}) });"
  ]
 ]

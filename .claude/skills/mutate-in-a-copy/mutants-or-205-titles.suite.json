@@ -215,5 +215,26 @@
   "host/history.js",
   "  if (typeof ask.titles === 'string' && ask.titles) W.useTitles(ask.titles);\n",
   ""
+ ],
+ [
+  "a stopped conversation's words outlive /clear",
+  "host",
+  "host/desk.js",
+  "proc.on('reset', () => { this.sessionId = null; this.titleWords = null; });",
+  "proc.on('reset', () => { this.sessionId = null; });"
+ ],
+ [
+  "a stopped conversation's words outlive New session",
+  "host",
+  "host/desk.js",
+  "      this.titleWords = null;   // the conversation's, and the next start may be on another\n",
+  ""
+ ],
+ [
+  "a title's words are kept only after the send",
+  "host",
+  "host/desk.js",
+  "    this.titleWords ??= W.realWords(text);\n    let r = await proc.send(plan.text, { before: notes });\n",
+  "    let r = await proc.send(plan.text, { before: notes });\n    if (r.ok) this.titleWords ??= W.realWords(text);\n"
  ]
 ]

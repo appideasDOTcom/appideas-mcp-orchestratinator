@@ -452,7 +452,7 @@ export class Desk {
     });
     // /clear: the conversation it names is not the session's id; the init
     // right after it is, and that moves the desk (agent.js, readRecord).
-    proc.on('reset', () => { this.sessionId = null; });
+    proc.on('reset', () => { this.sessionId = null; this.titleWords = null; });
     proc.on('status', (m) => {
       this.noteMode(proc, m.mode);
       if (m.status === 'compacting') this.host.emit({ type: 'receipt', channel: this.channel, agent: this.agent, command: 'compact', said: 'compacting', text: '/compact', session_id: this.sessionId, compacting: true }, true);
@@ -515,6 +515,7 @@ export class Desk {
       this.proc = null;
       this.host.notePids?.();
       this.sessionId = null;
+      this.titleWords = null;   // the conversation's, and the next start may be on another
       for (const [id, ask] of this.asks) { this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true); this.tell('ask.closed', ask); }
       this.asks.clear();
       // Its turn is over with it. Said now, after its asks are gone (an idle
@@ -752,6 +753,10 @@ export class Desk {
     }
     let proc = this.proc;
     let wasWorking = proc.working;
+    // Kept before the send: a short turn's end can be read with the message's
+    // own echo, before this goes on (nameIt).
+    const owed = this.titleWords;
+    this.titleWords ??= W.realWords(text);
     let r = await proc.send(plan.text, { before: notes });
     // Its Claude Code ended before it took the message (0.19.3, QA's 0.18.6
     // review): it was running when the message came, so it was written in
@@ -774,14 +779,15 @@ export class Desk {
         log(`${this.label}: its Claude Code ended before it took a message, so the host started it again and sent the message once more`);
         proc = this.proc;
         wasWorking = proc.working;
+        this.titleWords ??= W.realWords(text);
         r = await proc.send(plan.text, { before: notes });
       }
     }
     if (!r.ok) {
+      this.titleWords = proc.exited ? null : owed;
       this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName, ...unsaid }, true);
       return r;
     }
-    this.titleWords ??= W.realWords(text);
     // Held behind a prompt (agent.js send, F17): said as queued at once, and
     // said again only if Claude Code never takes it after the answer. Not
     // awaited, so the host's line is not held by a question nobody answers.

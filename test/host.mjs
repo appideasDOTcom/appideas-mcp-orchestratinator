@@ -422,7 +422,15 @@ const record = (o) => fs.appendFileSync(transcriptFile(), JSON.stringify({ uuid:
 const said = (text) => record({ type: 'user', message: { role: 'user', content: text } });
 const reply = (text, extra = {}) => record({ type: 'assistant', ...extra, message: { role: 'assistant', content: [{ type: 'text', text }] } });
 
-const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+// one-write.flag: what it says in one go is written in one go, so the host
+// reads a short turn's end together with the message's own echo.
+let held = '';
+const out = (o) => {
+  const line = JSON.stringify(o) + '\n';
+  if (!held && !fs.existsSync(path.join(FIX, 'one-write.flag'))) { process.stdout.write(line); return; }
+  if (!held) setImmediate(() => { const all = held; held = ''; process.stdout.write(all); });
+  held += line;
+};
 // The mode it runs in, as 2.1.331 does: the flag's, else default. With
 // no-auto.flag, auto is not available to it, and asked for auto it runs
 // default and says so in a status record at once (measured with auto
@@ -819,9 +827,10 @@ const heldBy = (agent, held, sid = undefined, ms = 20000, ch = CH) => until(asyn
 // Waits on the things themselves (QA, msg 4130): a Claude Code just (re)started
 // may not be in ps yet, so the processes are waited for before the signal,
 // and their going before the held-by-nobody wait.
-const quitByHand = async (dir = REPO, agent = 'free', ch = CH) => {
+const signalled = (procs) => { for (const s of procs) { try { process.kill(s.pid, 'SIGTERM'); } catch { /* gone */ } } };
+const quitByHand = async (dir = REPO, agent = 'free', ch = CH, end = signalled) => {
   const procs = await until(() => { const p = procsIn(dir); return p.length ? p : null; }, 8000) ?? [];
-  for (const s of procs) { try { process.kill(s.pid, 'SIGTERM'); } catch { /* gone */ } }
+  await end(procs);
   await until(() => (procs.every((s) => { try { process.kill(s.pid, 0); return false; } catch { return true; } }) ? true : null), 8000);
   return heldBy(agent, null, undefined, 8000, ch);
 };
@@ -1217,6 +1226,50 @@ try {
       eq(titleAsks(tmark).length, 1, 'the fixture: no second title');
     }
 
+    // Words left unanswered (the person pressed stop) are their own
+    // conversation's: the next one was named after them, by /clear and by New
+    // session, and the name written into it (core-windows, 2026-12-30).
+    {
+      const stopped = async (words) => {
+        await chat('free', words);
+        assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 10000), 'the fixture: first words, being answered');
+        await sleep(800);
+        await json('/api/floor/interrupt', { channel: CH, agent: 'free' });
+        assert(await until(async () => (deskOf(await floor(), 'free')?.working ? null : true), 10000), 'the fixture: the person presses stop');
+      };
+      const askedFrom = async () => (await until(() => titleAsks(tmark)[0] ?? null, 8000))?.description;
+      const TA = '7b7b7b7b-aaaa-4444-4444-555555555555', TB = '7c7c7c7c-aaaa-4444-4444-555555555555';
+      assert(!!(await fresh(TA)), 'the fixture: a new conversation');
+      tmark = controlsSent().length;
+      await stopped('SLOW 20000');
+      assert(!!(await fresh(TB)) && !!(await said('Quite another subject')), 'the fixture: /clear, and words in the new conversation, answered');
+      eq(await askedFrom(), 'Quite another subject', 'after a stop and /clear, a conversation is named from its own words, not from the one before it');
+      assert(await until(() => (listed(TB)?.title === 'Named: Quite another subject' ? true : null), 8000), 'and History calls it that');
+      const TC = '7d7d7d7d-aaaa-4444-4444-555555555555', TD = '7e7e7e7e-aaaa-4444-4444-555555555555';
+      assert(!!(await fresh(TC)), 'the fixture: a new conversation');
+      tmark = controlsSent().length;
+      await stopped('SLOW 21000');
+      nextFreshId(TD);
+      await json('/api/floor/desks/new', { channel: CH, agents: ['free'] });
+      assert(!!(await heldBy('free', 'floor', TD, 15000)) && !!(await said('A third subject')), 'the fixture: New session, and words in it, answered');
+      eq(await askedFrom(), 'A third subject', 'and the same after New session');
+      const TE = '7f7f7f7f-aaaa-4444-4444-555555555555';
+      assert(!!(await fresh(TE)), 'the fixture: a new conversation');
+      tmark = controlsSent().length;
+      await stopped('SLOW 22000');
+      assert(!!(await said('Go on with it differently')), 'the fixture: more words in the same one, answered');
+      eq(await askedFrom(), 'SLOW 22000', 'in the same conversation the first words are still what names it');
+      // The turn's end read together with the message's echo: the words were
+      // kept only after it, and the title waited for the next answer.
+      const TF = '7a7a7a7a-aaaa-4444-4444-555555555555';
+      assert(!!(await fresh(TF)), 'the fixture: a new conversation');
+      tmark = controlsSent().length;
+      writeFileSync(`${FIX}/one-write.flag`, '');
+      assert(!!(await said('Answered in one go')), 'the fixture: words answered in one write');
+      eq(await askedFrom(), 'Answered in one go', 'an answer that comes with the message\'s own echo still names the conversation');
+      rmSync(`${FIX}/one-write.flag`, { force: true });
+    }
+
     // A conversation the person named: the name can sit anywhere in the file.
     const T2 = '55555555-aaaa-4444-4444-555555555555';
     assert(!!(await fresh(T2)), 'the fixture: another new conversation');
@@ -1561,11 +1614,19 @@ try {
     assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the losses') ? true : null), 15000), 'and the next message, with nothing lost, is answered');
   }
 
+  // Code 0 on every system. Windows has no SIGTERM: a process ended from
+  // outside gives code 1 there, and the quit was itself the first quick end.
+  // Its row is waited for: filed late, the L4 rows read it as their own BYE.
+  const endsClean = async () => {
+    const at = await lastId();
+    await chat('free', 'BYE');
+    await until(async () => ((await newRows(at)).some((r) => r.text === 'BYE') ? true : null), 10000);
+  };
   // A Claude Code that ends within seconds of every start (QA's 0.17.1 owed
   // item, 0.17.6): the first end is the quiet line; the second in a row
   // stands as an error, because the next message does not start it again.
   {
-    await quitByHand();
+    await quitByHand(REPO, 'free', CH, endsClean);
     writeFileSync(join(FIX, 'die-at-start.flag'), '1');
     mark = await lastId();
     argvAt = argvLog().length;
@@ -1598,7 +1659,7 @@ try {
   // QA's L4 on #79: an end on purpose (a /exit, code 0) between two quick
   // ends is not a crash, so the two are not "in a row".
   {
-    await quitByHand();
+    await quitByHand(REPO, 'free', CH, endsClean);
     writeFileSync(join(FIX, 'die-at-start.flag'), '1');
     mark = await lastId();
     await chat('free', 'a quick end');
