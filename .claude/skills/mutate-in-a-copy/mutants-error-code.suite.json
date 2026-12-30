@@ -45,15 +45,15 @@
     "task 414: a turn starting leaves the error standing",
     "floor",
     "src/floor.js",
-    "      if (s === 'working') {\n        store.clearDeskError(channel, agent);\n",
-    "      if (s === 'working') {\n"
+    "        store.clearDeskError(channel, agent, { keepLimit: limitAhead(store, channel, agent) });\n",
+    ""
   ],
   [
     "task 414: a turn ending clears the error too",
     "floor",
     "src/floor.js",
-    "      if (s === 'working') {\n        store.clearDeskError(channel, agent);\n",
-    "      store.clearDeskError(channel, agent);\n      if (s === 'working') {\n"
+    "      if (s === 'working') {\n        // The error, and its reset too unless that is still ahead (limitAhead).\n        store.clearDeskError(channel, agent, { keepLimit: limitAhead(store, channel, agent) });\n",
+    "      store.clearDeskError(channel, agent, { keepLimit: limitAhead(store, channel, agent) });\n      if (s === 'working') {\n"
   ],
   [
     "rule 2026-12-01: a Claude Code that ended is an error again",

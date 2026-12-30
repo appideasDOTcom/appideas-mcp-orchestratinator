@@ -122,8 +122,8 @@
   "B: the lead's mail is said to a member that is asking",
   "floor",
   "src/floor.js",
-  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)",
-  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)",
+  "        if (check.error || signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)"
  ],
  [
   "B: no lead says nothing of a question already sent",

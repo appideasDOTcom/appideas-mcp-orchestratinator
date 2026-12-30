@@ -53,6 +53,19 @@ const openMeetingsWin = async (floor) => {
 const pastRowOf = (id) => `[...document.querySelectorAll('.lw-mrow.past')].find((r) => r.querySelector('[data-id="${id}"]'))`;
 const text = (page, sel) => page.evalJs(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? null`);
 const parts = (page) => page.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part')].map((n) => n.dataset.forAgent))`).then(JSON.parse);
+// A desk the room has just let go is free to be taken in again. The floor's
+// window is handed its lock as the room releases it and gives it straight
+// back (watchOut, src/ui/floor.js), and until it has, Add is refused: "in a
+// window already". A person's next click comes long after that. The check's
+// came about 8 ms after, and with the Remove and the Add made in one task it
+// is refused every time (measured in 0.20.7's release round).
+const lockFree = async (page, agent) => {
+  for (let i = 0; i < 40; i++) {
+    if (await page.evalJs(`navigator.locks.query().then((q) => ![...q.held, ...q.pending].some((l) => l.name.endsWith('|${agent}')))`)) return true;
+    await sleep(20);
+  }
+  return false;
+};
 const say = async (page, words) => {
   await page.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = ${JSON.stringify(words)}; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   await page.click('#floor-panel [data-act="send"]');
@@ -610,6 +623,7 @@ await m.waitFor(`document.querySelectorAll('.m-part').length === 1`, { timeout: 
 ok(await lit() === '["bo"]' && await allOn() && /Everyone in the room hears this/.test(await text(m, '.p-hint')),
   'Ed removed, Bo is the whole room, and the room says everyone hears', `${await lit()} | ${await text(m, '.p-hint')}`);
 await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {});
+await lockFree(m, 'ed');
 await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
 await m.waitFor(`document.querySelectorAll('.m-part').length === 2`, { timeout: 5000 }).catch(() => {});
 ok(await lit() === '["bo","ed"]' && await allOn(), 'and means it: Ed, added next, is lit with Bo — the choice was everyone, not a list of one', await lit());
@@ -624,15 +638,20 @@ ok(msg && /you → everyone \(Bo, Ed\)/i.test(msg.who), 'so the next message goe
   await sleep(700);
   await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]');
   await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 900, every: 20 }).catch(() => {});
+  await lockFree(m, 'ed');
   await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return window.__saves; })()`).then((n) => ok(n === 0, 'the fixture: Ed is added back before the board has heard he was taken out', String(n)));
-  await sleep(3500);
+  // Saves go one at a time (0.20.5), each held a second here, so the one that
+  // says Ed is back is the second: waited for, and then the record it makes.
+  await m.waitFor('window.__saves >= 2', { timeout: 10000 }).catch(() => {});
+  for (let i = 0; i < 40 && await inRecord() !== '["bo","ed"]'; i++) await sleep(100);
   ok(await m.evalJs(`(() => { window.fetch = window.__fetch; return window.__saves; })()`) >= 1, 'the fixture: and it was told since');
-  ok(JSON.stringify(await parts(m)) === '["bo","ed"]' && await inRecord() === '["bo","ed"]', 'taken out and added straight back, Ed is in the room and in the record Resume reads', JSON.stringify([await parts(m), await inRecord()]));
+  ok(JSON.stringify(await parts(m)) === '["bo","ed"]' && await inRecord() === '["bo","ed"]', 'taken out and added straight back, Ed is in the room and in the record Resume reads', JSON.stringify([await parts(m), await inRecord(), await m.evalJs(`[...document.querySelectorAll('.m-note')].pop()?.innerText ?? null`)]));
   // The board hears that he was taken out, and its answer is lost.
   await m.evalJs(`(() => { const f = window.fetch; window.__fetch = f; window.__lost = 0; window.fetch = (u, o) => (/meeting\\/participants/.test(String(u?.url ?? u)) && !window.__lost++ ? f(u, o).then(() => new Promise((r) => setTimeout(r, 1500))).then(() => { throw new TypeError('Failed to fetch'); }) : f(u, o)); return 1; })()`);
   await sleep(700);
   await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]');
   await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 900, every: 20 }).catch(() => {});
+  await lockFree(m, 'ed');
   await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
   await sleep(500);
   const heard = await inRecord();
@@ -645,7 +664,7 @@ ok(msg && /you → everyone \(Bo, Ed\)/i.test(msg.who), 'so the next message goe
   const without = await inRecord();
   await m.evalJs(`(() => { const f = window.fetch; window.__fetch = f; window.__asked = 0; window.__let = 1; window.fetch = (u, o) => (/meeting\\/participants/.test(String(u?.url ?? u)) && window.__asked++ < window.__let ? Promise.reject(new TypeError('Failed to fetch')) : f(u, o)); return 1; })()`);
   const takeEd = () => m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
-  const offers = () => m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {});
+  const offers = () => m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {}).then(() => lockFree(m, 'ed'));
   await offers(); await takeEd(); await sleep(1500);
   ok(without === '["bo"]' && await inRecord() === '["bo","ed"]', 'Ed taken in and the save lost: he is in the record by the next one', JSON.stringify([without, await inRecord()]));
   await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]'); await sleep(1500);

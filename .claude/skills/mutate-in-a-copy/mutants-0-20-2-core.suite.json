@@ -70,17 +70,10 @@
     "text: autoText(v.send)"
   ],
   [
-    "the board does not remember which reset it restarted for",
-    "autopilot",
-    "src/floor.js",
-    "          if (v.send.limit) limitDone.set(k, v.send.limit);\n",
-    ""
-  ],
-  [
     "the board does not tell the rule which reset it restarted for",
     "autopilot",
     "src/floor.js",
-    "limitDone: limitDone.get(k) ?? null, nowMs: now",
+    "limitDone: r.limit_done_ms ?? null, nowMs: now",
     "nowMs: now"
   ],
   [
@@ -115,7 +108,7 @@
     "a turn that starts leaves the reset on an ended conversation",
     "autopilot",
     "src/db.js",
-    "{ q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes;",
+    "{ if (!keepLimit) q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes;",
     "{ const n = q.clearDeskError.run({ channel, agent }).changes;"
   ],
   [
@@ -129,8 +122,8 @@
     "a conversation resumed loses its limit's reset",
     "autopilot",
     "src/floor.js",
-    "store.clearAwaiting(sessionId, { keepLimit: starting });",
-    "store.clearAwaiting(sessionId);"
+    "store.clearAwaiting(sessionId, { keepLimit: starting || (event === 'UserPromptSubmit' && limitAhead(store, channel, agent)) });",
+    "store.clearAwaiting(sessionId, { keepLimit: event === 'UserPromptSubmit' && limitAhead(store, channel, agent) });"
   ],
   [
     "the store keeps no reset beside the error",
@@ -248,8 +241,8 @@
     "an agent that stood on a limit is never started for its mail again",
     "autopilot",
     "src/floor.js",
-    "store.deskLimits().filter((l) => now < Date.parse(l.awaiting_until) + LIMIT_GRACE_MS)",
-    "store.deskLimits()"
+    "(store.deskLimits?.() ?? []).filter((l) => nowMs < Date.parse(l.awaiting_until) + LIMIT_GRACE_MS)",
+    "(store.deskLimits?.() ?? [])"
   ],
   [
     "the board finds no desk on a limit",
@@ -283,7 +276,7 @@
     "the failure's own hook drops the reset the transcript gave",
     "autopilot",
     "src/db.js",
-    "CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END",
+    "CASE WHEN @until IS NULL AND @kind = 'error' THEN awaiting_until ELSE @until END",
     "@until"
   ],
   [
@@ -325,8 +318,8 @@
     "a prompt in an editor ends the desk's limit",
     "autopilot",
     "src/floor.js",
-    "store.clearAwaiting(sessionId, { keepLimit: starting });",
-    "{ store.clearAwaiting(sessionId, { keepLimit: starting }); if (!starting) store.clearDeskLimit(channel, agent); }"
+    "store.clearAwaiting(sessionId, { keepLimit: starting || (event === 'UserPromptSubmit' && limitAhead(store, channel, agent)) });",
+    "{ store.clearAwaiting(sessionId, { keepLimit: starting || (event === 'UserPromptSubmit' && limitAhead(store, channel, agent)) }); if (!starting) store.clearDeskLimit(channel, agent); }"
   ],
   [
     "a connector signals another program (the guard as it was at 92adb6f)",

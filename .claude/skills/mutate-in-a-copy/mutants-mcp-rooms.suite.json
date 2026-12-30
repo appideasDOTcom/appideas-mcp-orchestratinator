@@ -73,8 +73,8 @@
   "notices: sent to a window that is asking",
   "floor",
   "src/floor.js",
-  "      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only",
-  "      if (check.error || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only"
+  "lead !== n.agent) continue;\n        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;",
+  "lead !== n.agent) continue;\n        if (check.error || signedOutWhy(check.hosted) || limited.has(k)) continue;"
  ],
  [
   "notices: a new room is not swept at once",

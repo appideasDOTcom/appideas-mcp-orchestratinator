@@ -1669,7 +1669,7 @@
   "0.20 one screen: a-large-window-refused",
   "addons",
   "src/server.js",
-  "  if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);\n",
+  "  if (req.path === HOST_EVENTS_PATH && !req.relay && auth.mayIngest(req)) return jsonEvents(req, res, next);\n",
   ""
  ],
  [
