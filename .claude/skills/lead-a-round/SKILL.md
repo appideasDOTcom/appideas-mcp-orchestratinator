@@ -81,6 +81,13 @@ agents, no PR until the end. What it added to the order above:
 - **The Lead moves the cards**: In Progress when the lane starts, Needs QA
   when it is built and tested in the tree. When all are there, costmo opens
   the QA session, and the PRs belong to that.
+- **First ask of each card: will a real customer meet this soon?** If not, say
+  so in one line and leave it out. costmo on this epic, the day it was
+  reviewed: "we're spending A LOT of time, energy, and tokens compensating
+  for far edge cases that don't actually happen in real life while we've had
+  zero orders." Search the cards and memory for an earlier answer before any
+  question goes to costmo, too: the Stripe webhook one had been answered many
+  times.
 - **Read every card against today's code before a lane gets it.** Of seven,
   OR-12 named the wrong people as affected and OR-173 said no buyer was: it
   held a real fault, refunds and disputes that never found their order. Put
@@ -93,7 +100,8 @@ agents, no PR until the end. What it added to the order above:
   found rows nobody had run there.
 - **Ask what happens later in time before you ask costmo.** "A lost dispute
   stops the charges" was ruled, then had to be asked again for a dispute lost
-  after the next month was paid. For money, put these to the lane first: a
+  after the next month was paid. For money, when the card is worth doing at
+  all, put these to the lane first: a
   part of it, an earlier month, a later month already paid, the hour before a
   renewal is charged, the same event twice, and Resume afterwards.
 - **What costmo does on production is one short command, after the upload.** A
@@ -685,6 +693,30 @@ right, in the order to do it:
   stops were that agent asking, rightly.
 - **Say little.** He had said "prove it or do not talk to me". One question at
   the end of all lanes, and a report that names what is not proven.
+
+## What 0.20.6 added (2026-12-28 and 12-29, an epic's release, four PRs, five agents)
+
+costmo at the end: "I feel that the Jira workflow got us through this more
+clearly than our previous processes." An epic is now the usual brief. The four
+PRs passed with no fix round, and everything was live 13 minutes after the
+merges were read back. What did that:
+
+- **The desktop pins core's PR head, not the merge commit it will get.** The
+  two have the same tree (`git diff --quiet <head> <merge>`), so the suites,
+  the signed Mac build and the rehearsals are all done before the merge, on
+  the bytes that ship. If core's head moves, the desktop hears it at once.
+- **The yes for production is asked once, early**: "when QA posts PASS and you
+  have merged, may the developers run their own steps?" Each lane then waits
+  only for "merged and tagged".
+- **"Merged and tagged, all four" was three.** The desktop's tag was missing.
+  Read every tag back from GitHub before a lane publishes.
+- **A repository that carries only the version** is not run twice: QA's full
+  chain and release pages stand for the developer's too.
+- **Before costmo updates the app, everyone stops and says "idle"**: the
+  update restarts the board and every agent on that computer.
+- **"A finding is fixed in the round, never filed" is for faults a customer
+  would meet.** A rare one is left out in one line (costmo's ruling, under
+  "When costmo hands you an epic").
 
 ## The day it ships
 

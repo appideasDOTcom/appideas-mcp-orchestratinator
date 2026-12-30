@@ -1,0 +1,93 @@
+[
+ [
+  "OR-222: a room's notice is sent as a turn of its own to a host that says `before`",
+  "floor",
+  "src/floor.js",
+  "        if (check.hosted && rides(check.hosted.host_id) && lead !== n.agent) continue;\n",
+  ""
+ ],
+ [
+  "OR-222: a message carries no notice",
+  "floor",
+  "src/floor.js",
+  "        if (out.length) p = { ...p, before: out, before_was: was };",
+  ""
+ ],
+ [
+  "OR-222: a command carries the notice",
+  "floor",
+  "src/floor.js",
+  "if (store.hostTakesBefore?.(hostId) === true && typeof p?.text === 'string' && !commandOf(p.text)) {",
+  "if (store.hostTakesBefore?.(hostId) === true && typeof p?.text === 'string') {"
+ ],
+ [
+  "OR-222: a host from before `before` is sent nothing when a desk enters a room",
+  "floor",
+  "src/floor.js",
+  "    const rides = (hostId) => store.hostTakesBefore?.(hostId) === true;",
+  "    const rides = () => true;"
+ ],
+ [
+  "OR-222: a registration's `before` is not written down",
+  "floor",
+  "src/floor.js",
+  "    store.setHostBefore?.(hostId, req.body?.before === true);",
+  ""
+ ],
+ [
+  "OR-222: the lead's own notice waits for a message too",
+  "floor",
+  "src/floor.js",
+  "        if (check.hosted && rides(check.hosted.host_id) && !(n.kind === 'lead' && n.lead === n.agent) && !asksAgain) continue;",
+  "        if (check.hosted && rides(check.hosted.host_id) && !asksAgain) continue;"
+ ],
+ [
+  "OR-222: a lead change is a turn for the members",
+  "floor",
+  "src/floor.js",
+  "        if (check.hosted && rides(check.hosted.host_id) && !(n.kind === 'lead' && n.lead === n.agent) && !asksAgain) continue;\n",
+  ""
+ ],
+ [
+  "OR-222: the lead's mail waits for a member's enter notice, which waits for a message",
+  "floor",
+  "src/floor.js",
+  "          : owed?.room === r.id && store.hostTakesBefore?.(store.hostedDesk(r.channel, a)?.host_id) === true ? owed.at : null;",
+  "          : null;"
+ ],
+ [
+  "OR-222: End meeting is forgotten, so the way back waits out a reload's grace",
+  "floor",
+  "src/floor.js",
+  "    if (ended != null) live.roomsEnded.add(ended);",
+  ""
+ ],
+ [
+  "OR-222: a desk told by a message is written down as entering the room then, so the lead's mail from before it is not passed",
+  "floor",
+  "src/floor.js",
+  "        if (owed?.room === n.room && !n.again) store.setRoomToldSince?.(n.channel, n.agent, owed.at);\n",
+  ""
+ ],
+ [
+  "OR-222: the host joins the notice to the words in one text",
+  "host",
+  "host/agent.js",
+  "  const content = before.length ? [...before.map((t) => ({ type: 'text', text: t })), { type: 'text', text }] : text;",
+  "  const content = before.join('') + text;"
+ ],
+ [
+  "OR-222: the host drops the notes a message carries",
+  "host",
+  "host/index.js",
+  "await desk.say(text, { unasked: notice && !files.length, before, item: item.id });",
+  "await desk.say(text, { unasked: notice && !files.length, item: item.id });"
+ ],
+ [
+  "OR-222: the host does not say `before` at registration",
+  "host",
+  "host/index.js",
+  "reconnect: true, signin: true, turns: true, before: true, clock:",
+  "reconnect: true, signin: true, turns: true, clock:"
+ ]
+]

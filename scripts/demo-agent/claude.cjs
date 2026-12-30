@@ -325,11 +325,11 @@ const result = (text, ok = true, subtype = 'success') => {
 const ask = (request) => new Promise((res) => { const id = `cu-${++asks}`; waits.set(id, res); out({ type: 'control_request', request_id: id, request }); });
 // Waits, or ends early on an interrupt (true when interrupted).
 const pause = (ms) => new Promise((res) => { const t = setTimeout(() => { stopTurn = null; res(false); }, Math.max(0, Number(ms) || 0)); stopTurn = () => { clearTimeout(t); stopTurn = null; res(true); }; });
-const take = (uuid, text) => {
+const take = (uuid, text, notes = []) => {
   lc(uuid, 'started');
   turnUuids.push(uuid);
   out({ type: 'user', uuid, isReplay: true, message: { role: 'user', content: text }, session_id: session });
-  record({ type: 'attachment', attachment: { type: 'queued_command', prompt: [{ type: 'text', text }] } });
+  record({ type: 'attachment', attachment: { type: 'queued_command', prompt: [...notes, { type: 'text', text }] } });
   folded.push(text);
 };
 const say = (text) => { if (String(text).trim()) assistantBlocks([{ type: 'text', text: String(text) }]); };
@@ -441,9 +441,13 @@ async function scriptedTurn(turn) {
   return result(words);
 }
 
-async function runTurn(text) {
+async function runTurn(text, notes = []) {
   folded = [];
-  const slash = /^\/(\w+)/.exec(text);
+  // A command is one line, a name Claude Code has, then a space or the end.
+  // Anything else that begins with "/" is the person's words, as on a real
+  // Claude Code (2.1.358, OR-227): a path, or a name it does not know.
+  const named = /^\/([A-Za-z][\w:-]*)(?:\s|$)/.exec(text.includes('\n') ? '' : text);
+  const slash = named && ['clear', 'compact', 'context', 'cost', 'exit', 'help', 'login', 'logout', 'mcp', 'resume', 'review', 'status', 'usage'].includes(named[1].toLowerCase()) ? named : null;
   if (slash && slash[1] === 'cost') return result('Total cost: $0.00');
   if (slash && slash[1] === 'compact') {
     out({ type: 'system', subtype: 'status', status: 'compacting', session_id: session });
@@ -462,7 +466,7 @@ async function runTurn(text) {
     return result('');
   }
   if (slash) return result('');
-  userText(text);
+  userText(notes.length ? [...notes, { type: 'text', text }] : text);
   // The board's own notices (<meeting-room>, <meeting-lead>, …: a room's
   // enter note and each lead change, roomNoticeText in src/floor.js) say
   // they need no reply, and a desk that played its fallback to each would
@@ -500,7 +504,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     if (!w) return;
     waits.delete(id);
     // Answered: what was held while it was asked is taken now.
-    if (!waits.size) for (const h of held.splice(0)) take(h.uuid, h.text);
+    if (!waits.size) for (const h of held.splice(0)) take(h.uuid, h.text, h.notes);
     w((r.response && r.response.response) || {});
     return;
   }
@@ -517,23 +521,29 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     if (q.subtype === 'set_permission_mode') { mode = q.mode; ok({ mode }); out({ type: 'system', subtype: 'status', status: null, permissionMode: mode, session_id: session }); return; }
     if (q.subtype === 'get_settings') { ok({ effective: {}, sources: [], applied: { model, effort: 'medium' } }); return; }
     if (q.subtype === 'side_question') { const m = /Reply with exactly: (.*)$/s.exec(String(q.question || '')); ok({ response: m ? m[1].trim() : fallback(), synthetic: false }); return; }
+    if (q.subtype === 'generate_session_title') { ok({ title: String(q.description || '').trim().split('\n')[0].slice(0, 60) || 'Untitled' }); return; }
     if (q.subtype === 'mcp_reconnect' && !mcpServers.includes(q.serverName)) { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: `Server not found: ${q.serverName}` } }); return; }
     ok({});
     return;
   }
   if (r.type !== 'user') return;
   const content = r.message && r.message.content;
-  const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter((b) => b && b.type === 'text').map((b) => b.text).join('') : '';
+  // The board's notes in front of a message come as blocks of their own, the
+  // words last (OR-222, userLine in host/agent.js): the words are what is
+  // answered, and the record keeps the blocks, as Claude Code's does.
+  const blocks = Array.isArray(content) ? content.filter((b) => b && b.type === 'text') : [];
+  const text = typeof content === 'string' ? content : blocks.length ? blocks[blocks.length - 1].text : '';
+  const notes = blocks.slice(0, -1);
   lc(r.uuid, 'queued');
-  if (waits.size) { held.push({ uuid: r.uuid, text }); return; }
-  if (inTurn) { take(r.uuid, text); return; }
+  if (waits.size) { held.push({ uuid: r.uuid, text, notes }); return; }
+  if (inTurn) { take(r.uuid, text, notes); return; }
   inTurn = true;
   greet();
   lc(r.uuid, 'started');
   turnUuids.push(r.uuid);
   init();
   out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text }, session_id: session });
-  runTurn(text).catch((err) => { process.stderr.write(`demo-agent: ${err.stack || err}\n`); result(String(err.message || err), false, 'error_during_execution'); }).finally(() => { if (closing && !inTurn) process.exit(0); });
+  runTurn(text, notes).catch((err) => { process.stderr.write(`demo-agent: ${err.stack || err}\n`); result(String(err.message || err), false, 'error_during_execution'); }).finally(() => { if (closing && !inTurn) process.exit(0); });
 });
 // Input closed is a stop (host/agent.js stop()): a turn running finishes and
 // the process leaves; one waiting on an answer that can no longer come leaves at once.

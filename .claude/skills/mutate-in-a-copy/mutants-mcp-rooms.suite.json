@@ -73,8 +73,8 @@
   "notices: sent to a window that is asking",
   "floor",
   "src/floor.js",
-  "      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only",
-  "      if (check.error || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only"
+  "lead !== n.agent) continue;\n        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;",
+  "lead !== n.agent) continue;\n        if (check.error || signedOutWhy(check.hosted) || limited.has(k)) continue;"
  ],
  [
   "notices: a new room is not swept at once",
@@ -87,8 +87,8 @@
   "notices: what was told kept nowhere",
   "floor",
   "src/floor.js",
-  "      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead",
-  "      if (false) { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead"
+  "      if (n.kind === 'enter') {\n        store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);",
+  "      if (false) {\n        store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);"
  ],
  [
   "/mcp: the page's command list without it",
@@ -115,7 +115,7 @@
   "notices: only a user turn retires a queued note",
   "floor",
   "src/floor.js",
-  "      if (role === 'user' || role === 'context') {\n        const q = live.delivery.get(key);",
-  "      if (role === 'user') {\n        const q = live.delivery.get(key);"
+  "if ((role === 'user' || role === 'context') && dropDelivery(",
+  "if ((role === 'user') && dropDelivery("
  ]
 ]

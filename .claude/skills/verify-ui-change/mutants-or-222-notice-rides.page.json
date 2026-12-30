@@ -1,0 +1,20 @@
+[
+ [
+  "OR-222: the board joins the notice to the person's words",
+  "src/floor.js",
+  "        if (out.length) p = { ...p, before: out, before_was: was };",
+  "        if (out.length) p = { ...p, text: out.join('') + p.text };"
+ ],
+ [
+  "OR-222: the page draws a room's notice in a desk's live chat",
+  "src/ui/floor.js",
+  "      for (const t of fresh) if (!agentsOnly(t)) box.insertBefore(turnNode(t), partialNode);",
+  "      for (const t of fresh) box.insertBefore(turnNode(t), partialNode);"
+ ],
+ [
+  "OR-222: the board serves a room's notice among a desk's turns",
+  "src/floor.js",
+  "export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, 'other-sessions'];",
+  "export const AGENTS_ONLY_TAGS = [LEAD_NOTICE_TAG, 'other-sessions'];"
+ ]
+]

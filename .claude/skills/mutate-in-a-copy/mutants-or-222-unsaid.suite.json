@@ -1,0 +1,72 @@
+[
+ [
+  "OR-222: a message its Claude Code never got keeps its note for lost",
+  "host",
+  "host/desk.js",
+  "message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName, ...unsaid }",
+  "message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName }"
+ ],
+ [
+  "OR-222: a message whose file did not arrive keeps its note for lost",
+  "host",
+  "host/index.js",
+  ", ...(before.length ? { unsaid: item.id } : {}) }, true);",
+  " }, true);"
+ ],
+ [
+  "OR-222: a way back lost with its message is not owed again",
+  "host",
+  "src/floor.js",
+  "  if (was) {\n    store.setRoomTold(channel, agent, was.meeting_id",
+  "  if (false) {\n    store.setRoomTold(channel, agent, was.meeting_id"
+ ],
+ [
+  "OR-222: an error that says a note went unsaid gives nothing back",
+  "floor",
+  "src/floor.js",
+  "      if (Number.isInteger(ev.unsaid)) notesUnsaid(",
+  "      if (false) notesUnsaid("
+ ],
+ [
+  "OR-222: a message its host lost in a restart takes its note with it",
+  "floor",
+  "src/floor.js",
+  "        if (item.kind === 'chat') notesUnsaid(store, live, item);\n",
+  ""
+ ],
+ [
+  "OR-222: the members of a lead that left wait for a message to be told",
+  "floor",
+  "src/floor.js",
+  " && !asksAgain) continue;",
+  ") continue;"
+ ],
+ [
+  "OR-222: the first message after a phone's Resume goes without the note",
+  "floor",
+  "src/floor.js",
+  "n.kind === 'enter' && !riding && live.resuming",
+  "n.kind === 'enter' && live.resuming"
+ ],
+ [
+  "OR-222: the same loss said twice gives its note back twice",
+  "floor",
+  "src/floor.js",
+  "  if (!item?.payload?.before?.length || item.payload.before_lost) return;",
+  "  if (!item?.payload?.before?.length) return;"
+ ],
+ [
+  "OR-222: several lost in a row go back only to before the last",
+  "floor",
+  "src/floor.js",
+  "    if (!w.payload.before_lost) break;\n    first = w;",
+  "    if (!w.payload.before_lost) break;"
+ ],
+ [
+  "OR-222: a loss heard late takes back a note given since",
+  "floor",
+  "src/floor.js",
+  "  if (carried.some((w) => w.id > item.id && !w.payload.before_lost",
+  "  if (false && carried.some((w) => w.id > item.id && !w.payload.before_lost"
+ ]
+]

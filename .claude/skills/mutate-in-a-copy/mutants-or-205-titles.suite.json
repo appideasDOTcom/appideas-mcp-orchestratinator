@@ -1,0 +1,240 @@
+[
+ [
+  "OR-219: a nudge is what a conversation is called",
+  "claude",
+  "host/claude.js",
+  "  if (s === NUDGE_WORDS.word || s.startsWith(NUDGE_WORDS.auto) || s.startsWith(NUDGE_WORDS.wake) || s.startsWith(NUDGE_WORDS.bell)) return null;\n",
+  ""
+ ],
+ [
+  "OR-219: a slash command is what a conversation is called",
+  "claude",
+  "host/claude.js",
+  "  if (/^\\/[A-Za-z][\\w:-]*(\\s|$)/.test(s)) return null;\n",
+  ""
+ ],
+ [
+  "OR-219: a bare \"continue\" is what a conversation is called",
+  "claude",
+  "host/claude.js",
+  "  if (/^(please\\s+)?continue[.!]?$/i.test(s)) return null;\n",
+  ""
+ ],
+ [
+  "OR-219: a compaction's summary is read as the operator's words",
+  "claude",
+  "host/claude.js",
+  "d.type === 'user' && !d.isMeta && !d.isCompactSummary",
+  "d.type === 'user' && !d.isMeta"
+ ],
+ [
+  "OR-219: another sender's \"From\" line stays on the words",
+  "claude",
+  "host/claude.js",
+  "  if (from) s = from[1].trim();\n",
+  ""
+ ],
+ [
+  "OR-219: a block Claude Code tagged with an attribute is read as words",
+  "claude",
+  "host/claude.js",
+  "  if (/^<([A-Za-z][\\w-]*)\\s[^>]*>[\\s\\S]*<\\/\\1>$/.test(s)) return null;\n",
+  ""
+ ],
+ [
+  "OR-219: words sent mid-turn are not read",
+  "claude",
+  "host/claude.js",
+  "d.attachment?.type === 'queued_command') { if (d.attachment.isMeta === true) return null;",
+  "d.attachment?.type === 'queued_cmd') { if (d.attachment.isMeta === true) return null;"
+ ],
+ [
+  "OR-219: no file is read past the two reads",
+  "claude",
+  "host/claude.js",
+  "    if (f.size > SESSIONS_HEAD_BYTES) wantTitles(join(dir, f.name), id, f.size);\n",
+  ""
+ ],
+ [
+  "OR-219: a name the person gave in the middle of the file is dropped",
+  "claude",
+  "host/claude.js",
+  "const custom = meta.custom ?? kept?.custom ?? null;",
+  "const custom = meta.custom ?? null;"
+ ],
+ [
+  "OR-219: Claude's title in the middle of the file is dropped",
+  "claude",
+  "host/claude.js",
+  "const ai = meta.ai ?? kept?.ai ?? null;",
+  "const ai = meta.ai ?? null;"
+ ],
+ [
+  "OR-219: Claude's title wins over the person's name",
+  "claude",
+  "host/claude.js",
+  "const title = custom ?? ai ?? (prompt ? clipTitle(prompt) : reply);",
+  "const title = ai ?? custom ?? (prompt ? clipTitle(prompt) : reply);"
+ ],
+ [
+  "OR-219: a conversation with no operator words has no title",
+  "claude",
+  "host/claude.js",
+  "const reply = prompt ? null : (meta.reply ?? kept?.reply ?? null);",
+  "const reply = null;"
+ ],
+ [
+  "OR-219: Claude Code's own error is the agent's first line",
+  "claude",
+  "host/claude.js",
+  "d.isSidechain || d.isApiErrorMessage || d.message?.model === '<synthetic>') return null;\n  const text = textOf(d.message?.content).trim();",
+  "d.isSidechain || d.message?.model === '<synthetic>') return null;\n  const text = textOf(d.message?.content).trim();"
+ ],
+ [
+  "OR-219: when it began is not filled from the whole read",
+  "claude",
+  "host/claude.js",
+  "started_at: meta.startedAt ?? kept?.startedAt ?? null,",
+  "started_at: meta.startedAt,"
+ ],
+ [
+  "OR-219: what the whole reads found is not kept on disk",
+  "claude",
+  "host/claude.js",
+  "    renameSync(tmp, titles.file);\n  } catch (err) {\n    // Said once a run",
+  "  } catch (err) {\n    // Said once a run"
+ ],
+ [
+  "OR-219: a file that grew is never read again",
+  "claude",
+  "host/claude.js",
+  "if (!titles.scan || titles.map.get(id)?.size === size || titles.queue",
+  "if (!titles.scan || titles.map.has(id) || titles.queue"
+ ],
+ [
+  "OR-219: a grown file is read again from its start",
+  "claude",
+  "host/claude.js",
+  "const from = Number.isInteger(e.to) && e.to <= size ? e.to : 0;",
+  "const from = 0;"
+ ],
+ [
+  "OR-219: the whole read never gives way",
+  "claude",
+  "host/claude.js",
+  "      if (pause && at < size) await pause();\n",
+  ""
+ ],
+ [
+  "OR-219: a file is read whole in the list's own turn",
+  "claude",
+  "host/claude.js",
+  "for (let q; (await breathe(), q = titles.queue.shift());) await titlesOf(q.path, q.id);",
+  "for (let q; (q = titles.queue.shift());) await titlesOf(q.path, q.id);"
+ ],
+ [
+  "OR-219: the host knows Autopilot's nudge by other words than the board",
+  "claude",
+  "host/claude.js",
+  "auto: 'nudge — auto-nudge: '",
+  "auto: 'nudge - auto-nudge: '"
+ ],
+ [
+  "OR-219: that Claude was asked is not kept",
+  "claude",
+  "host/claude.js",
+  "titles.map.set(id, { ...e, asked: true,",
+  "titles.map.set(id, { ...e, asked: false,"
+ ],
+ [
+  "OR-219: the title Claude wrote is not kept",
+  "claude",
+  "host/claude.js",
+  "ai: (typeof title === 'string' && title.trim()) ? title.trim().slice(0, 200) : (e.ai ?? null) });",
+  "ai: e.ai ?? null });"
+ ],
+ [
+  "OR-219: a title is never asked for",
+  "host",
+  "host/desk.js",
+  "      if (m.ok) this.nameIt(proc);\n",
+  ""
+ ],
+ [
+  "OR-219: a bare \"continue\" is asked a title for",
+  "host",
+  "host/desk.js",
+  "this.titleWords ??= W.realWords(text);",
+  "this.titleWords ??= text;"
+ ],
+ [
+  "OR-219: a conversation is asked about at every message",
+  "host",
+  "host/claude.js",
+  "titles.map.set(id, { ...e, asked: true,",
+  "titles.map.set(id, { ...e, asked: false,"
+ ],
+ [
+  "OR-219: a conversation the person named is asked about",
+  "host",
+  "host/desk.js",
+  "if (kept.custom || kept.ai || kept.asked || this.proc !== proc",
+  "if (kept.asked || this.proc !== proc"
+ ],
+ [
+  "OR-219: the title is not written into the conversation",
+  "host",
+  "host/desk.js",
+  "{ description: words.slice(0, 2000), persist: true }",
+  "{ description: words.slice(0, 2000), persist: false }"
+ ],
+ [
+  "OR-219: what Claude answered is not kept by the host",
+  "host",
+  "host/desk.js",
+  "W.titleAsked(id, r.ok ? r.response?.title : null);",
+  "W.titleAsked(id, null);"
+ ],
+ [
+  "OR-219: a refusal is said on the desk",
+  "host",
+  "host/desk.js",
+  "      W.titleAsked(id, r.ok ? r.response?.title : null);",
+  "      if (!r.ok) this.told(`the conversation's title was not written: ${r.error}`);\n      W.titleAsked(id, r.ok ? r.response?.title : null);"
+ ],
+ [
+  "OR-219: a refused title is asked for again",
+  "host",
+  "host/desk.js",
+  "if (!r.ok && (r.code === 'no_process' || r.code === 'exited')) return;",
+  "if (!r.ok) return;"
+ ],
+ [
+  "OR-219: a search is not given what the host keeps",
+  "host",
+  "host/history.js",
+  "  if (typeof ask.titles === 'string' && ask.titles) W.useTitles(ask.titles);\n",
+  ""
+ ],
+ [
+  "a stopped conversation's words outlive /clear",
+  "host",
+  "host/desk.js",
+  "proc.on('reset', () => { this.sessionId = null; this.titleWords = null; });",
+  "proc.on('reset', () => { this.sessionId = null; });"
+ ],
+ [
+  "a stopped conversation's words outlive New session",
+  "host",
+  "host/desk.js",
+  "      this.titleWords = null;   // the conversation's, and the next start may be on another\n",
+  ""
+ ],
+ [
+  "a title's words are kept only after the send",
+  "host",
+  "host/desk.js",
+  "    this.titleWords ??= W.realWords(text);\n    let r = await proc.send(plan.text, { before: notes });\n",
+  "    let r = await proc.send(plan.text, { before: notes });\n    if (r.ok) this.titleWords ??= W.realWords(text);\n"
+ ]
+]

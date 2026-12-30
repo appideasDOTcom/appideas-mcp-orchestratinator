@@ -24,8 +24,8 @@
   "P14a: a stale note dropped without a word on the stream",
   "floor",
   "src/floor.js",
-  "  live.delivery.delete(k);\n  live.publish(k, { type: 'delivery', delivery: null });\n",
-  "  live.delivery.delete(k);\n"
+  "  live.deliveryEarlier.delete(k);\n  live.publish(k, { type: 'delivery', delivery: null });\n  return null;",
+  "  live.deliveryEarlier.delete(k);\n  return null;"
  ],
  [
   "P14c: a files-only note drawn as <id>/<name>",

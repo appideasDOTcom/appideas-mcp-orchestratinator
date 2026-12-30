@@ -32,6 +32,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bounded } from './exec.js';
+import { askBoard } from './identity.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const CLONE = resolve(process.env.ORCH_HOST_CLONE || resolve(HERE, '..'));
@@ -57,9 +58,9 @@ export function sh(cmd, args, { cwd = CLONE, timeout = 30_000 } = {}) {
 }
 
 /** What the board's /health says it is, as a commit and a phrase for the page. */
-async function boardCommit(boardUrl) {
+async function boardCommit(ask) {
   try {
-    const res = await fetch(`${boardUrl}/health`, { signal: AbortSignal.timeout(3000) });
+    const res = await ask('/health', { signal: AbortSignal.timeout(3000) });
     const h = await res.json();
     return { commit: h.commit ?? null, answer: `${h.version ?? '?'} at ${String(h.commit ?? '').slice(0, 7) || 'an unknown commit'}` };
   } catch (err) {
@@ -157,10 +158,11 @@ export async function selfReport() {
 
 /**
  * Carry out one update. `say(step, state, detail)` reports to the board;
- * `restart()` is called last, once every step before it is done.
+ * `restart()` is called last, once every step before it is done. `ask` is
+ * the host's way to its board (Host.ask); without one, `boardUrl` is asked.
  * Returns the outcome for the log.
  */
-export async function runUpdate({ commit, branch, repo, from: startedFrom = null, finish = false }, { say, boardUrl, restart }) {
+export async function runUpdate({ commit, branch, repo, from: startedFrom = null, finish = false }, { say, boardUrl, restart, ask = (path, init) => askBoard([boardUrl], path, init) }) {
   const fetchUrl = process.env.ORCH_UPDATE_FETCH_URL || `https://github.com/${repo}.git`;
   const s7 = (sha) => String(sha ?? '').slice(0, 7);
   const refuse = async (step, why) => { await say(step, 'refused', why); return { ok: false, step, why }; };
@@ -211,7 +213,7 @@ export async function runUpdate({ commit, branch, repo, from: startedFrom = null
   // A board that already answers as the commit is not rebuilt: that is
   // Finish the update after a run stopped past the rebuild (PR #42 finding
   // 1), and a rebuild of an unchanged tree would only say "Running" and fail.
-  const already = await boardCommit(boardUrl);
+  const already = await boardCommit(ask);
   if (already.commit === commit) {
     await say('server', 'skipped', `the board already answers as ${already.answer}`);
   } else {
@@ -227,7 +229,7 @@ export async function runUpdate({ commit, branch, repo, from: startedFrom = null
     const deadline = Date.now() + HEALTH_TIMEOUT_MS;
     let answer = 'nothing';
     for (;;) {
-      const b = await boardCommit(boardUrl);
+      const b = await boardCommit(ask);
       answer = b.answer;
       if (b.commit === commit) break;
       if (Date.now() > deadline) return fail('server', `the container was replaced, but in ${HEALTH_TIMEOUT_MS / 1000}s the board never answered as ${s7(commit)} — it last answered ${answer}`);

@@ -714,6 +714,12 @@ runs that disagree, where whichever wrote last decides for all of them.
   from the repo's root, given a check-host core copy with its
   host-preload.mjs. desk-on-putback needs a signed-in Claude Code to start a
   desk; on a signed-out one the floor answers 409 signed_out.
+- **`windows/open-in-claude/`** (OR-225, core-windows, 2026-12-29): what
+  Open in Claude's Windows Terminal starts `claude --resume` with, read by a
+  recorder standing in for claude.exe; its README has the two commands. It
+  read PASS on Windows Terminal 1.25: `wt.exe` hands its caller's
+  environment on, so `CLAUDE_CONFIG_DIR` needs no place in the Windows line.
+  A `real` run opens three windows that take the front: say so first.
 - **A new test:host row that compares a settings file's entries** compares
   them in name order: a put-back writes its entry after the ones left beside
   it.
@@ -915,3 +921,38 @@ PC. They end only the pids they were told and remove what they made.
   --ignore-scripts`. Nothing is read from or written to the person's clone.
 - Delete by name when the round closes, and size it with a small Node walk:
   `du` over forty copies took minutes.
+
+### What 0.20.7 taught on the Windows PC (OR-205, core-windows, 2026-12-29)
+
+- `windows/desk-rig/rig.mjs <core with node_modules> <port> <tag>`, from a
+  scratch folder: a room's notice in front of a message, a host killed
+  outright, a quit, titles, a subagent's hand-back, on a real board and host.
+  40 rows, under a minute. A core with no node_modules stops with "1 red" and
+  no failing row. `oldrow.mjs <older core> <newer core> <port>`: what an older
+  board filed, as the newer board serves it from the same database.
+- **One suite can be red by the system, not the code.** A signal from another
+  process ends a Windows process with code 1 and its handler never runs, so a
+  test's "clean quit" by SIGTERM reads there as a crash, and counts as one.
+  The host suite's stand-in ends with code 0 on the message `BYE`; wait for
+  that row before reading `lastId()`, or a later row takes it for its own.
+- **A desk ended from outside (Task Manager) and one that crashed are both
+  code 1.** The host cannot tell them apart there.
+- **A red that comes and goes, in code the patch did not touch, was a real
+  fault** (a stopped conversation's words naming the next one). Read the order
+  of events, then stage it: `one-write.flag` makes the stand-in write a whole
+  turn in one go, so an answer comes with the message's own echo every time.
+  Staging it showed the worse fault beside it.
+- Rerun a red alone before writing "load": a 214 ms row was as slow with
+  nothing else running. `addons/kept/stood.mjs <copy>` reads that number, how
+  long the host's loop stands still, 12 single tries of each kind.
+- test:seats here: `node addons/seats-win.mjs <copy>` writes
+  `test/seats-win.mjs` in the copy, then `run-host-suite.mjs <copy>
+  test/seats-win.mjs <log>`; two reds are the system's (mode 600, a path
+  spelled with /). test:update runs as written under the same runner.
+- `check-host.mjs --sections "when the desk's Claude Code ends"` takes in the
+  seven sections it needs. "when the host is gone" goes before any section
+  with a host of its own.
+- A new `git clone` here checks out CRLF: `git clone -c core.autocrlf=false`,
+  or a patch made from it has every line in it.
+- `check-core.mjs` ends with a probe on a real Claude Code unless it is given
+  `--no-probe` or `--only`.

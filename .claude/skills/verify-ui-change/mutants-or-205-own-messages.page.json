@@ -1,0 +1,38 @@
+[
+ [
+  "OR-214: a person's own message in a desk's chat is not marked as theirs",
+  "src/ui/floor.js",
+  "${t.role === 'user' && who === 'you' ? ' t-mine' : ''}",
+  ""
+ ],
+ [
+  "OR-214: every person's message is drawn as the viewer's own",
+  "src/ui/floor.js",
+  "${t.role === 'user' && who === 'you' ? ' t-mine' : ''}",
+  "${t.role === 'user' ? ' t-mine' : ''}"
+ ],
+ [
+  "OR-214: another person's line in a room is drawn as the viewer's own",
+  "src/ui/floor.js",
+  "${typedBy === 'you' ? ' t-mine' : ''}",
+  " t-mine"
+ ],
+ [
+  "OR-214: an own message stays on the left",
+  "src/ui/styles.css",
+  "  align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end;\n  max-width: min(86%, 640px); min-width: 0;",
+  "  align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start;\n  max-width: min(86%, 640px); min-width: 0;"
+ ],
+ [
+  "OR-214: an own message is as wide as the chat",
+  "src/ui/styles.css",
+  "  max-width: min(86%, 640px); min-width: 0;",
+  "  max-width: 100%; min-width: 0;"
+ ],
+ [
+  "OR-214: a message on its way has the sent fill",
+  "src/ui/floor.js",
+  "node.className = 't t-user t-mine t-pending';",
+  "node.className = 't t-user t-mine';"
+ ]
+]

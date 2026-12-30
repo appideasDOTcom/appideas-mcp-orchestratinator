@@ -1,0 +1,51 @@
+[
+ [
+  "OR-84: an answered ask sets nothing",
+  "floor",
+  "src/floor.js",
+  "    if (next || !was?.host_ask) return;\n",
+  "    return;\n"
+ ],
+ [
+  "OR-84: the desk is set working with another prompt behind the one answered",
+  "floor",
+  "src/floor.js",
+  "if (next || !was?.host_ask) return;",
+  "if (!was?.host_ask) return;"
+ ],
+ [
+  "OR-84: a subagent's prompt answered after the turn ended sets the desk working",
+  "floor",
+  "src/floor.js",
+  "const said = live.hostSaid.get(key) ?? 'working';",
+  "const said = 'working';"
+ ],
+ [
+  "OR-84: an ask taken back mid-turn leaves the desk asking",
+  "floor",
+  "src/floor.js",
+  "if (open?.host_ask && desk.state === 'awaiting' && said) state(said);",
+  ""
+ ],
+ [
+  "OR-198: a press on the next screen is placed by this window's screen",
+  "floor",
+  "src/ui/floor.js",
+  "      if (x >= left && x < left + width && y >= top && y < top + height) {",
+  "      if (false) {"
+ ],
+ [
+  "OR-198: a raised meeting room is placed without its press",
+  "floor",
+  "src/ui/floor.js",
+  "    const area = screenArea(at);\n    const w = keys.map(",
+  "    const area = screenArea();\n    const w = keys.map("
+ ],
+ [
+  "OR-198: the usable part of the pressed screen is not used",
+  "floor",
+  "src/ui/floor.js",
+  "return { left: s.availLeft ?? left, top: s.availTop ?? top, width: s.availWidth ?? width, height: s.availHeight ?? height };",
+  "return { left, top, width, height };"
+ ]
+]

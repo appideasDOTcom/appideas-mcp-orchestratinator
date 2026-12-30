@@ -541,6 +541,11 @@ What each piece is, and why, is on the code.
   moved while its room stood ended, which Resume is about to reopen on
   the room's own conversation, is not told on the way out: without that
   rule, check-meeting's busy-Resume rows went red.
+- **Since 0.20.7 a room's notice takes no turn of its own** (OR-222): it
+  rides in front of the desk's next message, and a desk cleared in a room
+  is owed it again the same way. The rule, the measurement and what still
+  takes a turn are in `asks-and-notices.md`, "A desk is told that it
+  entered a meeting room".
 - **The participant boxes take the To chips' rule** (`meetingShowClick`).
   With everyone shown, a click shows only that desk; a click on the only
   one shown shows everyone. A click on another adds it, and otherwise a
@@ -552,3 +557,12 @@ What each piece is, and why, is on the code.
   `mutants-meeting-0-16-3.page.json`. check-meeting-box's "typed into
   nobody's window" row was red at 0.16.2 (it counted the room notices) and
   now leaves them out.
+
+- **A room message no desk got stands where it was sent** (OR-240,
+  2026-12-29; the designer's rule). A send keeps `after`, the newest turn on
+  the room's floor as it was made (`meetingAfter`, the number a room's note
+  takes), and `meetingItems` uses it for an entry with no place of its own:
+  one refused, before it was sent or by the board at the send, or a desk with
+  no turn served. Without it
+  one such entry put the whole message at the top of the room, above all
+  that was said before, in 0.20.6 too. Page check `check-refused-send.mjs`.

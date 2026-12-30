@@ -36,6 +36,14 @@ const VALUED = ['--patch', '--sections', '--against'];
 const ref = argv.find((a, i) => !a.startsWith('--') && !VALUED.includes(argv[i - 1])) ?? 'origin/develop';
 const patch = value('--patch') ? resolve(value('--patch')) : null, against = value('--against');
 const SECTIONS = (value('--sections') ?? 'a message with files attached|an attachment that takes longer|a file that will not come|work in hand when the host stops|work finished in the middle of a batch').split('|').map((s) => s.trim()).filter(Boolean);
+// What a section needs of one before it, which cut alone reads red or stops on
+// any version: `mark`, a let of the permission section, and the first
+// conversation of the suite's desk, which "a message from the floor" begins.
+for (const [who, need] of [
+  // The desk's end runs on what the sections before it left (OR-205). Last first: each goes in front.
+  ...['a message with files attached', 'a stop', 'commands', 'what Claude Code asks: a question', 'what Claude Code asks: a permission', 'a message while the desk is working'].map((need) => [/^when the desk's Claude Code ends/, need]),
+  [/^commands/, 'what Claude Code asks: a permission'], [/^(when the host is gone|when the desk's Claude Code ends|commands|what a conversation is called)/, 'a message from the floor']])
+  if (SECTIONS.some((t) => who.test(t)) && !SECTIONS.some((t) => need.startsWith(t) || t.startsWith(need))) SECTIONS.unshift(need);
 const HERE = dirname(fileURLToPath(import.meta.url)), PORT = process.env.HOST_TEST_PORT ?? '8996';
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
 // The suite starts `sleep`, which only Git's folder has: without it a run from PowerShell ended at row 175.

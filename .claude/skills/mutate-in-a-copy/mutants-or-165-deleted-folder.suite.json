@@ -1,0 +1,65 @@
+[
+ [
+  "OR-165: the host's start sweeps nothing",
+  "seats",
+  "host/index.js",
+  "  host.sweepConfigs();\n",
+  ""
+ ],
+ [
+  "OR-165: only a folder inside a repository is swept",
+  "seats",
+  "host/index.js",
+  "...S.listSeats().filter((s) => s.board === origin).map((s) => [s.seat, s.cwd]),",
+  ""
+ ],
+ [
+  "OR-165: any folder that is not there is deleted, a disk away or not",
+  "seats",
+  "host/identity.js",
+  "    if (missing(above) || HOLDS_DISKS.test(above) || dirname(above) === above) return false;\n    return readdirSync(above).some((name) => !LITTER.test(name));",
+  "    return true;"
+ ],
+ [
+  "OR-165: the place disks are put is a folder like another",
+  "seats",
+  "host/identity.js",
+  "if (missing(above) || HOLDS_DISKS.test(above) || dirname(above) === above) return false;",
+  "if (missing(above)) return false;"
+ ],
+ [
+  "OR-165: an empty mount point is a disk that is there",
+  "seats",
+  "host/identity.js",
+  "return readdirSync(above).some((name) => !LITTER.test(name));",
+  "return true;"
+ ],
+ [
+  "OR-165: a link to a disk that is away is a deleted folder",
+  "seats",
+  "host/identity.js",
+  "    throw new Error('a link to nothing');",
+  "    return true;"
+ ],
+ [
+  "OR-165: a folder is deleted though the one above it is missing too",
+  "seats",
+  "host/identity.js",
+  "    const above = dirname(dir);\n    if (missing(above) ||",
+  "    let above = dirname(dir);\n    while (missing(above) && dirname(above) !== above) above = dirname(above);\n    if ("
+ ],
+ [
+  "OR-165: a mount point holding only what the system leaves there is a disk that is there",
+  "seats",
+  "host/identity.js",
+  "return readdirSync(above).some((name) => !LITTER.test(name));",
+  "return readdirSync(above).length > 0;"
+ ],
+ [
+  "OR-165: where disks are put is known by one of macOS's two names",
+  "seats",
+  "host/identity.js",
+  "/^(\\/System\\/Volumes\\/Data)?(",
+  "/^("
+ ]
+]

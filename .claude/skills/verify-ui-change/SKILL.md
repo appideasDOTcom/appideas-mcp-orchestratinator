@@ -2249,6 +2249,36 @@ windows, cy and gil without, di held by an editor, ed with no host.
 round's three rows; it was 52). A change to the toolbar's rows changes that
 constant in both files.
 
+### check-refused-send.mjs — a room message no desk got (0.20.7, OR-240)
+
+`PORT=8967 CDP=9347 run-check-refused-send.sh <dir>` (about 25 s, 6 rows;
+`SHOT=<file.png>` keeps a picture, `ORCH_COLOR_SCHEME=light` for the light
+theme). A room on `seed-desk.mjs`'s desk with a delivered message and three
+answers, then the host taken offline (the runner hands the check the seed's
+pid and the database: the heartbeat is ended and `hosts.last_seen` set
+old), so the next send is refused before it goes. It was drawn at the top
+of the room (item 0 of 5, in 0.20.6 too): a blocked entry has no place of
+its own in `meetingItems`. Now it is the last item, and a turn that arrives
+later is under it. The placing itself, with a desk it reached, is rows in
+`test:floor` (`pg.meetingItems`). It also reads the contrast of a room's
+"delivered" and "waiting" words and of a dialog's refusal, in both themes
+(OR-243). Mutants: `mutants-or-205-refused-send.page.json`.
+
+### check-notice-rides.mjs — a room's notice in front of a message (0.20.7, OR-222)
+
+`PORT=8937 CDP=9287 run-check-notice-rides.sh <dir>` (about 20 s, 16
+rows). seed-desk.mjs's desk, its host marked as saying `before`. The check
+is the host: it takes the chat work and files each block as a real host's
+reader does (a block that is wholly one tag is a context line, the rest the
+person's turn), so a board that joined the notice to the words is seen as a
+real host would show it. In the room's window the first message carries
+"You are now in a meeting room …"; in the desk's own panel, after End
+meeting, the next carries the way back. Each time: the pending row finds
+its turn, the message is drawn once as the words typed, the notice is
+nowhere on the page, and no row a phone is served holds it
+(site-designer's rule, board message 21996). Mutants:
+`mutants-or-222-notice-rides.page.json`.
+
 ### check-meeting-lead.mjs — a meeting's lead, and the sticky floor head (0.17.14)
 
 `PORT=9061 CDP=9401 run-check-meeting-lead.sh <dir>` (about a minute, 41

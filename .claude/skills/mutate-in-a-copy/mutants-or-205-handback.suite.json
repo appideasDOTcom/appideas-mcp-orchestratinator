@@ -1,0 +1,23 @@
+[
+ [
+  "hand-back: a queued record Claude Code marks as its own is filed as the person's turn (readTranscript)",
+  "claude",
+  "host/claude.js",
+  "      if (d.attachment.isMeta === true) continue;\n",
+  ""
+ ],
+ [
+  "hand-back: the same, seen on the floor's rows",
+  "host",
+  "host/claude.js",
+  "      if (d.attachment.isMeta === true) continue;\n",
+  ""
+ ],
+ [
+  "hand-back: a queued record Claude Code marks as its own counts as real words (realWordsOf)",
+  "claude",
+  "host/claude.js",
+  "{ if (d.attachment.isMeta === true) return null; content = d.attachment.prompt; }",
+  "content = d.attachment.prompt;"
+ ]
+]

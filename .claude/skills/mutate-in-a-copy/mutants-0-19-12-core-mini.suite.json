@@ -290,15 +290,15 @@
   "History held: the search process is not told which are the host's own",
   "host",
   "host/index.js",
-  "JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] })",
-  "JSON.stringify({ desks: this.deskFolders(), query, deep })"
+  "JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE })",
+  "JSON.stringify({ desks: this.deskFolders(), query, deep, titles: TITLES_FILE })"
  ],
  [
   "History held: the search worker is not told which are the host's own",
   "host",
   "host/index.js",
-  "historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } }",
-  "historyAsk: { desks: this.deskFolders(), query, deep } }"
+  "historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE } }",
+  "historyAsk: { desks: this.deskFolders(), query, deep, titles: TITLES_FILE } }"
  ],
  [
   "History too long: one transcript that cannot be read ends the search",

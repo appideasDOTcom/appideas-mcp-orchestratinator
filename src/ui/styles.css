@@ -325,7 +325,9 @@ span.id-slot { cursor: default; }
 .floor-id .id-edit { font-size: 13px; font-weight: 600; }
 .id-glass { color: var(--muted); }
 .id-note { color: var(--muted); }
-.id-note.danger { color: var(--danger, #c0392b); }
+/* Darkened as --seg-on is: the note stands on --surface-2, where --block
+   alone is 4.39:1 in light (designer, 2026-12-29: 5.05 light, 5.49 dark). */
+.id-note.danger { color: color-mix(in srgb, var(--block) 92%, black); }
 
 /* ── 0.18.4: the board's bell (SPEC B). A 16 px glyph in a 24 px target,
    reserved always; shown only while somebody is due. Autopilot is a ring,
@@ -679,7 +681,9 @@ pre.raw {
   border: 1px solid var(--block);
   border-radius: 6px;
   background: var(--block-bg);
-  color: var(--block);
+  /* Small words on --block-bg: --block alone is 4.23 to 1 in the light theme
+     (designer, 2026-12-29); the danger note's mix is 4.87, and 5.11 in dark. */
+  color: color-mix(in srgb, var(--block) 92%, black);
   font-family: var(--mono);
   font-size: 11.5px;
 }
@@ -804,14 +808,20 @@ pre.raw {
    the sections fill the view and scroll it, on the page's own background. */
 body.view-settings > :not(#set-page):not(script) { display: none !important; }
 .set-page.dlg {
-  width: auto; max-width: none; margin: 0; padding: 12px 24px 28px;
+  width: auto; max-width: none; margin: 0; padding: 12px 28px 28px;
   border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
 .set-page #set-body > .set-tool:first-child { border-top: 0; margin-top: 0; }
-/* The app's Add-ons tab: the heading's text 20 under the tabs' rule and its
-   edges at 28, as the app's own tabs stand (designer, 19440), the same in
-   every state of the tab. General and Sharing are not touched. */
-.set-page #set-body > .set-addons:first-child { padding-top: 2px; margin-inline: 4px; }
+/* The app's Add-ons tab: the heading's text 20 under the tabs' rule, the
+   same in every state of the tab (designer, 19440). Its edges are the
+   page's 28, as every row on General and Sharing is and the app's own tabs
+   are (OR-125; it carried 4 px of its own while the page gave 24). */
+.set-page #set-body > .set-addons:first-child { padding-top: 2px; }
+/* And nothing on the page starts 4 px inside that edge: a building's row
+   and a floor's (two buildings or more) carried side padding of their own,
+   and a checkbox its browser margin. */
+.set-page .set-buildings .set-bld, .set-page .set-buildings .set-bld-floor { padding-inline: 0; }
+.set-page .set-check input { margin-left: 0; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
    A second view of the same data. Everything here is scoped under #floor or
@@ -1668,7 +1678,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pm-item:hover, .pm-item:focus-visible { background: color-mix(in srgb, var(--busy) 16%, transparent); outline: none; }
-.pm-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.pm-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 .pm-manage { color: var(--muted); font-weight: 600; font-size: 11.5px; }
 .pm-empty { padding: 6px 10px; color: var(--muted); font: 12.5px/1.35 var(--sans); }
 
@@ -1677,7 +1687,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    send it at the bottom — cancel below the choices rather than above them, so
    the thing that abandons the answer is not the first thing under your cursor. */
 .p-ask { display: flex; flex-direction: column; gap: 8px; }
-.p-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.p-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .p-tab {
   border: 0; background: none; cursor: pointer;
   padding: 3px 8px; border-radius: 5px;
@@ -1727,7 +1737,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    prompt is. */
 .prompt-preview { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prompt-acts { display: flex; gap: 6px; }
-.prompt-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.prompt-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .prompt-form textarea { resize: vertical; font-family: var(--mono); font-size: 12.5px; }
 
 /* Waiting for the host to move the conversation. The link is still a button and
@@ -1980,30 +1990,17 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 
 /* Sent, but not yet in the conversation. It has to read as pending, because
    the whole point is that "accepted" and "delivered" are different things. */
-.t-pending { opacity: 0.55; }
-.t-pending.stale .t-when { color: var(--bad, #d97070); }
-.t-pending .t-body { border: 1px dashed var(--line); background: transparent; }
-/* Queued is a delivery, not a delay: the window has the message and will read
-   it at its next step. Drawn nearer to a real turn than to a pending one —
-   solid rather than dashed, and barely faded — because the doubt the pending
-   style expresses does not apply to it. In --busy, which is the colour the
-   desk itself is wearing at that moment: the message is waiting on the work,
-   and those are the same fact said in two places. */
-.t-pending.queued { opacity: 0.8; }
-.t-pending.queued .t-when { color: var(--busy); }
-.t-pending.queued .t-body { border-style: solid; }
-/* A command's receipt, in its own terms: solid like queued, and the note is
-   the sentence rather than a state. */
-.t-pending.done { opacity: 0.9; }
-.t-pending.done .t-when { color: var(--muted); }
-.t-pending.done .t-body { border-style: solid; }
+/* Only the viewer's own messages are ever pending, so how one looks on its
+   way is with the viewer's own messages (.t-mine.t-pending, OR-214). Queued
+   is a delivery, not a delay: the window has the message and will read it at
+   its next step, so it is drawn solid where waiting is dashed. */
 /* The compaction summary, closed by default. */
 .t-compact details > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
 .t-compact details > summary::-webkit-details-marker { display: none; }
 .t-compact details[open] > summary .t-text::after { content: ' · close'; }
 .t-compact-body { white-space: pre-wrap; font-size: 11px; color: var(--muted); margin: 4px 0 0 11px; max-height: 40vh; overflow: auto; }
 /* The slash menu under the compose box. */
-.p-slash { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; border: 1px solid var(--border); border-radius: 6px; padding: 4px; background: var(--panel, transparent); }
+.p-slash { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
 .p-slash-row { display: flex; justify-content: space-between; gap: 10px; background: none; border: 0; padding: 3px 6px; text-align: left; cursor: pointer; color: inherit; font-size: 11.5px; border-radius: 4px; }
 .p-slash-row:hover, .p-slash-row.is-first { background: color-mix(in srgb, var(--busy) 12%, transparent); }
 .p-slash-row i { font-style: normal; color: var(--muted); }
@@ -2097,7 +2094,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    current one outlined and inert. Scrolls inside the dialog past a screenful. */
 .dlg-sessions { margin-top: 10px; max-height: 42vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
 .sess-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left;
-  padding: 7px 9px; border: 1px solid var(--line, #d9dde3); border-radius: 6px; background: transparent; color: inherit;
+  padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit;
   font: inherit; cursor: pointer; }
 .sess-row:hover:not(:disabled) { border-color: var(--accent); }
 .sess-row:disabled { cursor: default; opacity: .55; }
@@ -2296,10 +2293,61 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-delivs { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 11px; }
 .m-deliv { color: var(--muted); border-left: 3px solid var(--m-c); padding-left: 5px; }
 .m-deliv b { font-weight: 600; color: var(--text); }
-.m-deliv.ok { color: var(--idle); }
-.m-deliv.wait { color: var(--busy); }
+.m-deliv.ok { color: var(--idle-ink); }
+.m-deliv.wait { color: var(--caution-ink); }
 .m-deliv.bad { color: var(--block); }
-.m-msg.t-pending { opacity: .85; }
+/* The viewer's own messages (OR-214; costmo, 2026-12-28: a person scrolling
+   a long chat picks out their own without reading the names, as on the
+   phone). The designer's spec whole (appideas-designer, 2026-12-29): on the
+   right, as wide as its words up to 86% or 640 px, the phone's fill in
+   light and a step over it in dark, because this panel is lighter than the
+   phone's ground. Everyone else's stay on the left: agents, and another
+   person's in a shared team (.t-user alone). After .t-user .t-body and
+   .t-found mark on purpose: the same weight, so the later rule wins. */
+:root {
+  --mine: #0C4E80;        /* the fill, the phone's */
+  --mine-ink: #FFFFFF;    /* 8.69:1 on it */
+  --mine-edge: #4F7FA6;   /* on its way: the edge, 3:1 or more on every ground */
+  --mine-tint: 10%;       /* on its way: how much of the fill is left */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mine: #264562;
+    --mine-ink: #ECEEF1;  /* 8.56:1 */
+    --mine-edge: #5B8DBB;
+    --mine-tint: 35%;
+  }
+}
+.t-mine {
+  align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end;
+  max-width: min(86%, 640px); min-width: 0;
+}
+.t-mine .t-who { justify-content: flex-end; text-align: right; margin-bottom: 2px; }
+.t-mine .t-body {
+  max-width: 100%; padding: 6px 10px; text-align: left;
+  border: 1px solid transparent; border-radius: 12px;
+  background: var(--mine); color: var(--mine-ink);
+}
+.t-mine .t-files, .t-mine .m-delivs { justify-content: flex-end; }
+/* A search match: the purple wash is lost on the blue. */
+.t-mine mark { background: color-mix(in srgb, #fff 18%, transparent); }
+/* On its way: the same place, shape and size, so nothing moves when it is
+   delivered; not filled in yet, and never faded, so the words stay readable.
+   Dashed while nobody has it, solid once a desk holds it (queued, every
+   "held"), red where it was not recorded or (a room only) every desk
+   refused it. A command that has run looks delivered; its note says what
+   happened. */
+.t-mine.t-pending .t-body {
+  background: color-mix(in srgb, var(--mine) var(--mine-tint), transparent);
+  border: 1px dashed var(--mine-edge); color: var(--text);
+}
+.t-mine.t-pending.queued .t-body { border-style: solid; }
+.t-mine.t-pending.queued .t-when { color: var(--caution-ink); }
+.t-mine.t-pending.stale .t-body { border-color: var(--block); }
+.t-mine.t-pending.stale .t-when { color: var(--block); }
+.t-mine.t-pending.failed .t-body { border: 1px solid var(--block); }
+.t-mine.t-pending.done .t-body { background: var(--mine); border: 1px solid transparent; color: var(--mine-ink); }
+.t-mine.t-pending.done .t-when { color: var(--muted); }
 .m-note .t-text { font-family: var(--sans); font-style: italic; }
 .m-note-bad .t-text { color: var(--block); }
 /* Each participant's prompt, labelled with its desk, against the box. */

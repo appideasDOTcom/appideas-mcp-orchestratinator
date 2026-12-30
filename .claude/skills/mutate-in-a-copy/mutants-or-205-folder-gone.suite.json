@@ -1,0 +1,16 @@
+[
+ [
+  "OR-241: a start in a folder that is not there says Claude Code is not installed",
+  "host",
+  "host/desk.js",
+  "        const noFolder = missing && !!e.error && !existsSync(this.cwd);",
+  "        const noFolder = false;"
+ ],
+ [
+  "OR-241: a Claude Code that is missing is said as its folder not being there",
+  "host",
+  "host/desk.js",
+  "        const noFolder = missing && !!e.error && !existsSync(this.cwd);",
+  "        const noFolder = missing;"
+ ]
+]

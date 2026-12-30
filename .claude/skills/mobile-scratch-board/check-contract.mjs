@@ -244,6 +244,9 @@ lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
 ok(lroom?.lead?.agent === 'backend' && typeof lroom.lead.persona === 'string', 'and /api/floor reads it on the meeting', JSON.stringify(lroom?.lead));
 let lnotes = (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).notes ?? [];
 ok(lnotes.some((n) => n.code === 'lead_set' && n.agent === 'backend' && typeof n.text === 'string'), "the room's notes say it (lead_set)", JSON.stringify(lnotes.map((n) => n.code)));
+// Since 0.20.7 (OR-222) a member's notice takes no turn of its own: it
+// rides in front of the member's next message, so one is sent.
+await call('POST', '/api/floor/chat', { channel: 'web-team', agent: 'frontend', text: 'A word to the member, after the lead was set.' });
 const told = await until(async () => leadEvents.find((e) => e.type === 'turn' && e.turn?.role === 'context' && e.turn?.tool_name === 'meeting-lead')?.turn, 20000);
 leadAc.abort(); await leadStream;
 ok(!!told && told.system?.label === 'meeting lead', "the member is told, as a context turn tool_name 'meeting-lead' (system.label 'meeting lead') on the stream, for a phone to leave out", JSON.stringify(told ? { tool_name: told.tool_name, system: told.system } : null));

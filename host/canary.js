@@ -377,6 +377,10 @@ rl.on('line', (l) => {
   row(c.ok, 'apply_flag_settings (effort) is answered', JSON.stringify(c));
   c = await a.control('side_question', { question: 'Reply with exactly: PROBE-BTW' }, { timeoutMs: 90_000 });
   row(c.ok && /PROBE-BTW/.test(JSON.stringify(c.response ?? '')), 'side_question (/btw) answers in its response', JSON.stringify(c).slice(0, 200));
+  // What a desk asks once its operator's first real words are answered
+  // (Desk.nameIt, OR-219): a title, in `title`, written into the conversation.
+  c = await a.control('generate_session_title', { description: 'Check that Claude Code still speaks the protocol the host was built on', persist: true }, { timeoutMs: 60_000 });
+  row(c.ok && typeof c.response?.title === 'string' && !!c.response.title.trim(), 'generate_session_title answers with a title', JSON.stringify(c).slice(0, 200));
   c = await a.control('mcp_reconnect', { serverName: 'probe' }, { timeoutMs: 60_000 });
   row(c.ok, 'mcp_reconnect of the folder\'s server is answered', JSON.stringify(c));
   c = await a.control('mcp_reconnect', { serverName: 'no-such-server' }, { timeoutMs: 30_000 });

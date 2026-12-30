@@ -282,7 +282,9 @@ on was measured on 2.1.330 before it was built
   (`follow(id, <offset>)`, not `replay`): until then it joined at the end,
   and a reply written while no host ran (a first message to a stopped desk,
   the host killed as its Claude Code started) never reached the floor, with
-  nothing said. Subagents' files are still joined at their end. The real
+  nothing said. Its subagents' files go on from their own places (`subs`,
+  by file name, OR-223); one the record does not name is read from its first
+  word, and with no `subs` (a record from before) they join at their end. The real
   measurement is `host-kill-probe.sh` (**measure-a-real-window**).
 - **The floor wakes a desk that has work waiting and no Claude Code
   running** (task 350, costmo 2026-11-23: the coordinator was down five

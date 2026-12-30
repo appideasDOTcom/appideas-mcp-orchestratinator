@@ -250,3 +250,38 @@ the time limit has passed."
 - **Not shown**: a real limit ending under it (it cannot be made without
   spending one). The first real one is read in the host's and the board's
   records.
+
+### What 0.20.7 changed in the limit rule (OR-31, OR-88, OR-6; 2026-12-29)
+
+- **Nothing the board says by itself is sent to a desk on a limit**
+  (`limitedDesks`): the wake, a room's notice, a lead-change notice, the
+  lead's mail, a sessions notice and a rename's line all wait for the reset
+  plus the grace, and are tried again at the next look, as for a desk that
+  is asking. On costmo's Mac (2026-12-27) a meeting-lead notice went out 93 s
+  into a limit and was refused. A person's own message still goes, and so
+  does a file another agent sends (one send, another agent's act).
+- **A turn that starts before the reset plus the grace keeps the reset**
+  (`limitAhead`; the host's `working` and the hook's UserPromptSubmit). The
+  error is ended as before. The reason is the order things arrive in: the
+  refused turn's `working` and `idle` reach the board seconds before the
+  transcript's limit record, so the desk read idle with no limit, and
+  Autopilot nudged it into the limit ("auto-nudge: 1 unread message", 5 s
+  after the notice). What empties the reset early is the agent going on:
+  any turn of its own that is not its operator's words, dated after the
+  limit's record (`live.limitAt`), and the hook's PreToolUse. After the
+  reset plus the grace a turn's start empties it, as it always did.
+- **The hook's StopFailure names no reset and no longer empties one**
+  whatever stands (`setAwaiting`'s CASE): with the error ended by the turn's
+  start, the old test (`awaiting_kind = 'error'`) let it through.
+  service-developer-2 found it reading the cure, before any walk.
+- **The reset an agent was restarted for is on its `desk_autopilot` row**
+  (`limit_done_ms`, unix ms), not in the board's memory: a board restarted
+  between the restart and the agent's next turn sent the restart again.
+  Kept through Autopilot off and on. The table is not in backups (it is
+  about desks running on this board now), so a restored board starts with
+  none, which is the rule as it was.
+- **A reset with no zone is no reset** (`limitUntil`): `Z` or an offset, or
+  the limit stands as an error with no time. Our host always sends `Z`.
+- **A room's notice goes at a look at the floor** (`sweep`, at most once in
+  2 s), so a row that says one "waits" looks at the floor for longer than
+  that, or it passes with the hold taken out.

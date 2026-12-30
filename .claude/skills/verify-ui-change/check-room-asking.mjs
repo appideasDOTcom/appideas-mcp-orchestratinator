@@ -108,6 +108,23 @@ let sent = chatsSince(w0);
 ok(JSON.stringify(sent.map((x) => x.agent).sort()) === '["bo","cy"]' && sent.every((x) => x.payload.text === WORDS), 'the host was handed the words for Bo and Cy, and nothing for Dee', JSON.stringify(sent.map((x) => [x.agent, x.payload.text])));
 await m.shot(`${shots}/room-asking-held.png`, null, { scale: 1 }).catch(() => {});
 
+// OR-226: the board kept one note a desk, so a second message held behind
+// the same ask took the first one's note away, and the room followed the
+// newest note for every message. Each message is followed by its own note
+// (meetingFollow, by the send's own words). The host saying the first one
+// again (taken, once the ask is answered) is how the row sees which note a
+// line reads: the first's line changes, the second's does not.
+console.log('\na second message while Bo still asks (OR-226)');
+const WORDS2 = 'another thing for the room';
+await say(m, WORDS2);
+const held2 = await until(async () => /held — it reaches the desk once you answer/.test((await lineFor(m, WORDS2, 'Bo')) ?? ''), 10000);
+ok(!!held2 && /held — it reaches the desk once you answer/.test((await lineFor(m, WORDS, 'Bo')) ?? ''), 'both messages read held on Bo\'s line, each under its own words',
+  JSON.stringify([await lineFor(m, WORDS, 'Bo'), await lineFor(m, WORDS2, 'Bo')]));
+await hostEvents([{ type: 'delivery', channel: 'lab', agent: 'bo', state: 'queued', held: true, text: WORDS }]);
+const own = await until(async () => /queued — the window took it/.test((await lineFor(m, WORDS, 'Bo')) ?? ''), 6000);
+ok(!!own && /held — it reaches the desk once you answer/.test((await lineFor(m, WORDS2, 'Bo')) ?? ''), 'the first one\'s note said again by its host changes the first one\'s line, with the second\'s note the desk\'s newest',
+  JSON.stringify([await lineFor(m, WORDS, 'Bo'), await lineFor(m, WORDS2, 'Bo')]));
+
 console.log('\nanswered: the held message reaches Bo, once');
 await m.click('.m-alert[data-for-agent="bo"] [data-act="decide"][data-choice="allow"]');
 const perm = await until(async () => workSince(w0).find((x) => x.kind === 'permission' && x.agent === 'bo'), 6000);
@@ -115,6 +132,7 @@ ok(!!perm, 'the fixture: the answer went to Bo\'s host', JSON.stringify(workSinc
 ctl({});
 const done = await until(async () => /delivered/.test((await lineFor(m, WORDS, 'Bo')) ?? ''), 10000);
 ok(!!done, 'Bo\'s line then reads delivered', await lineFor(m, WORDS, 'Bo'));
+ok(!!await until(async () => /delivered/.test((await lineFor(m, WORDS2, 'Bo')) ?? ''), 10000), 'and the second message\'s too', await lineFor(m, WORDS2, 'Bo'));
 await sleep(1500);
 const boChats = chatsSince(w0).filter((x) => x.agent === 'bo' && x.payload.text === WORDS).length;
 ok(boChats === 1, 'and the words reached Bo\'s host once', String(boChats));

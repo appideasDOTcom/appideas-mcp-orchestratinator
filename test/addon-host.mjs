@@ -1608,7 +1608,7 @@ try {
   eq(board.secretAsks, [], 'and asked for no secret');
   eq(board.events.filter((e) => e.host_id === HOST && e.type === 'state').map((e) => JSON.stringify(Object.keys(e))), [JSON.stringify(['type', 'channel', 'agent', 'state', 'at', 'host_id']), JSON.stringify(['type', 'channel', 'agent', 'state', 'host_id'])], 'a turn\'s start and end are said in the fields they had, and no more, though its Claude Code says what the turn used');
   eq(childrenOf(h.pid).filter((c) => !c.command.includes(STAND_IN)).map((c) => c.command), [], 'the host runs no process but its desk\'s Claude Code');
-  eq(pidRows(HOST).map((r) => Object.keys(r).join()), ['pid,cwd,session,channel,agent,read,offset'], 'and its record of the processes it runs holds its desk\'s, in the fields it had');
+  eq(pidRows(HOST).map((r) => Object.keys(r).join()), ['pid,cwd,session,channel,agent,read,offset,subs'], 'and its record of the processes it runs holds its desk\'s, in the fields it had');
   assert(!procOf(ALPHA).argv.includes('--mcp-config'), 'which was started with no --mcp-config', procOf(ALPHA).argv);
   eq([procOf(ALPHA).person, procOf(ALPHA).orch], [PERSON, []], '(a desk\'s Claude Code has the person\'s environment, and none of the host\'s)');
   // The person's home and Claude Code's own files as they are before any add-on: read again after every way a connector reaches a desk.
@@ -2859,15 +2859,19 @@ try {
         const at = join(realpathSync(FIX), `tiny-${name}`);
         mkdirSync(at);
         writeFileSync(join(at, 'connector.js'), `const l = ${JSON.stringify(`${line}\n`)}.repeat(32000); const go = () => { while (process.stdout.write(l)); process.stdout.once('drain', go); }; go();`);
+        // 300 for the object only begun: a Windows PC reads 183 to 243 ms for it
+        // (core-windows, 72 tries, 2026-12-29), and with no line cost it stands
+        // still 576 ms or more, so the row is still red without the fix.
+        const cap = name === 'begun' ? 300 : 200;
         stood = 0;
-        for (let i = 0; i < 3 && !(stood > 0 && stood < 200); i++) {
+        for (let i = 0; i < 3 && !(stood > 0 && stood < cap); i++) {
           stood = 0;
           let last = performance.now();
           const watch = setInterval(() => { const t = performance.now(); stood = Math.max(stood, t - last); last = t; }, 5);
           held = await converse({ ...connectorCommand(process.execPath, at, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, limit, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
           clearInterval(watch);
         }
-        assert(held.ok === false && stood > 0 && stood < 200, `and so of lines that are ${{ words: 'not JSON', nothing: 'empty', begun: 'an object only begun, each a parse that throws' }[name]}`, [held, Math.round(stood)]);
+        assert(held.ok === false && stood > 0 && stood < cap, `and so of lines that are ${{ words: 'not JSON', nothing: 'empty', begun: 'an object only begun, each a parse that throws' }[name]}`, [held, Math.round(stood)]);
       }
     }
 

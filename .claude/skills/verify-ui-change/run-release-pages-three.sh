@@ -13,9 +13,9 @@
 # named checks in 3.5 minutes.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-A="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary"
+A="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary held notice-rides room-asking"
 B="buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes"
-C="addons stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting scroll panel-stick"
+C="addons stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting scroll panel-stick refused-send"
 words() { echo "$*" | tr ' ' '\n' | sort; }
 ALL="$(sed -n 's/^ALL="\(.*\)"$/\1/p' "$HERE/run-release-pages.sh")"
 [ "$(words "$ALL")" = "$(words "$A $B $C")" ] || { echo "refusing: the checks here are not run-release-pages.sh's (< there, > here):"; diff <(words "$ALL") <(words "$A $B $C"); exit 2; }

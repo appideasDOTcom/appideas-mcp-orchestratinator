@@ -1,0 +1,37 @@
+[
+ [
+  "OR-139: a Mac's terminal is not told the settings folder",
+  "claude",
+  "host/claude.js",
+  "${configDir ? `CLAUDE_CONFIG_DIR=${q(configDir)} ` : ''}",
+  ""
+ ],
+ [
+  "OR-139: the settings folder is typed without quotes",
+  "claude",
+  "host/claude.js",
+  "`CLAUDE_CONFIG_DIR=${q(configDir)} `",
+  "`CLAUDE_CONFIG_DIR=${configDir} `"
+ ],
+ [
+  "OR-139: a Linux terminal is not handed the settings folder",
+  "claude",
+  "host/claude.js",
+  "shell: shellFor(), claude: terminalClaude(), configDir: terminalConfigDir() }",
+  "shell: shellFor(), claude: terminalClaude() }"
+ ],
+ [
+  "OR-139: the Linux script does not say the settings folder",
+  "claude",
+  "host/claude.js",
+  "if [ -n \"$4\" ]; then export CLAUDE_CONFIG_DIR=\"$4\"; fi; ",
+  ""
+ ],
+ [
+  "OR-139: a blank CLAUDE_CONFIG_DIR is taken as a folder",
+  "claude",
+  "host/claude.js",
+  "return dir || null;",
+  "return env.CLAUDE_CONFIG_DIR ?? null;"
+ ]
+]

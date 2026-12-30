@@ -56,7 +56,7 @@ try {
   console.log('a meeting, ended; ann goes on to another conversation');
   const made = await j('/api/floor/meeting', { channel: CH, agents: names, hold: true }); const id = made.id ?? made.room?.id;
   row(!!id, 'the meeting is made', JSON.stringify(made).slice(0, 120));
-  await until(async () => toldRoom('ann'), 30_000); await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
+  await sleep(3000); /* since 0.20.7 the room's notice rides ann's next message (OR-222): nothing is filed to wait for */ await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
   await j('/api/floor/meeting/end', { id, final: true });
   await sleep(6000); await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
   row((await ask('ann', 'Reply with exactly: STILL-A', /STILL-A/)) === true && await sid('ann') === A, 'ended, ann is on the same conversation');

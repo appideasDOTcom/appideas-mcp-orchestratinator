@@ -39,14 +39,15 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { stat as lookAsync } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { basename, delimiter, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
+import { askBoard, discover, entryKeys, folderGone, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -88,6 +89,10 @@ const CANARY_DIR = join(dirname(CONFIG_FILE), 'canary');
  *  host.json, one file a config as the handoffs are (handedFileFor). */
 const RENAMED_FILE = process.env.ORCH_HOST_RENAMED
   ?? join(dirname(CONFIG_FILE), basename(CONFIG_FILE).replace(/\.json$/i, '') === 'host' ? 'renamed.json' : `${basename(CONFIG_FILE).replace(/\.json$/i, '')}.renamed.json`);
+/** What each conversation is called, kept from the one read of its whole
+ *  file (W.useTitles, OR-219), beside host.json and one file a config too. */
+const TITLES_FILE = process.env.ORCH_HOST_TITLES
+  ?? join(dirname(CONFIG_FILE), basename(CONFIG_FILE).replace(/\.json$/i, '') === 'host' ? 'titles.json' : `${basename(CONFIG_FILE).replace(/\.json$/i, '')}.titles.json`);
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
 const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-allowed.json');
@@ -434,6 +439,33 @@ class Host {
   }
 
   /**
+   * A board given as `localhost`: its addresses, looked up once at the start
+   * and kept for ask() (OR-197, OR-229). A name is looked up by one of Node's
+   * four file workers, for each new connection, so with those held a host
+   * went silent as soon as its open connections were spent, and its stop
+   * waited on requests that never left (measured: last heard 27 s ago after
+   * 45 s, killed at 25 s; given 127.0.0.1, neither). Every address found is
+   * kept, not the first: here that is ::1, and a board may listen on
+   * 127.0.0.1 alone. Only the requests use them: the bindings, the origin
+   * and the log keep the name as it was typed. Not found is as before.
+   */
+  findBoard() {
+    const { protocol, hostname } = new URL(this.cfg.url);
+    if (protocol !== 'http:' || hostname !== 'localhost') return;
+    lookup(hostname, { all: true }).then((found) => {
+      this.boardAt = found.map(({ address, family }) => {
+        const at = new URL(this.cfg.url);
+        at.hostname = family === 6 ? `[${address}]` : address;
+        return at.href.replace(/\/+$/, '');
+      });
+      log(`localhost is ${found.map((f) => f.address).join(' and ')}, looked up once`);
+    }).catch(() => {});
+  }
+
+  /** A fetch to the board, at the addresses findBoard kept (askBoard): every request of this host's goes through here. */
+  ask(path, init) { return askBoard(this.boardAt?.length ? this.boardAt : [this.cfg.url], path, init); }
+
+  /**
    * One request to the board. A failure is thrown as one sentence naming the
    * request, the board, what failed and how long it waited (requestFailed in
    * host/log.js) — and every caller logs err.message as it always has, so
@@ -446,17 +478,14 @@ class Host {
     const url = `${this.cfg.url}${path}`;
     const started = Date.now();
     const failed = (what) => new Error(requestFailed({ method, url, what, waitedMs: Date.now() - started, limitMs: timeout }));
+    const init = {
+      method,
+      headers: { 'content-type': 'application/json', 'x-orchestratinator-key': this.cfg.token ?? '' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    };
     let res;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: { 'content-type': 'application/json', 'x-orchestratinator-key': this.cfg.token ?? '' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeout),
-      });
-    } catch (err) {
-      throw failed(failureOf(err));
-    }
+    try { res = await this.ask(path, init); } catch (err) { throw failed(failureOf(err)); }
     if (!res.ok) {
       // A refusal's words ride on the error, for the one caller that acts
       // on them (register(), a protocol mismatch). Read best-effort: a
@@ -495,15 +524,16 @@ class Host {
    *  run can let finish what a crash left (W.leftoverDesks, task 340, 0.19.7). */
   notePids() {
     // And, for every desk on a conversation, how far this run has relayed it
-    // (`read`, `offset`; noteRead), so a run after a kill reads what was
-    // written while no host was running (0.19.7, item 6). A leftover still
+    // (`read`, `offset`, and `subs`, its subagents' files by name; noteRead),
+    // so a run after a kill reads what was written while no host was running
+    // (0.19.7, item 6; the subagents' since OR-223). A leftover still
     // finishing is kept too: a second kill meanwhile must not lose it.
     const rows = [];
     for (const d of this.desks.values()) {
       const pid = d.running ? d.proc.pid : d.leftover?.pid ?? null;
       const read = this.relayed?.get(d) ?? null;
       if (!pid && !read) continue;
-      rows.push({ pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null, channel: d.channel, agent: d.agent, ...(read ? { read: read.session, offset: read.offset } : {}) });
+      rows.push({ pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null, channel: d.channel, agent: d.agent, ...(read ? { read: read.session, offset: read.offset, subs: read.subs } : {}) });
     }
     // And the kept copies of add-ons' connectors, while there are any
     // (Addons.keptRows; W.leftoverKept): no desk's reader takes a row with
@@ -521,11 +551,11 @@ class Host {
   noteRead(snapshot) {
     let moved = false;
     this.relayed ??= new Map();
-    for (const [d, session, offset] of snapshot) {
+    for (const [d, session, offset, subs] of snapshot) {
       const was = this.relayed.get(d);
       if (!session) { if (was) { this.relayed.delete(d); moved = true; } continue; }
-      if (was?.session === session && was.offset === offset) continue;
-      this.relayed.set(d, { session, offset });
+      if (was?.session === session && was.offset === offset && JSON.stringify(was.subs) === JSON.stringify(subs)) continue;
+      this.relayed.set(d, { session, offset, subs });
       moved = true;
     }
     if (moved) this.notePids();
@@ -793,6 +823,30 @@ class Host {
     return r.ok ? { ok: true } : { ok: false, error: r.error };
   }
 
+  /**
+   * The binding files of folders that have been deleted, removed at the
+   * host's start (OR-165): each holds the board's key, and only a Leave or a
+   * later start of the desk took one away, neither of which a deleted folder
+   * gets. A file does not say whose it is, so the folders are asked: every
+   * one Claude Code's settings file names, and this board's seats. A seat's
+   * record stays. Nothing is lost by it, since a folder that comes back has
+   * its file written at its next look or start.
+   */
+  sweepConfigs() {
+    const origin = originOf(this.cfg.url);
+    const files = [
+      // Windows: `projects` may say C:/…, and the file is by the folder as
+      // Node spells it.
+      ...[...readLocalScope().trusted.keys()].flatMap((dir) => [...new Set([dir, resolve(dir)])].map((d) => [this.inRepoTag(d), dir])),
+      ...S.listSeats().filter((s) => s.board === origin).map((s) => [s.seat, s.cwd]),
+    ];
+    for (const [tag, dir] of files) {
+      if (!S.hasConfig(tag) || !folderGone(dir)) continue;
+      S.removeConfig(tag);
+      log(`${dir} has been deleted; removed the binding file written for it`);
+    }
+  }
+
   seatConfig(desk) {
     if (desk.seat) return S.configPath(desk.seat);
     const tag = this.inRepoTag(desk.cwd);
@@ -979,7 +1033,7 @@ class Host {
     // will compare them, and a mark on any bound to some other board — the
     // origin is this host's to know, not the walk's.
     const origin = originOf(this.cfg.url);
-    const roots = this.cfg.roots.map((r) => W.canonical(r));
+    const roots = W.rootsSent(this.cfg.roots);
     const folders = (this.folders ?? []).map((f) => ({
       ...f,
       path: W.canonical(f.path),
@@ -1012,7 +1066,7 @@ class Host {
         // and one to unpack them in, a place for their sensitive settings
         // and a Node to run them with (seams), and absent otherwise, so the
         // body of a host that has none is what it was before add-ons.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, before: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -1046,7 +1100,7 @@ class Host {
       // (noteRead): what was written while no host was running, a reply a
       // killed host's Claude Code finished, reaches the floor (0.19.7).
       const read = this.readAt?.get(`${d.channel}|${d.agent}`);
-      if (desk && !desk.lastSessionId && d.sdk_session_id) await desk.follow(d.sdk_session_id, read?.session === d.sdk_session_id ? read.offset : 'end');
+      if (desk && !desk.lastSessionId && d.sdk_session_id) await desk.follow(d.sdk_session_id, read?.session === d.sdk_session_id ? read.offset : 'end', read?.subs);
     }
     return reply;
   }
@@ -2343,7 +2397,7 @@ class Host {
       warn(`search: "${query}" ${how}${tail ? `: ${tail}` : ''}`);
       say({ rows: [], error: `the search ${how}${tail ? `: ${tail}` : ''}` });
     });
-    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] }));
+    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE, letters: W.lettersKept() }));
     return undefined;
   }
 
@@ -2356,7 +2410,7 @@ class Host {
   searchInWorker(query, deep, say) {
     let worker;
     try {
-      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } } });
+      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE, letters: W.lettersKept() } } });
     } catch (err) {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
@@ -2851,6 +2905,10 @@ class Host {
         // than the error turn, which hands the words and the files back to
         // the box. The host says it is still here while one comes (keptLive).
         const files = Array.isArray(item.payload?.files) ? item.payload.files : [];
+        // The board's notes that ride in front (OR-222): passed beside the
+        // words, never joined to them, so a receipt, a title and the turn on
+        // the floor stay the person's own words.
+        const before = Array.isArray(item.payload?.before) ? item.payload.before.filter((t) => typeof t === 'string' && t.trim()) : [];
         if (files.length) {
           let paths;
           try {
@@ -2860,7 +2918,7 @@ class Host {
             // The why, then what became of the message. Not "not sent — …":
             // a meeting room puts "not delivered — " before a desk's error, and
             // the two read as "not delivered — not sent — …" (QA, PR #58 Info 6).
-            this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'upload_failed', message: `${err.message}; nothing was typed` }, true);
+            this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'upload_failed', message: `${err.message}; nothing was typed`, ...(before.length ? { unsaid: item.id } : {}) }, true);
             break;
           }
           text = UP.withAttachments(text, paths, typeof item.payload?.attached_by === 'string' ? item.payload.attached_by : null);
@@ -2870,7 +2928,7 @@ class Host {
         // this moment: `notice` on the work, or (from a board before it) the
         // text being one <meeting-room> block, as the relay files it.
         const notice = item.payload?.notice === true || /^<meeting-room>[\s\S]*<\/meeting-room>$/.test(text.trim());
-        if (text.trim()) await desk.say(text, { unasked: notice && !files.length });
+        if (text.trim()) await desk.say(text, { unasked: notice && !files.length, before, item: item.id });
         break;
       }
       case 'permission': {
@@ -3029,7 +3087,7 @@ class Host {
       await this.stop();
       process.exit(0);
     };
-    this.updating = U.runUpdate({ commit: p.commit, branch: p.branch, repo: p.repo, from: p.from, finish: p.finish === true }, { say, boardUrl: this.cfg.url, restart })
+    this.updating = U.runUpdate({ commit: p.commit, branch: p.branch, repo: p.repo, from: p.from, finish: p.finish === true }, { say, ask: (path, init) => this.ask(path, init), restart })
       .catch((err) => say('preflight', 'failed', `the update stopped on an error in the host: ${err.message}`))
       .finally(() => { this.updating = null; });
   }
@@ -3051,7 +3109,7 @@ class Host {
       try {
         await this.watch();
         // What was read is kept as relayed once it is on the board (noteRead).
-        const snapshot = [...this.desks.values()].map((d) => [d, d.lastSessionId, d.offset]);
+        const snapshot = [...this.desks.values()].map((d) => [d, d.lastSessionId, d.offset, d.subsRead()]);
         const upTo = this.pushed;
         await this.flush();
         if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);
@@ -3139,7 +3197,7 @@ class Host {
 
   /** The files an item carries, on their way: a message's attachments as their paths, or a send_file's answer. */
   filesFor(item, desk) {
-    const board = { url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId };
+    const board = { ask: (path, init) => this.ask(path, init), token: this.cfg.token, hostId: this.cfg.hostId };
     if (item.kind === 'send_file') {
       return this.keptLive('a file sent to the board', () => UP.sendFile({ ...board, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null, seat: desk.seat ?? null }));
     }
@@ -3303,10 +3361,15 @@ class Host {
     // One last read of every desk's transcript, so what was written between
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
-    // relayed, and the next run joins the transcript at its end).
+    // relayed). Its place is kept as the watch keeps one (noteRead), so the
+    // next run goes on after it: without that, these words were on the floor
+    // a second time at the next start (OR-196).
     await this.workersAnswer(2000);
     try { await this.watch({ wait: true }); } catch (err) { warn(`last read of the transcripts: ${err.message}`); }
+    const snapshot = [...this.desks.values()].map((d) => [d, d.lastSessionId, d.offset, d.subsRead()]);
+    const upTo = this.pushed;
     await this.flush();
+    if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);
     // Best effort — the board reads a host whose heartbeat has stopped as
     // gone anyway (HOST_STALE_SECONDS) — but said, like every other request
     // that fails.
@@ -3436,17 +3499,20 @@ async function main() {
     if (kept) log(`${kept} attachment${kept === 1 ? '' : 's'} from before 0.19.8 kept for this host's desks to send on`);
   } catch (err) { warn(`attachments from before 0.19.8: ${err.code ?? err.message}`); }
 
+  W.useTitles(TITLES_FILE, { scan: true });
   const host = new Host(cfg);
+  host.findBoard();
   // Told where add-ons go and not able to use it: said once, here, with why
   // (seams in host/addons.js). A host that was told nothing says nothing.
   if (!host.addons.capable() && ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE'].some((k) => process.env[k])) warn(`add-ons are not offered by this host: ${host.addons.seams.why}`);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
+  host.sweepConfigs();
   left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));
   host.readAt = new Map(left.read.map((r) => [`${r.channel}|${r.agent}`, r]));
   // Kept in the record until this run has read further, so a second kill
   // before its first read still finds where the first run had got to.
-  host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset }]));
+  host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset, subs: r.subs }]));
   // A kept copy of an add-on's connector the earlier run left (W.leftoverKept):
   // ended now, by pid, since nothing else ever would.
   for (const k of await W.leftoverKept(pidsFile)) {

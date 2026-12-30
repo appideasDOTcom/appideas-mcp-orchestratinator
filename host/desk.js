@@ -157,6 +157,7 @@ export class Desk {
     this.cwd = W.canonical(cwd);
     this.proc = null;             // the Agent running for this desk, if one is
     this.sessionId = null;        // the conversation our process is on, while it runs
+    this.titleWords = null;       // the operator's real words not yet answered, for nameIt
     this.lastSessionId = null;    // the conversation this desk is, which outlives any process
     this.holder = null;           // 'floor' | 'editor' | null, as last reported
     this.holders = 0;
@@ -194,6 +195,10 @@ export class Desk {
    * now, 'tail' its recent past, or a number: the byte an earlier run of this
    * host had read it to (Host.noteRead, 0.19.7). What was written after it
    * while no host was running is new to the floor, so it is not `replay`.
+   * `subs` is the same for its subagents' files (subsRead): one it does not
+   * name was begun after that run's last read, so it is read from its first
+   * word. With none kept (a record from before OR-223) they are joined at
+   * their end.
    *
    * Where its files end is found first, and the desk is put on it in one go
    * after. The watch runs beside this on its own loop: named first, as it
@@ -204,7 +209,7 @@ export class Desk {
    * it back, so nothing can leave the desk deaf. Of two at once the one
    * asked for last wins.
    */
-  async follow(id, mode = 'end') {
+  async follow(id, mode = 'end', subs = null) {
     if (mode === true) mode = 'start';
     else if (mode === false) mode = 'end';
     const turn = ++this.follows;
@@ -220,12 +225,19 @@ export class Desk {
       // A conversation shorter than where it was read to has been written
       // anew; it is joined at its end, as before.
       offset = at != null && at <= size ? at : mode === 'tail' ? await W.tailFrom(path, size, { turns: TAIL_TURNS, from: TAIL_BYTES, max: TAIL_MAX_BYTES }) : size;
-      for (const sub of await W.subagentTranscripts(path).catch(() => [])) subOffsets.set(sub.path, await W.transcriptSize(sub.path));
+      for (const sub of await W.subagentTranscripts(path).catch(() => [])) {
+        const end = await W.transcriptSize(sub.path);
+        const kept = at != null && at <= size && subs ? subs[basename(sub.path)] ?? 0 : end;
+        subOffsets.set(sub.path, Math.min(kept, end));
+      }
       if (turn !== this.follows) return;
       this.joining = null;
     }
     Object.assign(this, { lastSessionId: id, offset, subOffsets, joinedAt, model: null });
   }
+
+  /** How far each of its subagents' files has been read, by name, for the record on disk (Host.notePids). */
+  subsRead() { return Object.fromEntries([...this.subOffsets].map(([file, offset]) => [basename(file), offset])); }
 
   /** Say on the floor what the host did on the person's behalf: a line labeled host. */
   told(text, sessionId) {
@@ -440,7 +452,7 @@ export class Desk {
     });
     // /clear: the conversation it names is not the session's id; the init
     // right after it is, and that moves the desk (agent.js, readRecord).
-    proc.on('reset', () => { this.sessionId = null; });
+    proc.on('reset', () => { this.sessionId = null; this.titleWords = null; });
     proc.on('status', (m) => {
       this.noteMode(proc, m.mode);
       if (m.status === 'compacting') this.host.emit({ type: 'receipt', channel: this.channel, agent: this.agent, command: 'compact', said: 'compacting', text: '/compact', session_id: this.sessionId, compacting: true }, true);
@@ -472,6 +484,7 @@ export class Desk {
       this.tell('work.ended');
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
+      if (m.ok) this.nameIt(proc);
     });
     // What its Claude Code waits on (a background job, a long command), said
     // as it changes; the registration says it again (Host, desks[].waiting).
@@ -502,6 +515,7 @@ export class Desk {
       this.proc = null;
       this.host.notePids?.();
       this.sessionId = null;
+      this.titleWords = null;   // the conversation's, and the next start may be on another
       for (const [id, ask] of this.asks) { this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true); this.tell('ask.closed', ask); }
       this.asks.clear();
       // Its turn is over with it. Said now, after its asks are gone (an idle
@@ -550,7 +564,16 @@ export class Desk {
           this.report();
           return;
         }
-        const message = missing
+        // The start failed and the desk's folder is not on disk (moved,
+        // deleted, its disk away): Node reports a spawn in a folder that is
+        // not there as ENOENT naming the program, and the line below then
+        // said Claude Code is not installed (desktop-dev, 2026-12-29, the
+        // packaged app). Said as what is seen, the folder and that it is not
+        // there, and nothing more. Still agent_missing: it stands, as the
+        // next message meets the same thing. A folder deleted outright has
+        // its binding file removed at the host's next start (sweepConfigs).
+        const noFolder = missing && !!e.error && !existsSync(this.cwd);
+        const message = noFolder ? `the desk's Claude Code could not be started: its folder, ${this.cwd}, is not there` : missing
           ? `the desk's Claude Code could not be started on this machine${why}. Claude Code (\`${W.CLAUDE}\`) is not installed, or not where the host looks for it; reinstall it, or run the host's installer again so it finds it`
           : `the desk's Claude Code ended (${e.signal ?? `code ${e.code}`})${why}. The next message starts it again.`;
         if (!onPurpose) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, code: missing ? 'agent_missing' : 'agent_exited', message }, true);
@@ -689,8 +712,15 @@ export class Desk {
     return { ok: true, done: true };
   }
 
-  /** Deliver the operator's words, starting the desk's Claude Code if it is not running. */
-  async say(text) {
+  /**
+   * Deliver the operator's words, starting the desk's Claude Code if it is
+   * not running. `before`: the board's notes that ride in front of the words (OR-222),
+   * sent as blocks of their own in the same message. Only with a message:
+   * the board puts none on a command. `item` is that work's id, said back on
+   * an error (`unsaid`), so the board owes the notes again.
+   */
+  async say(text, { before: notes = [], item = null } = {}) {
+    const unsaid = notes.length && item != null ? { unsaid: item } : {};
     const plan = commandPlan(text, this.server);
     const cmdName = plan.name ?? plan.command ?? null;
     if (plan.kind === 'refuse') {
@@ -700,7 +730,7 @@ export class Desk {
     const before = this.proc;   // what was running when the message came (below)
     const up = await this.ensure();
     if (!up.ok) {
-      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: up.error, code: up.code ?? null, command: cmdName }, true);
+      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: up.error, code: up.code ?? null, command: cmdName, ...unsaid }, true);
       return up;
     }
     if (plan.kind === 'control') {
@@ -732,7 +762,11 @@ export class Desk {
     }
     let proc = this.proc;
     let wasWorking = proc.working;
-    let r = await proc.send(plan.text);
+    // Kept before the send: a short turn's end can be read with the message's
+    // own echo, before this goes on (nameIt).
+    const owed = this.titleWords;
+    this.titleWords ??= W.realWords(text);
+    let r = await proc.send(plan.text, { before: notes });
     // Its Claude Code ended before it took the message (0.19.3, QA's 0.18.6
     // review): it was running when the message came, so it was written in
     // and then lost with the process, and the floor said "not delivered" for
@@ -754,11 +788,13 @@ export class Desk {
         log(`${this.label}: its Claude Code ended before it took a message, so the host started it again and sent the message once more`);
         proc = this.proc;
         wasWorking = proc.working;
-        r = await proc.send(plan.text);
+        this.titleWords ??= W.realWords(text);
+        r = await proc.send(plan.text, { before: notes });
       }
     }
     if (!r.ok) {
-      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName }, true);
+      this.titleWords = proc.exited ? null : owed;
+      this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName, ...unsaid }, true);
       return r;
     }
     // Held behind a prompt (agent.js send, F17): said as queued at once, and
@@ -767,12 +803,48 @@ export class Desk {
     if (r.held) {
       this.host.emit({ type: 'delivery', channel: this.channel, agent: this.agent, state: 'queued', text, held: 'asking' }, true);
       r.taken.then((t) => {
-        if (!t.ok) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${t.error}`, code: t.code ?? 'not_delivered', command: cmdName }, true);
+        if (!t.ok) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${t.error}`, code: t.code ?? 'not_delivered', command: cmdName, ...unsaid }, true);
       });
       return { ok: true, queued: true, held: true };
     }
     if (wasWorking) this.host.emit({ type: 'delivery', channel: this.channel, agent: this.agent, state: 'queued', text, held: false }, true);
     return { ok: true, queued: wasWorking };
+  }
+
+  /**
+   * Ask Claude for the conversation's title, once the operator's real words
+   * have been answered (OR-219; costmo, 2026-12-29: a short title written by
+   * Claude, not the operator's first words). Once a conversation, an old one
+   * with no title included, and never one that has a title: the whole file
+   * is looked through first, since a name the person gave can sit anywhere
+   * in it. Claude Code writes the title into the conversation (`persist`);
+   * the host keeps it too (W.titleAsked says why).
+   *
+   * Measured on 2.1.358 (2026-12-29, desks on Haiku, Sonnet and Opus): Haiku
+   * writes it whatever the desk runs, about 1,220 tokens in and 24 out, in
+   * 0.6 s, and asked while a turn runs it is answered at once and the turn
+   * is no longer for it.
+   *
+   * Nothing is said when it is not done, on purpose: a Claude Code that does
+   * not know the request, a refusal and no answer all leave the conversation
+   * called by its first real words (sessionsIn), which is what it was called
+   * before this, so there is nothing for the operator to do or to read. Only
+   * a Claude Code that ended first is asked again, at the next real words.
+   */
+  async nameIt(proc) {
+    const words = this.titleWords;
+    const id = this.sessionId;
+    if (!words || !id || proc.naming) return;
+    this.titleWords = null;
+    proc.naming = true;
+    try {
+      if (W.titleKept(id)?.asked) return;
+      const kept = await W.titlesOf(W.transcriptPath(this.cwd, id), id);
+      if (kept.custom || kept.ai || kept.asked || this.proc !== proc || this.sessionId !== id) return;
+      const r = await proc.control('generate_session_title', { description: words.slice(0, 2000), persist: true });
+      if (!r.ok && (r.code === 'no_process' || r.code === 'exited')) return;
+      W.titleAsked(id, r.ok ? r.response?.title : null);
+    } catch (err) { warn(`${this.label}: the conversation's title: ${err.message}`); } finally { proc.naming = false; }
   }
 
   /** End the desk's Claude Code, for a handoff, a move, a leave or the host stopping. */

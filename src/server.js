@@ -239,7 +239,8 @@ const HOST_FILE_PATH = '/api/host/file';
 // What an owner's own host says it added carries the add-on's window whole
 // (4 MB at most, and up to twice that as JSON), so its events may be as
 // large as the file the add-on came in. A host that came through the service
-// has no add-ons, and stays at the 4mb.
+// has no add-ons, and stays at the 4mb; so does a request without the host's
+// key, which the route's own guard then refuses (OR-23).
 const jsonEvents = express.json({ limit: FILE_MOST });
 const HOST_EVENTS_PATH = '/api/host/events';
 // The broker between the send_file tool and the floor's routes (src/files.js).
@@ -251,7 +252,7 @@ const files = createFiles();
 const RESTORE_PATHS = new Set(['/api/admin/backup/restore', '/api/admin/backup/restore-floor', '/api/admin/backup/floors']);
 app.use((req, res, next) => {
   if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH || req.path === ADDON_FILE_PATH) return next();
-  if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);
+  if (req.path === HOST_EVENTS_PATH && !req.relay && auth.mayIngest(req)) return jsonEvents(req, res, next);
   if (!RESTORE_PATHS.has(req.path)) return jsonBody(req, res, next);
   // Who may not restore is refused before a byte of the file is parsed: a
   // guest goes on with no body to the scope below, which refuses it by its

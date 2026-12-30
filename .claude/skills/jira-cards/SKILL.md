@@ -239,6 +239,18 @@ known".
   costmo (his words), or not shown and on which card. His cards are moved by
   him, or on his word.
 
+- **A leftover filed in Backlog under the round's epic keeps that epic
+  open** (OR-216 under OR-204). Say so to costmo when filing it, and offer
+  Defer.
+
+## A round's cards, start to finish (0.20.6, 2026-12-29; QA's steps)
+
+1. The scope is the epic's children, read by JQL (`parent = OR-<epic>`).
+2. Each card's "Done when" goes into the brief of the reader who checks it.
+3. Passed QA at QA's PASS.
+4. When production is read back: one comment with the proof, then Done.
+5. A JQL read-back of the round's keys: every one is where it should be.
+
 ## The read-back
 
 ```
@@ -259,6 +271,8 @@ he had marked DROP on 12-21 and the won't-do list).
   `project = "OR"`.
 - A search's compact view returns no description, even when `fields` asks
   for it. Add `view: "evidence"`, in a search as in `getJiraIssue`.
+- `getJiraIssue`'s compact view returns neither `parent` nor `fixVersions`.
+  Read both by a search with `view: "evidence"`.
 - `editJiraIssue` answers with the whole card every time, so twenty label
   edits cost twenty cards of reading. Get labels right at create.
 - Labels are set whole: send the full list, not the one to add.

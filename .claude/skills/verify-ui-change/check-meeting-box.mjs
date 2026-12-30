@@ -233,6 +233,86 @@ ok(now.left === want.left && now.top === want.top && now.width === small.width &
 r = await read(floor);
 ok(roomOf(r).boxes.length === 1 && r.floor === 'lab' && await floor.evalJs(`document.querySelector('#floor-panel')?.classList.contains('hidden') !== false`) && (await openWindows()).includes(A.url),
   'nothing else happened: no panel opened, no meeting ended, the floor is where it was');
+// A press the rooms are rebuilt under (OR-21). The label pressed is out
+// of the document by the release, and a browser makes no click of that.
+{
+  const SEL = `svg.room .meetBox[data-meeting="${A.id}"] .meetLabel`;
+  const flip = () => db.prepare(`UPDATE hosted_desks SET state = CASE state WHEN 'working' THEN 'idle' ELSE 'working' END WHERE channel = 'lab' AND agent = 'gus'`).run();
+  await A.m.windowBounds({ left: 12, top: 8, width: 420, height: 330, windowState: 'normal' });
+  await floor.evalJs(`(() => { window.__click = null; window.__pressed = document.querySelector(${JSON.stringify(SEL)}); return true; })()`);
+  await watchCalls(A.m);
+  let gone = false;
+  await floor.press(SEL, SEL, { held: async () => {
+    flip();
+    for (let k = 0; k < 40 && !gone; k++) { await floor.evalJs('window.floorPollNow?.()'); await sleep(100); gone = await floor.evalJs('window.__pressed?.isConnected === false'); }
+    return true;
+  } });
+  await sleep(400);
+  const took = await calls(A.m);
+  ok(gone, 'the rooms were redrawn while the button was down: the label pressed is out of the page');
+  ok(took.filter((c) => c[0] === 'moveTo').length === 1 && took[0]?.[0] === 'focus',
+    'and the release on the label drawn in its place still brings the room\'s window, once', JSON.stringify({ took, click: await lastClick(floor) }));
+  flip();
+  await floor.evalJs('window.floorPollNow?.()');
+  await sleep(300);
+}
+// And every other control of the room the same way (OR-224): the room's
+// Select, a desk in the box, and End meeting. Each press goes down, the
+// rooms are redrawn under it (Gus, outside the box, starts or stops working)
+// and it comes up on what was drawn in its place.
+{
+  const flip = () => db.prepare(`UPDATE hosted_desks SET state = CASE state WHEN 'working' THEN 'idle' ELSE 'working' END WHERE channel = 'lab' AND agent = 'gus'`).run();
+  const gusWas = db.prepare(`SELECT state FROM hosted_desks WHERE channel = 'lab' AND agent = 'gus'`).get().state;
+  // `corner`: press the control's top left corner, not its middle (a desk's
+  // middle is its sign, which opens the details card, not the desk).
+  // `to`: let go on this one, as it is drawn by then, in place of `sel`.
+  const under = async (sel, corner = false, to = null) => {
+    const at = corner
+      ? JSON.parse(await floor.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + 5, y: r.y + 5 }); })()`))
+      : sel;
+    await floor.evalJs(`(() => { window.__pressed = ${corner ? `document.elementFromPoint(${at.x}, ${at.y})` : `document.querySelector(${JSON.stringify(sel)})`}; return true; })()`);
+    let gone = false;
+    await floor.press(at, to ?? at, { held: async () => {
+      flip();
+      for (let k = 0; k < 40 && !gone; k++) { await floor.evalJs('window.floorPollNow?.()'); await sleep(100); gone = await floor.evalJs('window.__pressed?.isConnected === false'); }
+      return true;
+    } });
+    await sleep(400);
+    return gone;
+  };
+  const SELECT = 'svg.room[data-channel="lab"] [data-act="select-room"]';
+  let redrawn = await under(SELECT);
+  ok(redrawn && await floor.evalJs(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`), 'Select, pressed with the rooms redrawn under it, still starts selecting', JSON.stringify({ redrawn }));
+  if (await floor.evalJs(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`)) await floor.click(SELECT);
+  await floor.waitFor(`!document.querySelector('svg.room.selecting')`).catch(() => {});
+  redrawn = await under('svg.room[data-channel="lab"] .desk[data-agent="cy"] .deskHit', true);
+  ok(redrawn && await floor.evalJs(`document.querySelector('#floor-panel')?.dataset.agent === 'cy'`), 'a desk in the box, pressed the same way, still opens', JSON.stringify({ redrawn, panel: await floor.evalJs(`document.querySelector('#floor-panel')?.dataset.agent ?? null`) }));
+  if (await floor.evalJs(`!!document.querySelector('#floor-panel [data-act="close-panel"]')`)) await floor.click('#floor-panel [data-act="close-panel"]');
+  await sleep(300);
+  const E = await meet(floor, ['ivy', 'jo']);
+  // Down on one meeting's End meeting and up on another's is a press on
+  // neither: the browser makes no click of it, and nor does the page
+  // (the key both ends are compared by).
+  const F = await meet(floor, ['ed', 'hal']);
+  const endOf = (m) => `svg.room .meetBox[data-meeting="${m.id}"] .meetEnd`;
+  redrawn = await under(endOf(E), false, endOf(F));
+  await sleep(1500);
+  const stand = (await meetings()).filter((x) => [E.id, F.id].includes(x.id) && !x.ended_at).map((x) => x.id);
+  const drawn = JSON.parse(await floor.evalJs(`JSON.stringify([...document.querySelectorAll('svg.room .meetBox')].map((g) => Number(g.dataset.meeting)))`));
+  const open = await openWindows();
+  ok(redrawn && [E, F].every((m) => stand.includes(m.id) && drawn.includes(m.id) && open.includes(m.url)),
+    'End meeting pressed on one meeting and let go on another\'s, the rooms redrawn between, ends neither', JSON.stringify({ redrawn, E: E.id, F: F.id, stand, drawn }));
+  if (open.includes(F.url)) { await floor.press(endOf(F)); await gone(F.url); }
+  await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${F.id}"]')`, { timeout: 6000 }).catch(() => {});
+  redrawn = await under(`svg.room .meetBox[data-meeting="${E.id}"] .meetEnd`);
+  const ended = await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${E.id}"]')`, { timeout: 6000 }).then(() => true, () => false);
+  ok(redrawn && ended && await gone(E.url), 'and End meeting, pressed the same way, still ends that meeting and closes its window', JSON.stringify({ redrawn, ended }));
+  if (!ended) { await floor.press(`svg.room .meetBox[data-meeting="${E.id}"] .meetEnd`); await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${E.id}"]')`, { timeout: 6000 }).catch(() => {}); await gone(E.url); }
+  // Gus as he was, whatever the count of flips.
+  db.prepare(`UPDATE hosted_desks SET state = ? WHERE channel = 'lab' AND agent = 'gus'`).run(gusWas);
+  await floor.evalJs('window.floorPollNow?.()');
+  await sleep(300);
+}
 // Larger than the screen it is brought to: made to fit it.
 const scr = await screenOf(floor);
 await A.m.windowBounds({ left: 0, top: 0, width: scr.width + 200, height: scr.height + 150 });

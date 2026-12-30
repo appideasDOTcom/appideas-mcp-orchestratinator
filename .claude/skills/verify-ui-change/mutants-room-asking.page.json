@@ -22,5 +22,11 @@
     "src/ui/floor.js",
     "    const plan = nudge ? nudgePlan(desks) : messagePlan(desks);",
     "    const plan = messagePlan(desks);"
+  ],
+  [
+    "OR-226: every room message follows the desk's newest note, whichever message it is for",
+    "src/ui/floor.js",
+    "const note = (p?.delivery ? p.earlier ?? [] : []).find((n) => meetSquash(n.text).includes(words)) ?? p?.delivery;",
+    "const note = p?.delivery;"
   ]
 ]

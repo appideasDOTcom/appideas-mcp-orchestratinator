@@ -264,8 +264,55 @@ export function shellFor({ told = '', env = process.env, account = () => userInf
  * too, so a mismatch quietly pointed at a file that does not exist.
  */
 export function canonical(p) {
+  const at = resolved(p);
+  return underLetter.size && typeof at === 'string' ? underLetter.get(at.toLowerCase()) ?? at : at;
+}
+
+/** What the file system says a path is, a drive letter's own meaning included. */
+export function resolved(p) {
   if (typeof p !== 'string' || !p) return p;
   try { return realpathSync.native(p); } catch { return p; }
+}
+
+/**
+ * Folders known by a Windows drive letter that stands for another path (made
+ * with subst, or a mapped network drive), by the path behind it. Claude Code
+ * files such a folder's binding, and its conversations, under the letter
+ * (`T:/repo`), and the system resolves the letter away: the desk came up
+ * live, was looked for behind the letter at its first message, read as bound
+ * to nothing and was let go unanswered (core-windows, 0.20.7; the same since
+ * canonical() was written). Only a folder bound under the letter alone is in
+ * here. One bound behind it, or by a file in the folder, works by the path
+ * behind and keeps it, and with it the conversations filed there.
+ */
+const underLetter = new Map();
+/** What `dir` is by its letter, `[path behind, path by the letter]`, or null where the letter is a disk's own or it is a junction that leads away. */
+export function byLetter(dir, resolve = resolved) {
+  const letter = /^([a-z]):[\\/]/i.exec(dir)?.[1]?.toUpperCase();
+  if (!letter) return null;
+  const at = resolve(dir);
+  if (at.slice(0, 2).toUpperCase() === `${letter}:`) return null;
+  const top = `${resolve(`${letter}:\\`).replace(/\\+$/, '')}\\`;
+  return `${at}\\`.toLowerCase().startsWith(top.toLowerCase()) ? [at, `${letter}:\\${at.slice(top.length)}`] : null;
+}
+/** Keep the letter for these folders and no others: `dirs` is every desk just found, `behind(path, dir)` whether that desk is bound there too (discover, host/identity.js). */
+export function keepLetters(dirs, behind, resolve = resolved) {
+  const kept = [];
+  for (const dir of dirs) {
+    const by = byLetter(dir, resolve);
+    if (by && !behind(by[0], dir)) kept.push([by[0].toLowerCase(), by[1]]);
+  }
+  useLetters(kept);
+}
+/** The folders known by a letter, for a process or a worker of this host's own, and that one taking them up: a search runs in one, where nothing was found, and looked for the conversations behind the letter. */
+export const lettersKept = () => [...underLetter];
+export function useLetters(kept) {
+  underLetter.clear();
+  for (const [at, path] of kept) underLetter.set(at, path);
+}
+/** This host's roots as the board compares folders with them: by the path behind, and by the letter too while a desk is known by one. */
+export function rootsSent(roots, resolve = resolved) {
+  return [...new Set(roots.flatMap((r) => [resolve(r), ...(underLetter.size ? byLetter(r, resolve)?.slice(1) ?? [] : [])]))];
 }
 
 /* ───────────────────────── which window ───────────────────────── */
@@ -710,7 +757,7 @@ export async function leftoverDesks(file) {
   // start went missing on the floor (QA, core #101's review; 0.19.8 C4).
   const read = rows
     .filter((r) => typeof r?.channel === 'string' && typeof r?.agent === 'string' && typeof r?.read === 'string' && Number.isInteger(r?.offset) && r.offset >= 0)
-    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.read, offset: r.offset }));
+    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.read, offset: r.offset, ...(r.subs && typeof r.subs === 'object' ? { subs: r.subs } : {}) }));
   return { live, read };
 }
 
@@ -1233,9 +1280,32 @@ export function linuxTerminalOrder(env = process.env) {
  * again after it exits, so the window stays as a Mac's Terminal does. The
  * folder and session go in as arguments, never into the script's text.
  */
-export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude' }) {
-  const script = 'cd -- "$1" || exit; if [ -n "$2" ]; then "$3" --resume "$2"; else "$3"; fi; exec "$0" -l';
-  return [shell, '-lc', script, shell, cwd, sessionId ?? '', claude];
+export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude', configDir = null }) {
+  // `$4`: the settings folder this host's Claude Code is kept in, when that
+  // is not the usual one (terminalConfigDir). GNOME Terminal and Ptyxis are
+  // one process serving every window, so the host's own environment does not
+  // reach the shell: it is said here.
+  const script = 'cd -- "$1" || exit; if [ -n "$4" ]; then export CLAUDE_CONFIG_DIR="$4"; fi; if [ -n "$2" ]; then "$3" --resume "$2"; else "$3"; fi; exec "$0" -l';
+  return [shell, '-lc', script, shell, cwd, sessionId ?? '', claude, configDir ?? ''];
+}
+
+/**
+ * The settings folder a terminal's Claude Code must be told of: the host's
+ * own CLAUDE_CONFIG_DIR, when it runs under one. A terminal is a program of
+ * its own and does not inherit it, so `claude --resume <id>` looked in
+ * ~/.claude and said "No conversation found with session ID" (OR-139,
+ * measured 2026-11-23 and again 2026-12-29 on 0.20.6). Null on an ordinary
+ * computer, and the line typed is then what it always was.
+ */
+export function terminalConfigDir({ env = process.env } = {}) {
+  const dir = typeof env.CLAUDE_CONFIG_DIR === 'string' ? env.CLAUDE_CONFIG_DIR.trim() : '';
+  return dir || null;
+}
+
+/** The line a Mac's terminal is told to type, and the one shown when none opens. */
+export function terminalLine({ cwd, sessionId, claude = 'claude', configDir = null }) {
+  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  return `cd ${q(cwd)} && ${configDir ? `CLAUDE_CONFIG_DIR=${q(configDir)} ` : ''}${q(claude)}${sessionId ? ` --resume ${sessionId}` : ''}`;
 }
 
 /**
@@ -1260,7 +1330,7 @@ export function terminalClaude({ env = process.env, exists = existsSync, claude 
 }
 
 async function openInTerminalLinux({ cwd, sessionId, cmd }) {
-  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor(), claude: terminalClaude() });
+  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor(), claude: terminalClaude(), configDir: terminalConfigDir() });
   const order = linuxTerminalOrder();
   const tried = [];
   for (const name of order) {
@@ -1387,7 +1457,6 @@ function bringToFront(title, { proc = null, what = `the Windows Terminal window 
  * diverge without a word.
  */
 export async function openInTerminal({ cwd, sessionId }) {
-  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const resume = sessionId ? ` --resume ${sessionId}` : '';
   if (WINDOWS) {
     const title = `orchestratinator · ${Date.now().toString(36).slice(-4)}`;
@@ -1405,7 +1474,7 @@ export async function openInTerminal({ cwd, sessionId }) {
       return { ok: false, cmd, error: `could not open Windows Terminal: ${err?.code === 'ENOENT' ? 'wt.exe is not installed' : err?.message ?? err}. Run \`${cmd}\` in ${cwd} yourself.` };
     }
   }
-  const cmd = `cd ${q(cwd)} && ${q(terminalClaude())}${resume}`;
+  const cmd = terminalLine({ cwd, sessionId, claude: terminalClaude(), configDir: terminalConfigDir() });
   if (LINUX) return openInTerminalLinux({ cwd, sessionId, cmd });
   const term = pickTerminal();
   if (!term) return { ok: false, cmd, error: `ORCH_TERMINAL is set to "${process.env.ORCH_TERMINAL}", which this host has no script for. Set it to "iterm" or "terminal", or run \`${cmd}\` yourself.` };
@@ -1549,13 +1618,15 @@ async function lastTurnAt(path) {
  * that opens with an `<ide_opened_file>` block is titled by the words after
  * it, not the tag.
  *
- * Deliberate omission, and the cost not paid: a `custom-title` written early
- * in a long session and never repeated sits past the head and before the tail
- * and is missed — the conversation shows its AI title or first prompt
- * instead. Claude Code rewrites the title record often (781 copies of one in
- * a real transcript, 2026-09-10), so the tail nearly always has it; a full
- * scan of thirty multi-megabyte files on every open of the picker is what
- * this buys. A file with no spoken turn in either read is listed with no
+ * What sits past the head and before the tail (OR-219): the two reads found
+ * no title for 95 of costmo's 100 History rows, because a conversation begun
+ * on the floor has no `ai-title` and its first words come after 64 KB of
+ * Claude Code's own records (376 of 451 files). So a file longer than the
+ * head is read whole once, off this call (wantTitles, scanTitles), and what
+ * that finds is kept by the host (useTitles): the first real words, the
+ * agent's first line, and a title record wherever it sits. A list made
+ * before that read has ended has the two reads' answer, and the next list
+ * has the rest. A file with no spoken turn at all is listed with no
  * title: a tab opened and closed, and the page says so rather than hiding it,
  * because the current window's own conversation looks exactly like that for
  * its first minute.
@@ -1594,19 +1665,28 @@ export async function sessionsIn(cwd, { limit = 30, ours = new Set() } = {}) {
     const id = f.name.slice(0, -'.jsonl'.length);
     const meta = await transcriptMeta(join(dir, f.name), f.size);
     const claiming = r.ok ? r.sessions.filter((x) => x.sessionId === id) : [];
-    const title = meta.custom ?? meta.ai ?? (meta.prompt ? clipTitle(meta.prompt) : null);
+    // What the whole file said, kept from its one read (useTitles); the
+    // tail's title is the newer, so it is believed first. A name the person
+    // gave wins over everything, wherever it was found.
+    const kept = titleKept(id);
+    if (f.size > SESSIONS_HEAD_BYTES) wantTitles(join(dir, f.name), id, f.size);
+    const custom = meta.custom ?? kept?.custom ?? null;
+    const ai = meta.ai ?? kept?.ai ?? null;
+    const prompt = meta.prompt ?? kept?.prompt ?? null;
+    const reply = prompt ? null : (meta.reply ?? kept?.reply ?? null);
+    const title = custom ?? ai ?? (prompt ? clipTitle(prompt) : reply);
     rows.push({
       id,
       title,
-      title_source: meta.custom ? 'custom' : meta.ai ? 'ai' : meta.prompt ? 'prompt' : null,
-      first_prompt: meta.prompt ? meta.prompt.slice(0, 200) : null,
-      started_at: meta.startedAt,
+      title_source: custom ? 'custom' : ai ? 'ai' : prompt ? 'prompt' : reply ? 'reply' : null,
+      first_prompt: prompt ? prompt.slice(0, 200) : null,
+      started_at: meta.startedAt ?? kept?.startedAt ?? null,
       branch: meta.branch,
       model: meta.model,
       last_at: meta.lastAt ?? f.mtime.toISOString(),
       modified_at: f.mtime.toISOString(),
       size: f.size,
-      spoken: Boolean(meta.prompt || meta.lastAt),
+      spoken: Boolean(prompt || meta.lastAt),
       live: claiming.length > 0,
       held: claiming.length ? (claiming.some((x) => ours.has(x.pid)) ? 'floor' : 'editor') : null,
       kind: claiming[0]?.kind ?? null,
@@ -1789,7 +1869,7 @@ function clipTitle(s) {
  * bounded; on a small file they overlap and the whole file is read once.
  */
 async function transcriptMeta(path, size) {
-  const out = { custom: null, ai: null, prompt: null, startedAt: null, lastAt: null, branch: null, model: null };
+  const out = { custom: null, ai: null, prompt: null, reply: null, startedAt: null, lastAt: null, branch: null, model: null };
   let fh;
   try { fh = openFile(path); } catch { return out; }
   try {
@@ -1816,13 +1896,17 @@ async function transcriptMeta(path, size) {
       const d = parse(line);
       if (!d) continue;
       titleOf(d);
-      if (!out.prompt && d.type === 'user' && !d.isMeta && !d.isSidechain) {
-        const text = personText(d.message?.content);
+      // The first real words (realWordsOf), not the first user record: a
+      // nudge, a command or a compaction's summary titled nothing anybody
+      // would know the conversation by.
+      if (!out.prompt) {
+        const text = realWordsOf(d);
         if (text) {
           out.prompt = text;
           out.startedAt = Number.isFinite(Date.parse(d.timestamp)) ? d.timestamp : null;
         }
       }
+      if (!out.reply) out.reply = replyOf(d);
     }
     // Titles: the newest record wins, and the tail is newer than the head.
     // The last spoken turn: scanned from the end, like lastTurnAt.
@@ -1859,11 +1943,216 @@ async function transcriptMeta(path, size) {
   return out;
 }
 
-/** The person's own words in a user record — every block that is not injected context. */
-function personText(content) {
+/*
+ * What a conversation is called (OR-219; costmo, 2026-12-29: a short title
+ * written by Claude, and for the conversations already there their first
+ * real words).
+ *
+ * The board's own words to an agent, which are nobody's subject: the bell,
+ * Autopilot's nudge, the floor's wake, another operator's bell (NUDGE_WORD,
+ * AUTO_PREFIX, WAKE_PREFIX and BELL_FROM_PREFIX in src/floor.js). host/
+ * imports nothing from src/, so they are said again here, and test/claude.mjs
+ * holds the two equal.
+ */
+export const NUDGE_WORDS = { word: 'nudge', auto: 'nudge — auto-nudge: ', wake: 'nudge — the floor woke you: ', bell: 'nudge — from ' };
+const INTERRUPTED = /^\s*\[Request interrupted by user[^\]]*\]\s*$/;
+
+/**
+ * The real words in what an operator sent, or null: the paste wrapper and
+ * another sender's "From <name>:" line off, and nothing for a nudge, a slash
+ * command, a tagged note, Claude Code's line for a stop, or a bare
+ * "continue". A path is not a command ("/Users/pat/x fails").
+ */
+export function realWords(text) {
+  let s = unwrapPaste(text).trim();
+  const from = /^From [^\n]{1,80}:\n\n([\s\S]*)$/.exec(s);
+  if (from) s = from[1].trim();
+  if (!s || contextTagOf(s) || INTERRUPTED.test(s)) return null;
+  // A tagged block whose tag carries an attribute (`<agent-message from="…">`,
+  // 4 of 989 real transcripts): Claude Code's, though contextTagOf reads it
+  // as words.
+  if (/^<([A-Za-z][\w-]*)\s[^>]*>[\s\S]*<\/\1>$/.test(s)) return null;
+  if (s === NUDGE_WORDS.word || s.startsWith(NUDGE_WORDS.auto) || s.startsWith(NUDGE_WORDS.wake) || s.startsWith(NUDGE_WORDS.bell)) return null;
+  if (/^\/[A-Za-z][\w:-]*(\s|$)/.test(s)) return null;
+  if (/^(please\s+)?continue[.!]?$/i.test(s)) return null;
+  return s;
+}
+
+/**
+ * The operator's real words in one record of a transcript, or null. What
+ * readTranscript files as the operator's, by its block rule: a `user` record
+ * that is not meta, a subagent's or a compaction's summary, and a message
+ * taken mid-turn (`queued_command`), each without its injected blocks.
+ */
+export function realWordsOf(d) {
+  if (!d || d.isSidechain) return null;
+  let content;
+  if (d.type === 'attachment' && d.attachment?.type === 'queued_command') { if (d.attachment.isMeta === true) return null; content = d.attachment.prompt; }
+  else if (d.type === 'user' && !d.isMeta && !d.isCompactSummary) content = d.message?.content;
+  else return null;
   const blocks = typeof content === 'string' ? [content]
     : Array.isArray(content) ? content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text) : [];
-  return blocks.filter((b) => !contextTagOf(b)).join('').trim() || null;
+  return realWords(blocks.map(unwrapPaste).filter((b) => !contextTagOf(b) && !INTERRUPTED.test(b)).join(''));
+}
+
+/** The first line of what the agent said in one record, clipped as a title, or null: never Claude Code's own records under its name. */
+function replyOf(d) {
+  if (d?.type !== 'assistant' || d.isSidechain || d.isApiErrorMessage || d.message?.model === '<synthetic>') return null;
+  const text = textOf(d.message?.content).trim();
+  return text ? clipTitle(text) : null;
+}
+
+// What a line must hold to be worth parsing. Most of a transcript is tool
+// output, megabytes to a line, and a title needs none of it.
+const NEEDLE = Object.fromEntries(Object.entries({
+  custom: '"custom-title"', ai: '"ai-title"', user: '"type":"user"', queued: '"queued_command"', result: '"type":"tool_result"', assistant: '"type":"assistant"',
+}).map(([k, v]) => [k, Buffer.from(v)]));
+const TITLE_CHUNK_BYTES = 4 * 1024 * 1024;
+
+/**
+ * One transcript read from `from` to its end for what names it: the first
+ * real words and when, the agent's first line, and the newest title record
+ * of each kind. `have` is what an earlier read of the bytes before `from`
+ * found. Returns null for a file that cannot be read.
+ *
+ * Read here, at once (openFile says why), a chunk at a time with `pause`
+ * awaited between two: 4 MB is a few milliseconds, so a 100 MB transcript
+ * holds nothing for longer than that. `to` is the end of the last whole
+ * line, so a record being written is read by the next call.
+ */
+export async function scanTitles(path, { from = 0, have = {}, pause = null } = {}) {
+  const out = { to: from, prompt: have.prompt ?? null, startedAt: have.startedAt ?? null, reply: have.reply ?? null, custom: null, ai: null };
+  const parse = (line) => { try { return JSON.parse(line.toString('utf8')); } catch { return null; } };
+  const read = (line) => {
+    let d;
+    if (line.includes(NEEDLE.custom) || line.includes(NEEDLE.ai)) {
+      d = parse(line);
+      if (d?.type === 'custom-title' && typeof d.customTitle === 'string' && d.customTitle.trim()) out.custom = d.customTitle.trim();
+      else if (d?.type === 'ai-title' && typeof d.aiTitle === 'string' && d.aiTitle.trim()) out.ai = d.aiTitle.trim();
+    }
+    if (!out.prompt && (line.includes(NEEDLE.user) || line.includes(NEEDLE.queued)) && !line.includes(NEEDLE.result)) {
+      d ??= parse(line);
+      const text = realWordsOf(d);
+      if (text) {
+        out.prompt = text.slice(0, 300);
+        out.startedAt = Number.isFinite(Date.parse(d.timestamp)) ? d.timestamp : null;
+      }
+    }
+    if (!out.reply && line.includes(NEEDLE.assistant)) out.reply = replyOf(d ?? parse(line));
+  };
+  let fh;
+  try { fh = openFile(path); } catch { return null; }
+  try {
+    const size = fh.stat().size;
+    const buf = Buffer.allocUnsafe(Math.max(1, Math.min(TITLE_CHUNK_BYTES, size - from)));
+    let carry = null;
+    for (let at = from; at < size;) {
+      const n = fh.read(buf, 0, Math.min(buf.length, size - at), at).bytesRead;
+      if (!n) break;
+      const chunk = carry ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
+      const base = at - (carry ? carry.length : 0);
+      let start = 0;
+      for (let nl; (nl = chunk.indexOf(10, start)) !== -1; start = nl + 1) read(chunk.subarray(start, nl));
+      out.to = base + start;
+      carry = start < chunk.length ? Buffer.from(chunk.subarray(start)) : null;
+      at += n;
+      if (pause && at < size) await pause();
+    }
+  } catch { return null; } finally { fh.close(); }
+  return out;
+}
+
+/*
+ * What those reads found, kept by the host so each file is read once and
+ * afterwards only for what was added to it: one JSON file beside host.json,
+ * { v, sessions: { <session id>: { size, to, prompt, startedAt, reply,
+ * custom, ai, asked } } }. `ai` is also where a title Claude wrote for the
+ * host is kept (Desk.nameIt): Claude Code writes its record once or twice and
+ * not again at a resume (measured on 2.1.358), so the tail loses it. `asked`:
+ * Claude was asked for this conversation's title, which is done once.
+ *
+ * `scan`: only the host reads whole files. A search (host/history.js, a
+ * process or a thread of its own) is given the file and reads what is kept.
+ * With no file named, nothing is kept and nothing is read whole, which is
+ * every caller before this.
+ */
+const titles = { file: null, scan: false, map: new Map(), queue: [], running: new Map(), busy: false, dirty: false, idle: [] };
+const breathe = () => new Promise((r) => setImmediate(r));
+export function useTitles(file, { scan = false } = {}) {
+  titles.file = file || null;
+  titles.scan = !!file && scan;
+  titles.map = new Map();
+  titles.queue = [];
+  titles.dirty = false;
+  if (!file) return;
+  try {
+    const d = JSON.parse(readWhole(file));
+    if (d?.v === 1 && d.sessions && typeof d.sessions === 'object') titles.map = new Map(Object.entries(d.sessions).filter(([, e]) => e && typeof e === 'object'));
+  } catch { /* none kept yet, or not ours to read: each file is read again */ }
+}
+function saveTitles() {
+  if (!titles.file || !titles.dirty) return;
+  titles.dirty = false;
+  try {
+    mkdirSync(dirname(titles.file), { recursive: true });
+    const tmp = `${titles.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ v: 1, sessions: Object.fromEntries(titles.map) }), { mode: 0o600 });
+    renameSync(tmp, titles.file);
+  } catch (err) {
+    // Said once a run: nothing is lost but the reading, done again next time.
+    if (!titles.warned) warn(`conversation titles could not be kept in ${titles.file} (${err.code ?? err.message}); each file is read again after a restart`);
+    titles.warned = true;
+  }
+}
+/** What is kept of a conversation, or null. */
+export function titleKept(id) { return titles.map.get(id) ?? null; }
+/** One file read for what was added since its last read, and kept. Resolves with what is kept of it now. */
+export function titlesOf(path, id) {
+  const going = titles.running.get(id);
+  if (going) return going;
+  const read = (async () => {
+    const e = titles.map.get(id) ?? {};
+    let size;
+    try { size = statSync(path).size; } catch { return e; }
+    // Shorter than it was read to: not the file that was read. From its start.
+    const from = Number.isInteger(e.to) && e.to <= size ? e.to : 0;
+    if (from && size === e.size) return e;
+    const got = await scanTitles(path, { from, have: from ? e : {}, pause: breathe });
+    if (!got) return e;
+    const now = { ...(titles.map.get(id) ?? {}), size, to: got.to, prompt: got.prompt, startedAt: got.startedAt, reply: got.reply, custom: got.custom ?? (from ? e.custom : null) ?? null, ai: got.ai ?? e.ai ?? null };
+    titles.map.set(id, now);
+    titles.dirty = true;
+    saveTitles();
+    return now;
+  })().finally(() => titles.running.delete(id));
+  titles.running.set(id, read);
+  return read;
+}
+/** A file to read whole when the host has a moment (sessionsIn): one at a time, never awaited by who asked. */
+function wantTitles(path, id, size) {
+  if (!titles.scan || titles.map.get(id)?.size === size || titles.queue.some((q) => q.id === id)) return;
+  titles.queue.push({ path, id });
+  if (titles.busy) return;
+  titles.busy = true;
+  (async () => {
+    try {
+      // After whoever asked has gone on: nothing is read in a list's own turn.
+      for (let q; (await breathe(), q = titles.queue.shift());) await titlesOf(q.path, q.id);
+    } finally {
+      titles.busy = false;
+      saveTitles();
+      for (const done of titles.idle.splice(0)) done();
+    }
+  })();
+}
+/** Resolves when no file is waiting to be read (the suites' wait, and nothing else's). */
+export function titlesIdle() { return titles.busy ? new Promise((r) => titles.idle.push(r)) : Promise.resolve(); }
+/** Claude was asked for a conversation's title, and what it answered, kept. */
+export function titleAsked(id, title = null) {
+  const e = titles.map.get(id) ?? {};
+  titles.map.set(id, { ...e, asked: true, ai: (typeof title === 'string' && title.trim()) ? title.trim().slice(0, 200) : (e.ai ?? null) });
+  titles.dirty = true;
+  saveTitles();
 }
 
 /**
@@ -2078,6 +2367,17 @@ export async function readTranscript(path, { after = 0, via = null } = {}) {
      * visible and fixable; the other mistake is silent.
      */
     if (d.type === 'attachment' && d.attachment?.type === 'queued_command' && !d.isSidechain) {
+      // Claude Code's own, by its own mark, as a `user` record with isMeta
+      // is (below): a subagent handing back (`<agent-message from="…">
+      // [Subagent hand-back] …`), or another session's message. Its tag
+      // carries an attribute, which contextTagOf does not read, so the whole
+      // frame was filed as the person's words and drawn as their own bubble
+      // (desktop-dev's walk, 2026-12-29, 2.1.358). Every one of 229 such
+      // records on this machine, 2.1.331 to 2.1.358, has isMeta true, and no
+      // message a person sent mid-turn has it (3,771). Not a turn at all: a
+      // subagent's report is already on the floor as that subagent's own
+      // last words (`via`), as its tool result never was one.
+      if (d.attachment.isMeta === true) continue;
       // Not always a person. Claude Code delivers its own notices through
       // this same queue — a background command finishing, a subagent's result
       // — as one <task-notification> block, and this used to file each as the
@@ -2182,6 +2482,18 @@ export async function readTranscript(path, { after = 0, via = null } = {}) {
     else if (model && !via) turns.push({ role: 'model', text: '', model, at, uuid });
     for (const block of Array.isArray(content) ? content : []) {
       if (block?.type !== 'tool_use') continue;
+      // A subagent's report to its caller, since 2.1.331, is not its last
+      // text: it is the `message` of a SubagentHandback call (431 of 431
+      // calls in 325 subagent files on costmo's Mac, 2.1.331 to 2.1.358, and
+      // 429 of them with no text beside the call), and the floor drew the
+      // call as a tool row reading only "SubagentHandback" (desktop-dev's
+      // walk, 2026-12-29). Filed as what it is, the subagent's own words,
+      // the row its text has always been. The copy Claude Code queues for
+      // the caller is not filed (the queued_command branch above).
+      if (via && block.name === 'SubagentHandback' && typeof block.input?.message === 'string' && block.input.message.trim()) {
+        turns.push({ role: 'assistant', text: block.input.message, at, uuid, ...(model ? { model } : {}), via });
+        continue;
+      }
       turns.push({ role: 'tool', text: '', tool_name: block.name ?? 'tool', tool_input: reduceToolInput(block.input), at, uuid, ...(via ? { via } : {}) });
     }
   }

@@ -1,0 +1,9 @@
+[
+ [
+  "OR-240: a message the board refused at the send stands after its quietest desk's last turn",
+  "floor",
+  "src/ui/floor.js",
+  "(e.state === 'refused' ? s.after ?? e.base : e.base || s.after)",
+  "(e.base || s.after)"
+ ]
+]

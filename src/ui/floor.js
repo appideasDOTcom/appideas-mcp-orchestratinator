@@ -398,6 +398,7 @@
     sending: [],         // messages accepted but not yet seen in the conversation
     attach: new Map(),   // the box's attachments (issue #31): attachKey() -> chips
     delivery: null,      // { state, text, held } — a message the window has but has not read
+    earlier: [],         // the notes that one took the place of, still standing (standingNotes)
     // The chat box's height (issue #13): what fitBox last drew it from, a
     // press on it in progress, and heights for desks with no session.
     boxSig: null,
@@ -3183,6 +3184,33 @@
   }
 
   /**
+   * The usable area of the screen a press was made on. `own` is the screen
+   * the browser reports for this window, which is the one holding most of
+   * it: with the floor's window lying across two screens and the press on
+   * the part on the other one, a window placed by `own` was kept whole on
+   * the wrong screen, against its edge and some 640 px from the pointer
+   * (OR-198; desktop-dev's reading of 0.20.6 on two screens, 2026-12-29).
+   * `screens` is every screen, where the browser has said them (the window
+   * management permission, which the app grants); with none known, or a
+   * press on no known screen, it is `own`, as before.
+   */
+  function pressedArea(at, own, screens) {
+    const x = at?.x, y = at?.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return own;
+    if (x >= own.left && x < own.left + own.width && y >= own.top && y < own.top + own.height) return own;
+    for (const s of screens ?? []) {
+      // The whole screen for the test of where the press was (a press on a
+      // menu bar or a dock is still on that screen), its usable part to place in.
+      const left = s.left ?? s.availLeft, top = s.top ?? s.availTop, width = s.width ?? s.availWidth, height = s.height ?? s.availHeight;
+      if (![left, top, width, height].every(Number.isFinite)) continue;
+      if (x >= left && x < left + width && y >= top && y < top + height) {
+        return { left: s.availLeft ?? left, top: s.availTop ?? top, width: s.availWidth ?? width, height: s.availHeight ?? height };
+      }
+    }
+    return own;
+  }
+
+  /**
    * A meeting kept with no window showing it (0.14.4): the desktop app quit
    * with its room open, and the board kept it (`meetings_held` on
    * /api/floor). costmo's rulings, 2026-11-20: a meeting does not disappear
@@ -4801,7 +4829,10 @@
     // "agent" alone would have the desk appear to change subject mid-thought.
     const speaker = desk ?? 'agent';
     const who = t.role === 'user' ? userSpeaker(t, at) : t.role === 'assistant' ? (t.via ? `${speaker} · ${t.via}` : speaker) : `${by}${t.role}`;
-    div.className = `t t-${esc(t.role)}`;
+    // The viewer's own words stand on the right, on a fill of their own
+    // (t-mine, OR-214); another person's, in a shared team, stay on the left
+    // with the agent's. userSpeaker is who says whose it is.
+    div.className = `t t-${esc(t.role)}${t.role === 'user' && who === 'you' ? ' t-mine' : ''}`;
     // Only the agent's own messages are read as markdown. What the operator
     // typed comes back exactly as typed — the compose box is a plain textarea,
     // and a line that starts with a dash should not become a bullet on its way
@@ -5423,7 +5454,7 @@
     // A past conversation is open to read on this desk: its own shell, and
     // none of what follows — no composer to gate, no alert, no live turns.
     if (ui.reading && ui.reading.channel === channel && ui.reading.agent === agent) {
-      if (!ui.stream) ui.delivery = d.delivery ?? null;
+      if (!ui.stream) { ui.delivery = d.delivery ?? null; ui.earlier = d.delivery_earlier ?? []; }
       renderReading(wrap, d);
       return;
     }
@@ -5432,7 +5463,7 @@
     // stream is two seconds fresher and says the same thing, and letting a
     // stale poll write over it would put a delivery note back seconds after
     // the turn that ended it.
-    if (!ui.stream) ui.delivery = d.delivery ?? null;
+    if (!ui.stream) { ui.delivery = d.delivery ?? null; ui.earlier = d.delivery_earlier ?? []; }
     const forKey = `${channel}|${agent}`;
     if (ui.panelFor !== forKey) {
       panelShell(wrap, channel, agent);
@@ -5862,9 +5893,12 @@
     // (costmo, 2026-11-03: "an artifact outlined in white saying /model
     // opus"). What was typed and what happened are one line labeled `host`
     // in the conversation already; the bubble has nothing left to say.
-    if (ui.delivery && ui.delivery.state !== 'done' && !ui.sending.some((p) => deliveredNow(p.match ?? p.text))) {
-      const split = noteShown(ui.delivery);
-      box.insertBefore(pendingNode(split.text, ui.delivery, false, split.files), partialNode);
+    // One for each note standing, oldest first (standingNotes), but for a
+    // note this browser's own send above already stands for.
+    for (const note of standingNotes()) {
+      if (note.state === 'done' || ui.sending.some((p) => deliveredNow(p.match ?? p.text) === note)) continue;
+      const split = noteShown(note);
+      box.insertBefore(pendingNode(split.text, note, false, split.files), partialNode);
     }
 
     if (ui.partial) {
@@ -6388,9 +6422,17 @@
    * reports what it typed in, and this is the copy that was typed.
    */
   function deliveredNow(text) {
-    const d = ui.delivery;
-    if (!d || !text) return null;
-    return squash(d.text).includes(squash(text)) ? d : null;
+    if (!text) return null;
+    return standingNotes().find((d) => squash(d.text).includes(squash(text))) ?? null;
+  }
+  /**
+   * Every note the desk's host has standing, oldest first: the newest
+   * (`delivery`) and the ones it took the place of while their messages were
+   * still on their way (`delivery_earlier`, OR-226). Two messages sent while
+   * a desk asked are two notes, and each is its own message's.
+   */
+  function standingNotes() {
+    return [...(ui.delivery ? ui.earlier ?? [] : []), ui.delivery].filter(Boolean);
   }
 
   /**
@@ -6405,7 +6447,8 @@
    */
   function pendingNode(text, queued, stale, files = null) {
     const node = document.createElement('div');
-    node.className = 't t-user t-pending';
+    // Only the viewer's own sends are ever pending here: t-mine directly.
+    node.className = 't t-user t-mine t-pending';
     node.classList.toggle('stale', stale);
     node.classList.toggle('queued', !!queued);
     const said = deliveryNote(queued, stale);
@@ -7038,6 +7081,21 @@
   }
 
   /**
+   * How a room message still on its way is drawn, from its desks' words
+   * (the designer's rule, OR-214; the first that fits): a desk holds it,
+   * solid (` queued`); a desk is still being sent it or waits in line, the
+   * plain dashed look (``); every desk's word is bad and one was not
+   * recorded, dashed red (` stale`); every desk refused or failed, solid red
+   * (` failed`). Once one desk has it the message is delivered and this is
+   * not asked.
+   */
+  function meetingSendLook(entries, words) {
+    if (entries.some((e) => e.state === 'queued')) return ' queued';
+    if (words.some((w) => w.kind !== 'bad')) return '';
+    return entries.some((e) => e.state !== 'refused' && e.state !== 'failed') ? ' stale' : ' failed';
+  }
+
+  /**
    * The room's transcript, in order: every participant's turns from when it
    * joined, the room's own messages, and its notes (who joined, who left,
    * who could not be reopened, and why).
@@ -7074,7 +7132,13 @@
       for (const e of s.entries) if (e.turn) used.add(`${e.agent}|${e.turn}`);
       const settled = s.entries.length && s.entries.every((e) => ['done', 'failed', 'refused'].includes(e.state));
       const order = hits.length ? Math.min(...hits)
-        : settled ? Math.min(...s.entries.map((e) => e.at ?? e.base ?? 0)) + 0.25
+        // An entry refused, before it was sent or by the board at the send,
+        // has no place of its own, and a desk with no turn served has 0:
+        // each then takes the send's (`after`, meetingAfter), everything in
+        // the room when it was sent. One such entry used to pull the whole
+        // message to the top of the room, or to the last thing its desk had
+        // said, above all that was said since (OR-240, 0.20.6 too).
+        : settled ? Math.min(...s.entries.map((e) => e.at ?? (e.state === 'refused' ? s.after ?? e.base : e.base || s.after) ?? 0)) + 0.25
           : Infinity;
       items.push({ key: `send:${s.seq}`, kind: 'send', send: s, order, tie: s.seq });
     }
@@ -8310,9 +8374,13 @@
   /** A line in the room's own voice, placed after every turn on its floor so far — loaded into the room yet or not, so a resumed room's notes stand under the conversation it picks up. */
   function meetingNote(text, kind = 'info') {
     const m = ui.meeting;
+    m.notes.push({ seq: ++m.seq, after: meetingAfter(), text, kind });
+  }
+  /** The newest turn on the room's floor now: where a note, or a send no desk has a place for, stands. */
+  function meetingAfter() {
+    const m = ui.meeting;
     const desks = floor.channels.find((c) => c.channel === m.channel)?.desks ?? [];
-    const after = Math.max(0, ...meetEveryone().flatMap((p) => p.turns.map((t) => t.id)), ...desks.map((d) => d.last_turn?.id ?? 0));
-    m.notes.push({ seq: ++m.seq, after, text, kind });
+    return Math.max(0, ...meetEveryone().flatMap((p) => p.turns.map((t) => t.id)), ...desks.map((d) => d.last_turn?.id ?? 0));
   }
 
   /* How often the room's window tells the board it is open. The board
@@ -8571,7 +8639,7 @@
       agent,
       since: since ?? d?.last_turn?.id ?? 0,
       session: d?.hosted?.session_id ?? null,
-      turns: before?.turns ?? [], partial: '', delivery: d?.delivery ?? null,
+      turns: before?.turns ?? [], partial: '', delivery: d?.delivery ?? null, earlier: d?.delivery_earlier ?? [],
       release, mem: boundTo(d), fate: null, reopen,
       // A second session the room asked for a moment ago (meetingTwin): its
       // desk has no host yet. Until it does, or MOVE_MS has gone, it is
@@ -8772,7 +8840,11 @@
         const p = meetEveryone().find((x) => x.agent === e.agent);
         const d = deskIn(m.channel, e.agent);
         if (e.opens && e.readyAt == null && d?.nudge?.ok && !d.nudge.opens) e.readyAt = Date.now();
-        Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, p?.delivery));
+        // The desk's note for THIS message when it has several standing
+        // (two sent while it asked, OR-226), else its newest as before.
+        const words = meetSquash(s.match ?? s.text);
+        const note = (p?.delivery ? p.earlier ?? [] : []).find((n) => meetSquash(n.text).includes(words)) ?? p?.delivery;
+        Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, note));
         // Behind another message whose file is still coming (fileWaitAt).
         if (e.state === 'line') e.fileAt = fileWaitAt(p?.delivery, e.fileAt, Date.now());
       }
@@ -8827,7 +8899,7 @@
         p.cursor = p.since;
         if (sid && !String(sid).startsWith('host:')) moved = true;
       }
-      if (!ui.stream) p.delivery = d?.delivery ?? null;
+      if (!ui.stream) { p.delivery = d?.delivery ?? null; p.earlier = d?.delivery_earlier ?? []; }
       if (p.reopen) await meetingSettleReopen(p, d);
     }
     // A Remove whose save did not land is saved again: until it does, this
@@ -9070,7 +9142,7 @@
     // until the answer (messagePlan, issue #74); a nudge waits for it.
     const plan = nudge ? nudgePlan(desks) : messagePlan(desks);
     const s = {
-      seq: ++m.seq, text: named.text, typed: text, at: Date.now(), to, everyone: to.length === inRoom.length, fromBox,
+      seq: ++m.seq, text: named.text, typed: text, at: Date.now(), after: meetingAfter(), to, everyone: to.length === inRoom.length, fromBox,
       entries: [
         ...plan.send.map((e) => ({ ...e, state: 'line' })),
         ...plan.blocked.map((e) => ({ agent: e.agent, persona: e.persona, host: null, state: 'refused', words: e.reason })),
@@ -9128,7 +9200,7 @@
     if (!d || m.phase !== 'live') return;
     const plan = nudgePlan([d]);
     const e = plan.send[0] ? { ...plan.send[0], state: 'line' } : { agent, persona: d.persona, host: null, state: 'refused', words: plan.blocked[0]?.reason ?? '' };
-    m.sends.push({ seq: ++m.seq, text, at: Date.now(), to: [agent], everyone: false, fromBox: false, entries: [e] });
+    m.sends.push({ seq: ++m.seq, text, at: Date.now(), after: meetingAfter(), to: [agent], everyone: false, fromBox: false, entries: [e] });
     stampFronts(m.sends.at(-1));
     render();
   }
@@ -9179,6 +9251,7 @@
       render();
     } else if (ev.type === 'delivery') {
       p.delivery = ev.delivery ?? null;
+      p.earlier = ev.earlier ?? [];
       meetingFollow();
       render();
     } else if (ev.type === 'permission' || ev.type === 'state' || ev.type === 'session' || ev.type === 'compacting') {
@@ -9282,13 +9355,14 @@
     }
     const div = document.createElement('div');
     if (it.kind === 'user') {
-      div.className = 't t-user m-msg';
       const att = splitAttached(spokenText(it.turn));
       // Who typed it, read off the sender's own desk's copy, the one with no
       // "From" line, as the panel reads it: a line Gail typed in her own
       // agent's window was "you" to the owner, as every person's line was here.
       const own = Math.max(0, (it.turns ?? []).findIndex((t) => !t.from));
-      div.innerHTML = `<div class="t-who">${esc(userSpeaker(it.turns?.[own] ?? it.turn, deskIn(m.channel, it.agents[own])))} → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
+      const typedBy = userSpeaker(it.turns?.[own] ?? it.turn, deskIn(m.channel, it.agents[own]));
+      div.className = `t t-user m-msg${typedBy === 'you' ? ' t-mine' : ''}`;
+      div.innerHTML = `<div class="t-who">${esc(typedBy)} → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
       div.querySelector('.t-body').textContent = att.text;
       if (!att.text) div.querySelector('.t-body').remove();
       return div;
@@ -9298,11 +9372,12 @@
     // dropped (the issue's "said, never silently skipped").
     const s = it.send;
     const settled = s.entries.some((e) => e.state === 'recorded' || e.state === 'done');
-    div.className = `t t-user m-msg${settled ? '' : ' t-pending'}`;
     const now = Date.now();
-    const rows = s.entries.map((e) => {
-      const d = deskIn(m.channel, e.agent);
-      const w = meetingEntryWord(e, s.entries, !!d?.nudge?.opens, s.at, now, SENDING_GRACE_MS);
+    const words = s.entries.map((e) => meetingEntryWord(e, s.entries, !!deskIn(m.channel, e.agent)?.nudge?.opens, s.at, now, SENDING_GRACE_MS));
+    // Only this window's own sends are items of this kind: t-mine directly.
+    div.className = `t t-user t-mine m-msg${settled ? '' : ` t-pending${meetingSendLook(s.entries, words)}`}`;
+    const rows = s.entries.map((e, i) => {
+      const w = words[i];
       return `<span class="m-deliv ${w.kind}" style="--m-c:${esc(meetColour(e.agent))}" title="${esc(w.text)}"><b>${esc(meetPersona(e.agent))}</b> ${esc(w.text)}</span>`;
     }).join('');
     div.innerHTML = `<div class="t-who">you → ${esc(meetingToLine(s.to, s.everyone, meetPersona))}</div><div class="t-body"></div>${filesHtml(s.files)}<div class="m-delivs">${rows}</div>`;
@@ -9682,8 +9757,7 @@
     if (meetingKept(channel, key)) { openHeldRoom(Number(key)); return; }
     const keys = [...ui.outs].filter(([k, o]) => k.startsWith(`${channel}|`) && meetBoxKey(o) === key && outsNow(new Map([[k, o]]), Date.now()).size).map(([k]) => k);
     if (!keys.length) return;
-    const scr = window.screen;
-    const area = { left: scr.availLeft ?? 0, top: scr.availTop ?? 0, width: scr.availWidth, height: scr.availHeight };
+    const area = screenArea(at);
     const w = keys.map((k) => ui.popWins.get(k)).find((x) => x && !x.closed) ?? null;
     if (w) {
       try {
@@ -10150,10 +10224,33 @@
     },
   };
 
-  /** The usable part of the screen this page is on. */
-  const screenArea = () => {
+  /**
+   * Every screen, once the browser has said them (learnScreens): a live
+   * object, so a screen plugged in later is in it.
+   */
+  let screensKnown = null;
+  const learnScreens = () => {
+    try { return window.getScreenDetails().then((d) => { screensKnown = d; return true; }, () => false); } catch { return Promise.resolve(false); }
+  };
+  // Where leave was given before (the app gives it; a browser that was asked
+  // once), the screens are read as the page loads, with no question put: a
+  // press is placed before anything can be awaited.
+  try {
+    if (typeof window.getScreenDetails === 'function') {
+      navigator.permissions?.query({ name: 'window-management' }).then((p) => { if (p.state === 'granted') learnScreens(); }, () => { /* a browser that does not know the name */ });
+    }
+  } catch { /* no permissions to ask about */ }
+
+  /**
+   * The usable part of the screen a press at `at` was made on (pressedArea),
+   * or, with no press, of the screen this page is on.
+   */
+  const screenArea = (at) => {
     const s = window.screen;
-    return { left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight };
+    const own = { left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight };
+    let screens = null;
+    try { screens = screensKnown?.screens ?? null; } catch { /* gone */ }
+    return pressedArea(at, own, screens);
   };
 
   /**
@@ -10166,7 +10263,7 @@
    */
   const across = () => {
     if (!window.screen.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);
-    try { return window.getScreenDetails().then(() => true, () => false); } catch { return Promise.resolve(false); }
+    return learnScreens();
   };
 
   /**
@@ -10177,7 +10274,7 @@
    */
   function raiseWinAt(w, at, size) {
     w.focus();
-    const place = meetingRaisePlace(at, { width: w.outerWidth || size.width, height: w.outerHeight || size.height }, screenArea());
+    const place = meetingRaisePlace(at, { width: w.outerWidth || size.width, height: w.outerHeight || size.height }, screenArea(at));
     if (place.width !== w.outerWidth || place.height !== w.outerHeight) w.resizeTo(place.width, place.height);
     w.moveTo(place.left, place.top);
     w.focus();
@@ -10191,10 +10288,10 @@
    */
   window.orchPlace = {
     pointerOf,
-    features: (at, size) => popoutFeatures(meetingRaisePlace(at, size, screenArea())),
+    features: (at, size) => popoutFeatures(meetingRaisePlace(at, size, screenArea(at))),
     /** Brought to the press, from another screen too: that takes the browser's leave, as a meeting's room does (raiseMeeting). */
     raise(w, at, size) {
-      const far = meetingElsewhere({ left: w.screenX, top: w.screenY, width: w.outerWidth, height: w.outerHeight }, screenArea());
+      const far = meetingElsewhere({ left: w.screenX, top: w.screenY, width: w.outerWidth, height: w.outerHeight }, screenArea(at));
       raiseWinAt(w, at, size);
       if (far) across().then((ok) => { try { if (ok && !w.closed) raiseWinAt(w, at, size); } catch { /* closed meanwhile */ } });
     },
@@ -10224,7 +10321,7 @@
     const had = ui.listWins.get(kind);
     if (had && !had.closed) { try { raiseWinAt(had, at, size); return true; } catch { /* closed under the click */ } }
     const url = `${location.pathname}?${kind}=1`;
-    const features = popoutFeatures(meetingRaisePlace(at, size, screenArea()));
+    const features = popoutFeatures(meetingRaisePlace(at, size, screenArea(at)));
     // The blank one unnamed: under the list's name it would be a list
     // window this tab opened before a reload, sent to blank and reloaded.
     // The list page names itself as it loads (listWinOf's branch below).
@@ -10234,7 +10331,7 @@
     };
     if (IN_APP_UA) {
       return (async () => {
-        if (LOCKS && (await heldElsewhere())) { say({ t: 'list-raise', kind, at, area: screenArea() }); return true; }
+        if (LOCKS && (await heldElsewhere())) { say({ t: 'list-raise', kind, at, area: screenArea(at) }); return true; }
         const w = open(url);
         if (w) ui.listWins.set(kind, w);
         return true;
@@ -10244,7 +10341,7 @@
     if (!w) return false;
     if (!LOCKS) { ui.listWins.set(kind, w); return true; }
     heldElsewhere().then((held) => {
-      if (held) { try { w.close(); } catch { /* gone */ } say({ t: 'list-raise', kind, at, area: screenArea() }); return; }
+      if (held) { try { w.close(); } catch { /* gone */ } say({ t: 'list-raise', kind, at, area: screenArea(at) }); return; }
       try { w.location.href = url; ui.listWins.set(kind, w); } catch { /* closed meanwhile */ }
     });
     return true;
@@ -10270,12 +10367,12 @@
   /** A desk's chat in a window of its own at the press, or its window brought there. */
   function openDeskAt(channel, agent, at) {
     const k = outKey(channel, agent);
-    const size = { width: POP_W, height: Math.min(860, screenArea().height) };
+    const size = { width: POP_W, height: Math.min(860, screenArea(at).height) };
     const had = ui.popWins.get(k);
     if (had && !had.closed) { try { raiseWinAt(had, at, size); return true; } catch { /* closed */ } }
     if (outsNow(ui.outs, Date.now()).has(k)) { say({ t: 'focus', channel, agent }); return true; }
     let w = null;
-    try { w = window.open(`${location.pathname}${popoutQuery(channel, agent)}`, popoutName(channel, agent), popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    try { w = window.open(`${location.pathname}${popoutQuery(channel, agent)}`, popoutName(channel, agent), popoutFeatures(meetingRaisePlace(at, size, screenArea(at)))); } catch { w = null; }
     if (w) { ui.popWins.set(k, w); ui.outs.set(k, { at: Date.now(), id: null }); handHandle(channel, agent, w); }
     return !!w || IN_APP_UA;
   }
@@ -10293,9 +10390,9 @@
   function openMeetingAt(id, at, { resume = false } = {}) {
     const m = (floor.meetings ?? []).find((x) => String(x.id) === String(id));
     if (m && window.floorOpenMeetings?.().has(String(id))) { raiseMeeting(m.channel, String(id), at); return true; }
-    const size = { width: MEET_W, height: Math.min(900, screenArea().height) };
+    const size = { width: MEET_W, height: Math.min(900, screenArea(at).height) };
     let w = null;
-    try { w = window.open(`${location.pathname}${meetingQuery({ id, resume })}`, meetingName(id), popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    try { w = window.open(`${location.pathname}${meetingQuery({ id, resume })}`, meetingName(id), popoutFeatures(meetingRaisePlace(at, size, screenArea(at)))); } catch { w = null; }
     if (w && m) for (const a of m.agents ?? []) { ui.popWins.set(outKey(m.channel, a), w); ui.outs.set(outKey(m.channel, a), { at: Date.now(), id: null, meeting: String(id) }); handHandle(m.channel, a, w); }
     return !!w || IN_APP_UA;
   }
@@ -10322,9 +10419,9 @@
     };
     const runningIn = (meetings) => (meetings ?? floor.meetings ?? []).find((x) => String(x.id) === String(id)) ?? null;
     if (IN_APP_UA) return fresh().then((ms) => openMeetingAt(id, at, { resume: !runningIn(ms) }));
-    const size = { width: MEET_W, height: Math.min(900, screenArea().height) };
+    const size = { width: MEET_W, height: Math.min(900, screenArea(at).height) };
     let w = null;
-    try { w = window.open('about:blank', '_blank', popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    try { w = window.open('about:blank', '_blank', popoutFeatures(meetingRaisePlace(at, size, screenArea(at)))); } catch { w = null; }
     if (!w) return false;
     fresh().then((ms) => {
       const m = runningIn(ms);
@@ -10872,6 +10969,7 @@
       // bubble is waiting to hear, and two seconds of "sending…" over a
       // message already delivered is the whole complaint this answers.
       ui.delivery = ev.delivery ?? null;
+      ui.earlier = ev.earlier ?? [];
       // A command's receipt ends its send outright: there is no user turn
       // coming to retire the bubble, and the bubble is not kept — the
       // host's line in the conversation says what was typed and what
@@ -11594,6 +11692,51 @@
     const box = node?.closest?.('[data-for-agent]');
     return box ? { channel: box.dataset.forChannel, agent: box.dataset.forAgent } : ui.open;
   }
+
+  /* A press on "In a meeting" that the rooms were rebuilt under (OR-21). The
+     rooms are replaced whenever what they depict changes, so the label the
+     button went down on can be out of the document when it comes up, and a
+     browser makes no click from a press whose first element is gone: the
+     press did nothing (measured 2026-12-29: down, one rebuild, up, on the new
+     label in the same place: no click, 5 of 5). So the press is finished
+     here: down on the label, that node gone at the release, the release on
+     the same meeting's label. A node still there gets the browser's own
+     click, below, and nothing is done twice.
+
+     Every other control of a room is replaced with it, and lost its press
+     the same way (OR-224; forced, 2026-12-29: the room's Select, a desk in a
+     meeting's box and End meeting, each lost). So the rule is one for all of
+     them: down on a control of a room, that node gone at the release, the
+     release on the same control as it is drawn now (pressedOn: its data-fk,
+     or its desk and which part of it). "In a meeting" is finished as it
+     was, with the release's own place on the screen; any other gets the
+     click the browser did not make, on the node under the release, and the
+     click handler below does what it would have. */
+  const PRESSED_PARTS = ['.deskArrow', '.roomPut', '.deskPill', '.plate[data-act="details"]', 'svg.face', '.bell', '.pill[data-act]', '.desk'];
+  const pressedOn = (t) => {
+    const room = t?.closest?.('svg.room');
+    if (!room) return null;
+    const keyed = t.closest('[data-fk]');
+    if (keyed && room.contains(keyed)) return { node: keyed, key: `fk ${keyed.dataset.fk}` };
+    for (const part of PRESSED_PARTS) {
+      const n = t.closest(part);
+      if (n && room.contains(n)) return { node: n, key: [room.dataset.channel, part, n.dataset.agent ?? n.closest('.desk')?.dataset.agent, n.dataset.act, n.dataset.kind, part === '.deskArrow' && n.classList.contains('left')].join(' ') };
+    }
+    return null;
+  };
+  let pressDown = null;
+  document.addEventListener('mousedown', (e) => {
+    pressDown = e.button === 0 ? pressedOn(e.target) : null;
+  }, true);
+  document.addEventListener('mouseup', (e) => {
+    const d = pressDown;
+    pressDown = null;
+    if (!d || e.button !== 0 || !ui.on || d.node.isConnected) return;
+    const up = pressedOn(e.target);
+    if (!up || up.key !== d.key) return;
+    if (up.node.dataset.act === 'meet-raise') { raiseMeeting(up.node.dataset.channel, up.node.dataset.meeting, pointerOf(e, up.node)); return; }
+    e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey }));
+  }, true);
 
   document.addEventListener('click', async (e) => {
     // The prompt menu's own clicks, and the click that dismisses it.

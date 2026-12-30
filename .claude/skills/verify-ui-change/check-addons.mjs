@@ -554,7 +554,9 @@ const forward = async (page) => { await page.front(); await page.evalJs(`window.
 const hearAddons = (page) => page.evalJs(`(() => { window.__heard = []; window.__bc = new BroadcastChannel('orch.addons'); window.__bc.onmessage = (e) => window.__heard.push(e.data); return 'ok'; })()`);
 /** The app's Add-ons tab: where the section stands (designer, 19440). */
 const tabBox = (page) => J(page, `(() => { const s = document.querySelector('#set-addons'); const cs = getComputedStyle(s); const r = s.getBoundingClientRect(); return [cs.paddingTop, cs.marginLeft, cs.marginRight, Math.round(r.left), Math.round(window.innerWidth - r.right)]; })()`);
-const TAB_BOX = ['2px', '4px', '4px', 28, 28];
+// Since OR-125 (0.20.7) the page gives the 28 and the section has no side
+// margin of its own; it had 4 px while the page gave 24.
+const TAB_BOX = ['2px', '0px', '0px', 28, 28];
 /** Where the tab's heading stands: its words' baseline and its row's own height and floor (designer, 19467: it must not move when the first add-on is added). */
 const headAt = (page) => J(page, `(() => { const h = document.querySelector('#set-addons .am-h'); const t = h.querySelector('.set-h'); const s = document.createElement('span'); s.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'; t.append(s); const b = s.getBoundingClientRect().bottom; s.remove(); return [Math.round(b * 2) / 2, getComputedStyle(h).minHeight, Math.round(h.getBoundingClientRect().height * 2) / 2]; })()`);
 const hooked = async (opts, ...more) => {
@@ -863,7 +865,7 @@ await until(tab, `!!document.querySelector('#set-addons #ao-box')`, 'the setting
 eq(await sections(tab), ['set-addons'], 'the page is the Add-ons section and no other');
 ok(!(await has(tab, '#ao-fold')), 'the section does not fold in the tab');
 await rowsAre(tab, 8);
-eq(await tabBox(tab), TAB_BOX, 'on the app\'s tab the section has 2 px over its heading and 4 px at each side: its edges stand at 28');
+eq(await tabBox(tab), TAB_BOX, 'on the app\'s tab the section has 2 px over its heading and no side margin of its own: its edges stand at 28');
 const headNone = await headAt(tab);
 await both(tab, 'tab-no-computer', '#set-page');
 const general = await hooked({ base: `${base}/?settings=1&section=general` }, APP_UA);

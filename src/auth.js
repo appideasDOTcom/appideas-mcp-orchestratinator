@@ -156,6 +156,15 @@ export function createAuth({ env = process.env } = {}) {
   }
 
   /**
+   * Whether ingestGuard lets this request by. Read from its headers alone, so
+   * it can be asked before the body is parsed (src/server.js, jsonEvents).
+   * Refusing stays the guard's.
+   */
+  function mayIngest(req) {
+    return mode !== 'enforce' || authorized(req);
+  }
+
+  /**
    * Guards /api/ingest, where the hook plugin on each workstation posts what its
    * Claude Code session is doing.
    *
@@ -187,6 +196,7 @@ export function createAuth({ env = process.env } = {}) {
     mcpGuard,
     adminGuard,
     ingestGuard,
+    mayIngest,
     /** One startup line, so the mode is never something you have to infer. */
     describeStartup() {
       if (mode === 'off') {

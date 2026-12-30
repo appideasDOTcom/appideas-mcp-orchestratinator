@@ -1,0 +1,3 @@
+[
+  ["OR-125: a floor's row in Settings keeps 4 px of side padding of its own", "src/ui/styles.css", ".set-page .set-buildings .set-bld, .set-page .set-buildings .set-bld-floor { padding-inline: 0; }", ".set-page .set-buildings .set-bld { padding-inline: 0; }"]
+]

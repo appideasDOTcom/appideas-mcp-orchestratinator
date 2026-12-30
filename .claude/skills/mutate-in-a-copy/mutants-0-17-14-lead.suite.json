@@ -45,7 +45,7 @@
   "the lead is not told now",
   "floor",
   "src/floor.js",
-  "  store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });",
+  "  (live.queueChat ?? ((...a) => store.enqueueHostWork(a[0], a[1], a[2], 'chat', a[3])))(lh.host_id, channel, lead, { text: words.notice, notice: true });",
   ""
  ],
  [
@@ -122,8 +122,8 @@
   "B: the lead's mail is said to a member that is asking",
   "floor",
   "src/floor.js",
-  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)",
-  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)",
+  "        if (check.error || signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)"
  ],
  [
   "B: no lead says nothing of a question already sent",

@@ -1,0 +1,65 @@
+[
+ [
+  "OR-31: a reset with no zone is taken as the board's local time",
+  "autopilot",
+  "src/floor.js",
+  "const t = ZONED.test(said) ? Date.parse(said) : NaN;",
+  "const t = Date.parse(said);"
+ ],
+ [
+  "OR-6: the reset an agent was restarted for is not written down",
+  "autopilot",
+  "src/floor.js",
+  "if (v.send.limit) store.autopilotLimitDone(r.channel, r.agent, v.send.limit);",
+  ""
+ ],
+ [
+  "OR-88: the lead's mail is passed into a usage limit",
+  "autopilot",
+  "src/floor.js",
+  "signedOutWhy(check.hosted) || limited.has(k)) continue;\n        const text = leaders.has(a)",
+  "signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
+ ],
+ [
+  "OR-88: nobody is counted as standing on a limit for the board's notices",
+  "autopilot",
+  "src/floor.js",
+  "    const limited = limitedDesks(store);\n    // OR-222. A notice that asks nothing",
+  "    const limited = new Set();\n    // OR-222. A notice that asks nothing"
+ ],
+ [
+  "OR-88: the host's word that a turn started empties a reset still ahead",
+  "autopilot",
+  "src/floor.js",
+  "store.clearDeskError(channel, agent, { keepLimit: limitAhead(store, channel, agent) });",
+  "store.clearDeskError(channel, agent);"
+ ],
+ [
+  "OR-88: a prompt's hook empties a reset still ahead",
+  "autopilot",
+  "src/floor.js",
+  "{ keepLimit: starting || (event === 'UserPromptSubmit' && limitAhead(store, channel, agent)) }",
+  "{ keepLimit: starting }"
+ ],
+ [
+  "OR-88: the operator's own words end the reset",
+  "autopilot",
+  "src/floor.js",
+  "if (role !== 'user' && turnAt > (live.limitAt.get(key) ?? -Infinity)) {",
+  "if (turnAt > (live.limitAt.get(key) ?? -Infinity)) {"
+ ],
+ [
+  "OR-88: the agent going on does not end a reset kept at the turn's start",
+  "autopilot",
+  "src/floor.js",
+  "if (role !== 'user' && turnAt > (live.limitAt.get(key) ?? -Infinity)) {",
+  "if (false) {"
+ ],
+ [
+  "OR-88: the hook's StopFailure empties the reset when no error stands",
+  "autopilot",
+  "src/db.js",
+  "CASE WHEN @until IS NULL AND @kind = 'error' THEN awaiting_until ELSE @until END",
+  "CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END"
+ ]
+]

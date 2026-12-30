@@ -45,8 +45,8 @@
   "the desk keeps the old session through a /clear",
   "host",
   "host/desk.js",
-  "    proc.on('reset', () => { this.sessionId = null; });",
-  "    proc.on('reset', () => {});"
+  "    proc.on('reset', () => { this.sessionId = null; this.titleWords = null; });",
+  "    proc.on('reset', () => { this.titleWords = null; });"
  ],
  [
   "the host never says idle at a turn's end",
@@ -381,8 +381,8 @@
   "R10: a hook from the asking conversation clears the mark while the host asks",
   "floor",
   "src/floor.js",
-  "    if (!live?.pending.get(key)?.host_ask) store.clearAwaiting(sessionId, { keepLimit: starting });",
-  "    store.clearAwaiting(sessionId, { keepLimit: starting });"
+  "    if (!live?.pending.get(key)?.host_ask) store.clearAwaiting(sessionId, { keepLimit: starting ||",
+  "    store.clearAwaiting(sessionId, { keepLimit: starting ||"
  ],
  [
   "R10: a heartbeat's re-said ask does not put the mark back",

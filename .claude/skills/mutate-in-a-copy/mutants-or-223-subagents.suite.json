@@ -1,0 +1,37 @@
+[
+ [
+  "OR-223: a subagent's kept place is not used, its file is joined at its end",
+  "host",
+  "host/desk.js",
+  "&& subs ? subs[basename(sub.path)] ?? 0 : end;",
+  "&& subs ? end : end;"
+ ],
+ [
+  "OR-223: a subagent begun after the last read is joined at its end",
+  "host",
+  "host/desk.js",
+  "subs[basename(sub.path)] ?? 0 : end;",
+  "subs[basename(sub.path)] ?? end : end;"
+ ],
+ [
+  "OR-223: a subagent's file is read again from its first word",
+  "host",
+  "host/desk.js",
+  "subs[basename(sub.path)] ?? 0 : end;",
+  "0 : end;"
+ ],
+ [
+  "OR-223: the subagents' places are not written to the record",
+  "host",
+  "host/index.js",
+  "offset: read.offset, subs: read.subs }",
+  "offset: read.offset }"
+ ],
+ [
+  "OR-223: the record's reader drops the subagents' places",
+  "host",
+  "host/claude.js",
+  "...(r.subs && typeof r.subs === 'object' ? { subs: r.subs } : {})",
+  "...{}"
+ ]
+]

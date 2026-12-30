@@ -36,7 +36,7 @@ not the stand-in.
 
 | Seen on footage | Cause | Where it was fixed |
 |---|---|---|
-| "Claude Code … N of 32 checks differ" banner | the suites' stand-in fails the probe | claude.cjs answers every probe message as Claude Code does: 32 of 32 against the real `probeClaude` |
+| "Claude Code … N of 33 checks differ" banner | the suites' stand-in fails the probe | claude.cjs answers every probe message as Claude Code does: every row (33 since 0.20.7, with `generate_session_title`) against the real `probeClaude` |
 | "ECHO:…" | the same stand-in | scripted turns, a fallback, never ECHO |
 | a "host · … checked with the floor's protocol probe" line in every chat | real: once per desk per new Claude Code version, and every take is a fresh profile | `seed-canary.mjs` keeps the result under the **app's own** host's `PROBE_REV` |
 | the app waits 60 s at launch | `claude plugin list --json` unanswered | claude.cjs records what `plugin install` was asked for, and lists it |

@@ -1,0 +1,30 @@
+[
+ [
+  "OR-23: the larger limit is given before the key is read",
+  "addons",
+  "src/server.js",
+  "!req.relay && auth.mayIngest(req)) return",
+  "!req.relay) return"
+ ],
+ [
+  "OR-23: a board with no key set keeps its host at 4 MB",
+  "addons",
+  "src/auth.js",
+  "return mode !== 'enforce' || authorized(req);",
+  "return mode === 'warn' || authorized(req);"
+ ],
+ [
+  "OR-23: a board that only warns keeps its host at 4 MB",
+  "addons",
+  "src/auth.js",
+  "return mode !== 'enforce' || authorized(req);",
+  "return mode === 'off' || authorized(req);"
+ ],
+ [
+  "OR-23: nobody is given the larger limit",
+  "addons",
+  "src/server.js",
+  "!req.relay && auth.mayIngest(req)) return",
+  "!req.relay && false) return"
+ ]
+]

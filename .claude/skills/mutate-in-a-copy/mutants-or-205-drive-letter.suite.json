@@ -1,0 +1,58 @@
+[
+ [
+  "OR-236: a folder known by a drive letter alone is resolved behind it",
+  "claude",
+  "host/claude.js",
+  "underLetter.get(at.toLowerCase()) ?? at : at;",
+  "at : at;"
+ ],
+ [
+  "OR-236: nothing looks for folders known by a letter",
+  "claude",
+  "host/identity.js",
+  "  if (WINDOWS && local.ok) {\n    const bound",
+  "  if (false) {\n    const bound"
+ ],
+ [
+  "OR-236: a folder bound behind the letter too is known by the letter",
+  "claude",
+  "host/claude.js",
+  "if (by && !behind(by[0], dir)) kept",
+  "if (by) kept"
+ ],
+ [
+  "OR-236: a junction that leads off the letter is known by the letter",
+  "claude",
+  "host/claude.js",
+  "return `${at}\\\\`.toLowerCase().startsWith(top.toLowerCase()) ?",
+  "return true ?"
+ ],
+ [
+  "OR-236: the letter is kept on every system",
+  "claude",
+  "host/identity.js",
+  "  if (WINDOWS && local.ok) {\n    const bound",
+  "  if (local.ok) {\n    const bound"
+ ],
+ [
+  "OR-236: the board is sent the roots by the path behind alone",
+  "claude",
+  "host/claude.js",
+  "...(underLetter.size ? byLetter(r, resolve)?.slice(1) ?? [] : [])",
+  ""
+ ],
+ [
+  "OR-236: a folder bound behind the letter is not looked for from the letter's root",
+  "claude",
+  "host/identity.js",
+  "?? (letter ? readDesk(resolve(dir), local) : null);",
+  "?? null;"
+ ],
+ [
+  "OR-236: a History search does not know the letters",
+  "claude",
+  "host/history.js",
+  "  if (Array.isArray(ask.letters)) W.useLetters(ask.letters);",
+  ""
+ ]
+]

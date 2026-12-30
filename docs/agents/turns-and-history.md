@@ -23,6 +23,30 @@ the server stores that as a column, and the chat and bubble draw from it. The
 subagent's brief and tool results are not turns — the brief is already the
 Agent line on the floor, and neither is a person speaking.
 
+**Nor is its hand-back** (2026-12-29, OR-205's walk on 2.1.358: "YOU
+`<agent-message from=…>` [Subagent hand-back] …" in the person's own bubble).
+Since 2.1.331 Claude Code queues a subagent's report for its caller as a
+`queued_command` attachment, the same record a person's mid-turn message
+gets, with the report inside a tag that carries an attribute, which
+`contextTagOf` does not read on purpose. What tells it from a person is
+`attachment.isMeta`: true on all 229 such records read on costmo's Mac
+(2.1.331 to 2.1.358, every one `origin.kind: 'peer'`), absent on all 3,771
+of a person's, and absent on a `<task-notification>` too, which stays a
+context row. `readTranscript` files no turn for it and `realWordsOf` gives
+it no words, as a `user` record with `isMeta` has none. The report's
+words are in the subagent's own file, as the `message` of its
+`SubagentHandback` call and not as text (431 of 431 calls in 325 files, 429
+with no text beside the call), so `readTranscript` files that call, under
+`via`, as the assistant row a subagent's text is, in place of a tool row
+that read only "SubagentHandback". A message from
+another Claude Code session (`<cross-session-message>`, 4 records) has the
+same mark and is not filed either. Rows a board filed before this stay as
+they were filed, and are served as a context row labelled `agent-message`
+without the frame (`HAND_BACK` and `fromOf` in `src/floor.js`, so the turns
+route, the stream, a room and a desk's last turn all read the same). Only
+what is served: the board's own reads of its `turns` table (unread, titles)
+still see a user row there.
+
 **A subagent with no `.meta.json` yet is left unread, on purpose.** The two
 files usually land in the same second, but not always: over 50 real pairs on
 this machine two came meta-first and one transcript came 52 seconds before its

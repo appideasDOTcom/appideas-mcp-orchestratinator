@@ -1,0 +1,44 @@
+[
+ [
+  "OR-229: an attachment is fetched by the board's name",
+  "host",
+  "host/index.js",
+  "    const board = { ask: (path, init) => this.ask(path, init), token:",
+  "    const board = { url: this.cfg.url, token:"
+ ],
+ [
+  "OR-229: an update reads /health by the board's name",
+  "host",
+  "host/index.js",
+  "{ say, ask: (path, init) => this.ask(path, init), restart })",
+  "{ say, boardUrl: this.cfg.url, restart })"
+ ],
+ [
+  "OR-229: a send_file's refusal goes by the board's name",
+  "host",
+  "host/index.js",
+  "UP.sendFile({ ...board, transfer",
+  "UP.sendFile({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, transfer"
+ ],
+ [
+  "OR-229: the next address is given the body the first one spent",
+  "host",
+  "host/uploads.js",
+  "      if (again) { bytes.destroy(); bytes = open(); }\n",
+  ""
+ ],
+ [
+  "OR-229: the next address is asked after any failure",
+  "host",
+  "host/identity.js",
+  "err?.cause?.syscall !== 'connect' || base === asked.at(-1)",
+  "base === asked.at(-1)"
+ ],
+ [
+  "OR-229: the address that answered is not kept first",
+  "host",
+  "host/identity.js",
+  "      if (base !== asked[0]) bases.sort((a, b) => (b === base) - (a === base));\n",
+  ""
+ ]
+]

@@ -561,6 +561,9 @@ export function openDb(path) {
   // was never restarted). Not a SQLite time: it is Anthropic's clock, kept
   // as it was sent.
   addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');
+  // The usage-limit reset an agent on Autopilot was already restarted for
+  // (unix ms; OR-6). Empty on a board updated: the rule as it was.
+  addColumn(db, 'desk_autopilot', 'limit_done_ms', 'INTEGER');
   // A Claude Code that ended by itself stopped being an error on 2026-12-01
   // (the `error` case in src/floor.js). What was filed before: the state is
   // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
@@ -989,6 +992,11 @@ export function openDb(path) {
   // `seats`' reason; a host from before it would drop the work, and its
   // folders would keep the old id for good.
   addColumn(db, 'hosts', 'renames', 'INTEGER NOT NULL DEFAULT 0');
+  // Whether the host sends a board's notes in front of a message as blocks of
+  // their own (`before` on chat work, OR-222). On the row, as `renames` is,
+  // so a board that restarted still knows before the host registers again: a
+  // host from before it would drop the field, and the note with it.
+  addColumn(db, 'hosts', 'notes_before', 'INTEGER NOT NULL DEFAULT 0');
   // Whose a host is (board.relay v4, M2): NULL for a host registered at the
   // board's own machine, which is the owner's; the service's operator id for
   // one registered through the relay as a guest. A desk belongs to its host's
@@ -1845,6 +1853,7 @@ export function makeStore(db) {
          meeting_id = excluded.meeting_id, session_id = excluded.session_id`
     ),
     setRoomToldLead: db.prepare(`UPDATE room_told SET lead = ? WHERE channel = ? AND agent = ?`),
+    setRoomToldSince: db.prepare(`UPDATE room_told SET told_at = ? WHERE channel = ? AND agent = ?`),
     setRoomToldWaits: db.prepare(`UPDATE room_told SET waits = ? WHERE channel = ? AND agent = ?`),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     listSessionTold: db.prepare(`SELECT channel, agent, others, session_id FROM session_told`),
@@ -2115,8 +2124,13 @@ export function makeStore(db) {
               -- code never outlives its error.
               awaiting_code    = @code,
               -- The hook's word on the same failure names no reset, and can
-              -- come after the transcript's, which does: it is kept.
-              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END,
+              -- come after the transcript's, which does: it is kept. Also
+              -- when no error stands: a turn started into a limit still
+              -- ahead keeps the reset and ends the error (limitAhead in
+              -- floor.js), and the hook's StopFailure for the refusal then
+              -- emptied it until the transcript's record came (OR-88,
+              -- service-developer-2's reading).
+              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' THEN awaiting_until ELSE @until END,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -2576,6 +2590,8 @@ export function makeStore(db) {
     hostTeams: db.prepare(`SELECT teams FROM hosts WHERE host_id = ?`),
     hostRenames: db.prepare(`SELECT renames FROM hosts WHERE host_id = ?`),
     setHostRenames: db.prepare(`UPDATE hosts SET renames = ? WHERE host_id = ?`),
+    hostBefore: db.prepare(`SELECT notes_before FROM hosts WHERE host_id = ?`),
+    setHostBefore: db.prepare(`UPDATE hosts SET notes_before = ? WHERE host_id = ?`),
     setHostTeams: db.prepare(`UPDATE hosts SET teams = ? WHERE host_id = ?`),
     upsertHostedDesk: db.prepare(
       // Re-registering brings a desk back from offline; the session id it had
@@ -2647,6 +2663,13 @@ export function makeStore(db) {
     markWorkTaken: db.prepare(`UPDATE host_outbox SET taken_at = datetime('now'), boot = ? WHERE id = ?`),
     markWorkDone: db.prepare(`UPDATE host_outbox SET done_at = datetime('now') WHERE id = ? AND host_id = ? AND done_at IS NULL`),
     releaseWork: db.prepare(`UPDATE host_outbox SET taken_at = NULL, boot = NULL WHERE id = ? AND host_id = ? AND boot = ? AND done_at IS NULL`),
+    workItem: db.prepare(`SELECT id, channel, agent, kind, payload, created_at FROM host_outbox WHERE id = ? AND host_id = ?`),
+    notesWork: db.prepare(
+      `SELECT o.id, o.channel, o.agent, o.kind, o.payload, o.created_at FROM host_outbox o
+        JOIN host_outbox x ON x.id = ? AND x.host_id = o.host_id AND x.channel = o.channel AND x.agent = o.agent
+       WHERE o.kind = 'chat' AND o.payload LIKE '%"before_was"%' ORDER BY o.id`
+    ),
+    markNotesLost: db.prepare(`UPDATE host_outbox SET payload = json_set(payload, '$.before_lost', json('true')) WHERE id = ?`),
     unfinishedWork: db.prepare(
       `SELECT id, channel, agent, kind, payload, created_at FROM host_outbox
         WHERE host_id = ? AND taken_at IS NOT NULL AND done_at IS NULL AND boot IS NOT NULL AND boot <> ? ORDER BY id`
@@ -3608,6 +3631,9 @@ export function makeStore(db) {
     autopilotSent: (channel, agent, sig, nowMs) =>
       db.prepare(`UPDATE desk_autopilot SET last_ms = ?, sent = sent + 1, unattended = unattended + 1,
                     sig_count = CASE WHEN sig IS ? THEN sig_count + 1 ELSE 1 END, sig = ? WHERE channel = ? AND agent = ?`).run(nowMs, sig, sig, channel, agent),
+    /** The reset this agent was restarted for (floor.js, autopilotDue's limitDone). Kept through off and on, as the Map it replaced was. */
+    autopilotLimitDone: (channel, agent, resetMs) =>
+      db.prepare('UPDATE desk_autopilot SET limit_done_ms = ? WHERE channel = ? AND agent = ?').run(resetMs, channel, agent).changes,
     /** Nothing is waiting for it: the stale guard starts again at its next work. */
     autopilotCaughtUp: (channel, agent) =>
       db.prepare('UPDATE desk_autopilot SET sig = NULL, sig_count = 0 WHERE channel = ? AND agent = ? AND sig IS NOT NULL').run(channel, agent),
@@ -3731,6 +3757,12 @@ export function makeStore(db) {
     },
     /** Who the desk was told leads its room: an agent id, or '' for nobody. */
     setRoomToldLead: (channel, agent, lead) => q.setRoomToldLead.run(lead ?? '', channel, agent).changes,
+    /**
+     * When the desk's part in its room began, where that was before it was
+     * told (OR-222: the note waits for the desk's next message, and mail
+     * written to it meanwhile is still this meeting's). datetime('now')-shaped.
+     */
+    setRoomToldSince: (channel, agent, at) => q.setRoomToldSince.run(at, channel, agent).changes,
     /** The former leads the desk was told still hold its questions: a comma list. */
     setRoomToldWaits: (channel, agent, waits) => q.setRoomToldWaits.run(waits || null, channel, agent).changes,
     /** What each session was last told of the others in its folder (session_told). */
@@ -3868,7 +3900,7 @@ export function makeStore(db) {
     // reads beside its state (noteWork): one test while it is not kept.
     clearAwaiting: (sessionId, { keepLimit = false } = {}) => { const n = q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes; if (work.on) noteSession(sessionId); return n; },
     clearDeskAwaiting: (channel, agent) => { const n = q.clearDeskAwaiting.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
-    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
+    clearDeskError: (channel, agent, { keepLimit = false } = {}) => { if (!keepLimit) q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes; if (work.on) noteWork(channel, agent); return n; },
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) => {
       const n = q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes;
       if (work.on) noteWork(channel, agent);
@@ -4064,6 +4096,9 @@ export function makeStore(db) {
     /** Whether the host takes `rename` work (0.18.4), from its last registration. */
     hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
     setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,
+    /** Whether the host sends notes in front of a message (`before`, OR-222). */
+    hostTakesBefore: (hostId) => !!q.hostBefore.get(hostId)?.notes_before,
+    setHostBefore: (hostId, yes) => q.setHostBefore.run(yes ? 1 : 0, hostId).changes,
     touchHost: (hostId) => heardHost(hostId, () => q.touchHost.run(hostId).changes, true),
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,
@@ -4110,6 +4145,12 @@ export function makeStore(db) {
     enqueueHostWork: (hostId, channel, agent, kind, payload) =>
       n(q.enqueueHostWork.run({ host_id: hostId, channel, agent, kind, payload: JSON.stringify(payload ?? {}) }).lastInsertRowid),
     takeHostWork,
+    /** One item of a host's, whatever has become of it, or null (notesUnsaid). */
+    hostWorkItem: (hostId, id) => { const r = q.workItem.get(id, hostId); return r ? workOf(r) : null; },
+    /** The messages of this item's desk, on its host, that carried a room's notes, oldest first (notesUnsaid). */
+    notesWork: (id) => q.notesWork.all(id).map(workOf).filter((w) => w.payload.before?.length),
+    /** Say on an item that its notes were given back: on its row, so it holds over a restart of the board. */
+    markNotesLost: (id) => q.markNotesLost.run(id).changes,
     doneHostWork,
     releaseHostWork,
     unfinishedHostWork,

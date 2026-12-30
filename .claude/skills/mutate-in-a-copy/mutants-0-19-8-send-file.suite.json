@@ -101,8 +101,8 @@
   "G5 3: the path as given is read, not the file checked",
   "host",
   "host/uploads.js",
-  "  const bytes = createReadStream(null, { fd });",
-  "  closeSync(fd);\n  const bytes = createReadStream(full);"
+  "    return createReadStream(null, { fd });",
+  "    closeSync(fd);\n    return createReadStream(full);"
  ],
  [
   "609 1: a granted attachment is nobody's (the grant ignored)",

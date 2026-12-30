@@ -108,8 +108,8 @@
   "the conversation told is not written down",
   "floor",
   "src/floor.js",
-  "      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);",
-  "      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, null);"
+  "        store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);\n        store.setRoomToldLead(n.channel, n.agent, lead ?? '');",
+  "        store.setRoomTold(n.channel, n.agent, n.room, null);\n        store.setRoomToldLead(n.channel, n.agent, lead ?? '');"
  ],
  [
   "a guest reaches any room by its number",

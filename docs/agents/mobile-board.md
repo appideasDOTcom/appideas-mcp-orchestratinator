@@ -197,6 +197,11 @@ the routes, fields and codes a phone relies on.
       the phone by dialog: shown as Needs you, never "Error"),
       `signed_out`, and any code nobody has heard of. A new host error
       code is put in `PASSING_ERRORS` or left to stand on purpose.
+      `agent_missing` is also a start in a folder that is not there
+      (OR-241, 2026-12-29): the host's sentence then names the folder and
+      says nothing of the install, and the code was kept, since the next
+      message meets the same thing. A phone draws its own sentence for
+      the code, which still says to check that Claude Code is installed.
   - **An errored desk carries a code beside its sentence** (task 414,
     2026-12-01; contract `board.mobile.errors`, "an errored agent"). His
     walk showed the phone's error card quoting "the desk's Claude Code

@@ -1,0 +1,30 @@
+[
+ [
+  "OR-232: a subagent's report stays a tool row named SubagentHandback (readTranscript)",
+  "claude",
+  "host/claude.js",
+  "      if (via && block.name === 'SubagentHandback' &&",
+  "      if (false && via && block.name === 'SubagentHandback' &&"
+ ],
+ [
+  "OR-232: the same, seen on the floor's rows",
+  "host",
+  "host/claude.js",
+  "      if (via && block.name === 'SubagentHandback' &&",
+  "      if (false && via && block.name === 'SubagentHandback' &&"
+ ],
+ [
+  "OR-232: a kept hand-back is served as the person's words (fromOf)",
+  "floor",
+  "src/floor.js",
+  "  if (back) {\n    const text = t.text.slice(back[0].length)",
+  "  if (false) {\n    const text = t.text.slice(back[0].length)"
+ ],
+ [
+  "OR-232: a kept hand-back is told by the tag anywhere in a person's words (HAND_BACK)",
+  "floor",
+  "src/floor.js",
+  "const HAND_BACK = /^\\s*<agent-message from=\"[\\w-]{1,80}\">[ \\t]*\\r?\\n/;",
+  "const HAND_BACK = /<agent-message(?: from=\"[\\w-]{1,80}\")?>/;"
+ ]
+]

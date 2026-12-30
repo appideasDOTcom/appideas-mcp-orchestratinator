@@ -8,13 +8,13 @@
  [
   "a room's files are matched by empty words",
   "src/ui/floor.js",
-  "        Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, p?.delivery));",
-  "        Object.assign(e, meetingEntry(e, s.text, p?.turns, p?.delivery));"
+  "meetingEntry(e, s.match ?? s.text, p?.turns, note));",
+  "meetingEntry(e, s.text, p?.turns, note));"
  ],
  [
   "a room sends the words without the files",
   "src/ui/floor.js",
-  "        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}) });",
-  "        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text });"
+  "agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}), ...(key ? { key } : {}) });",
+  "agent: e.agent, text: s.text, ...(key ? { key } : {}) });"
  ]
 ]
