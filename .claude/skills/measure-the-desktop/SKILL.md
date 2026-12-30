@@ -1014,3 +1014,13 @@ A red is run again alone, and its cause read, before it is reported.
   directly in %TEMP%, the list printed first, then `rm` from `fs/promises`, which
   does not follow a junction. 183 folders took 90 seconds. Copy a rig worth
   keeping out of them first.
+
+### What 0.20.8's round taught on the Windows PC (core-windows, 2026-12-30)
+
+- An uncommitted core diff is checked from a scratch clone at its base:
+  `check-core-lanes.mjs <base> --patch <diff> --no-probe` (6.5 min), then the
+  `run-check-*.sh` pages in Git Bash, four side by side with a PORT and a CDP
+  each (2.5 min, check-meeting the longest). Run `check-addons-win-adapt.mjs`
+  from another copy: it refuses the tree it lives in.
+- `windows/upload-refusal.mjs`: how a refused upload ends, on a raw socket.
+  Node's http client gave two false readings of it (its first lines).

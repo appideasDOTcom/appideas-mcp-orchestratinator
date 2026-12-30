@@ -40,7 +40,7 @@ what a session here cost.
 | `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md`; what a kept result is named by, and the lock, `rounds/0.19.11.md` |
 | Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md`; a desk's Job object (`host/deskjob.js`), a Claude Code command or npm's `claude.cmd` (`host/plan.js`) `rounds/0.19.9.md` |
 | a plan key, a seat, an account, an invitation, which phone reaches which computer | `rounds/0.19.4.md` |
-| attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md` |
+| attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md`; a refused upload's connection `rounds/0.20.8.md` |
 | `src/relay.js`, guests, buildings, who may do what | `service-and-guests.md`; `rounds/0.17.5.md` (answering), `rounds/0.17.3.md` (paths), `rounds/0.19.2.md` ("A guest is cut in two ways") |
 | a question or a permission on the floor | `asks-and-notices.md`, `desk-process.md`, `rounds/0.17.5.md`; a begun answer across a restart `rounds/0.19.5.md` |
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
@@ -50,7 +50,7 @@ what a session here cost.
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
 | a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
-| a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md` |
+| a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md`; Add a desk, the header and the words at the bottom `rounds/0.20.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
 | add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; the work record, storage, save and events, `rounds/0.20.3.md`, and what was wrong in them `rounds/0.20.5.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
 | archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |

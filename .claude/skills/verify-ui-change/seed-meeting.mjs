@@ -51,7 +51,7 @@
  */
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 // The Node floor in words, before better-sqlite3 is opened: a Node-API 9 node
 // segfaults on it with none (src/node-floor.js). A copy holding an older src/
@@ -61,7 +61,10 @@ await import('../../../src/node-floor.js').catch((e) => { if (e?.code !== 'ERR_M
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const require = createRequire(`${REPO}/package.json`);
 const Database = require('better-sqlite3');
-const UP = await import(`${REPO}/host/uploads.js`).catch(() => ({ withAttachments: (t) => t }));
+// As a file: URL. A plain path with a drive letter is refused on Windows
+// (ERR_UNSUPPORTED_ESM_URL_SCHEME), and the catch hid that: the PC's page
+// checks ran without the host's real attachment wording (core-windows, 0.20.8).
+const UP = await import(pathToFileURL(`${REPO}/host/uploads.js`).href).catch(() => ({ withAttachments: (t) => t }));
 
 const args = process.argv.slice(2);
 const base = (args[0] ?? '').startsWith('http') ? args[0] : 'http://localhost:8905';

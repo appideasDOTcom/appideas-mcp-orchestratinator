@@ -19,7 +19,10 @@ const flag = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? false : !
 const [only, port] = [opt('only', ''), opt('port', '8985')]; const controlOnly = flag('control-only');
 const copy = mkdtempSync(join(tmpdir(), 'section-mutants.')); const logs = resolve(opt('logs', join(copy, 'logs')));
 const [heading, list] = args; if (!heading || !list) { console.error('usage: section-mutants.mjs "<section heading>" <list.json> [--only t] [--port n] [--logs dir]'); process.exit(2); }
-execSync(`git ls-files -co --exclude-standard | grep -v '^docs/images' | tar -cf - -T - | tar -xf - -C "${copy}"`, { shell: '/bin/bash' });
+// A scratch copy's node_modules is itself a link, which .gitignore's
+// "node_modules/" does not match: it was listed, copied, and the symlinkSync
+// below then stopped on EEXIST (OR-207's helper, 2026-12-30).
+execSync(`git ls-files -co --exclude-standard | grep -v -e '^docs/images' -e '^node_modules$' | tar -cf - -T - | tar -xf - -C "${copy}"`, { shell: '/bin/bash' });
 symlinkSync(resolve('node_modules'), join(copy, 'node_modules')); mkdirSync(join(copy, 'data'), { recursive: true }); mkdirSync(logs, { recursive: true });
 const s = readFileSync(join(copy, 'test/floor.mjs'), 'utf8').split('\n');
 const head = (l) => l.startsWith("  console.log('\\n");

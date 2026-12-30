@@ -666,6 +666,12 @@ const { fileURLToPath } = await import('node:url');
 const seedForm = fileURLToPath(new URL('./seed-form.mjs', import.meta.url));
 const formSeed = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form'], { stdio: 'ignore' });
 const formSeed2 = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form2', '--agent', 'typist2'], { stdio: 'ignore' });
+// A run that stops before the two kill() lines below (a throw, or the
+// runner ending it) left both seeders polling a board that was gone
+// (OR-207's helper, 2026-12-30). kill() on one already ended does nothing.
+const endSeeds = () => { formSeed.kill(); formSeed2.kill(); };
+process.once('exit', endSeeds);
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { endSeeds(); process.exit(1); });
 for (const a of ['typist', 'typist2']) {
   await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === '${a}')`, { timeout: 12000 }).catch(() => {});
   await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = '${a}'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
