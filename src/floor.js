@@ -6915,14 +6915,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     store.touchHost(hostId);
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > uploads.maxBytes) {
-      res.set('connection', 'close');
+      uploads.runOut(req);
       settle(transfer, { sent: false, code: 'file', error: `The file is larger than ${Math.round(uploads.maxBytes / 1048576)} MB, the most one send can carry.` });
       return res.status(413).json({ error: 'too large', code: 'too_large' });
     }
     const name = typeof req.query.name === 'string' ? req.query.name : '';
     const r = await uploads.stage(req, { name, type: 'application/octet-stream' });
     if (r.error) {
-      if (r.status === 413) res.set('connection', 'close');
+      if (r.status === 413) uploads.runOut(req);
       settle(transfer, { sent: false, code: 'file', error: r.code === 'too_large' ? `The file is larger than ${Math.round(uploads.maxBytes / 1048576)} MB, the most one send can carry.` : r.error });
       return res.status(r.status).json({ error: r.error, code: r.code });
     }
@@ -8619,16 +8619,20 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > uploads.maxBytes) {
-      // Said before the body is read; the connection is closed rather than
-      // drained, so a browser sending 2 GB stops sending.
-      res.set('connection', 'close');
+      // Said before the body is read. The body is not read into anything,
+      // and the connection is not closed under it either (OR-15): closed at
+      // once, a sender still writing loses the 413 to a reset, and through
+      // the desktop app's tunnel that read "board unreachable" for about one
+      // refusal in five. What is left runs out for ten seconds and is then
+      // ended, so a browser sending 2 GB still stops (uploads.runOut).
+      uploads.runOut(req);
       return res.status(413).json({ error: `larger than ${Math.round(uploads.maxBytes / 1048576)} MB`, code: 'too_large' });
     }
     const name = typeof req.query.name === 'string' ? req.query.name : '';
     const type = typeof req.query.type === 'string' ? req.query.type : req.headers['content-type'];
     const r = await uploads.stage(req, { name, type });
     if (r.error) {
-      if (r.status === 413) res.set('connection', 'close');
+      if (r.status === 413) uploads.runOut(req);
       return res.status(r.status).json({ error: r.error, code: r.code });
     }
     uploads.sweep();

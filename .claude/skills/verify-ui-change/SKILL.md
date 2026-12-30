@@ -812,6 +812,19 @@ Apply" row passed with the fix removed. Focus the control, then
 `page.key('Enter', { text: '\r' })` (a `rawKeyDown` alone presses no
 button). check-bulk-session's second Model… run is the example.
 
+### check-meeting-add.mjs — Add offers agents in another meeting (OR-231)
+
+"Add a desk…" in a room's window: an agent in another meeting, with a window
+or with none, as `· new session`; listed with why when its computer cannot
+make one; chosen twice in one breath, one session; each room typing to its
+own; the board's record; and End closing only the new sessions. On
+seed-sessions.mjs, whose control file takes `seats: false` for it. Whose
+agent it is, on a shared floor, is check-meeting-shared's last section.
+
+```bash
+PORT=8953 CDP=9293 .claude/skills/verify-ui-change/run-check-meeting-add.sh "$PWD"   # 23 rows, under a minute
+```
+
 ### check-sessions.mjs — one agent, several sessions (0.12.9)
 
 The nameplate card's **Leave room** and its controls going dim in a meeting

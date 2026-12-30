@@ -1,0 +1,32 @@
+[
+ [
+  "a second press makes a second session",
+  "src/ui/floor.js",
+  "      if (again) { m.twinning.add(agent); render(); }\n",
+  ""
+ ],
+ [
+  "an agent in another meeting is joined as itself",
+  "src/ui/floor.js",
+  "(again ? meetingTwin(agent) : meetingJoin(agent))",
+  "meetingJoin(agent)"
+ ],
+ [
+  "a hidden agent in a meeting is not offered",
+  "src/ui/floor.js",
+  "deskRows(c, elsewhere).drawn, new Set([...inRoom",
+  "deskRows(c).drawn, new Set([...inRoom"
+ ],
+ [
+  "the new session is not saved",
+  "src/ui/floor.js",
+  ".then((ok) => { if (ok) { meetingSave(); openMeetingStream(); } })\n        .finally(() => { m.twinning",
+  ".then((ok) => { if (ok && !again) { meetingSave(); openMeetingStream(); } })\n        .finally(() => { m.twinning"
+ ],
+ [
+  "another person's agent is offered (check-meeting-shared)",
+  "src/ui/floor.js",
+  "mine: deskMine, desks",
+  "desks"
+ ]
+]

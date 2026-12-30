@@ -1,8 +1,9 @@
 [
   ["a box is as wide as its state word", "src/ui/styles.css", ".m-part .m-state::before, .m-part .m-state::after { height: 0;", ".m-part .m-state::before, .m-part .m-state::after { display: none; height: 0;"],
-  ["a badge has no column of its own", "src/ui/styles.css", ".m-row-badges { display: grid; grid-template-columns: 33px 28px 28px auto auto; justify-content: start; gap: 3px;", ".m-row-badges { gap: 3px;"],
-  ["the badges at their own size again", "src/ui/styles.css", ".m-row-badges { display: grid; grid-template-columns: 33px 28px 28px auto auto; justify-content: start; gap: 3px;", ".m-row-badges { display: grid; grid-template-columns: 50px 42px 42px auto auto; justify-content: start; gap: 3px;"],
-  ["the unread badge no wider than the others", "src/ui/styles.css", ".m-pill-unread { grid-column: 1; width: 33px; }", ".m-pill-unread { grid-column: 1; width: 24px; }"],
+  ["a badge has no column of its own", "src/ui/styles.css", ".m-row-badges { display: grid; grid-template-columns: 28px 28px 33px auto auto; justify-content: end; gap: 3px;", ".m-row-badges { gap: 3px;"],
+  ["the badges at their own size again", "src/ui/styles.css", ".m-row-badges { display: grid; grid-template-columns: 28px 28px 33px auto auto; justify-content: end; gap: 3px;", ".m-row-badges { display: grid; grid-template-columns: 42px 42px 50px auto auto; justify-content: end; gap: 3px;"],
+  ["the unread badge no wider than the others", "src/ui/styles.css", ".m-pill-unread { grid-column: 3; width: 33px; }", ".m-pill-unread { grid-column: 3; width: 24px; }"],
+  ["OR-230: the badges, the bell and Stop stand against the left edge again", "src/ui/styles.css", ".m-row-badges { display: grid; grid-template-columns: 28px 28px 33px auto auto; justify-content: end; gap: 3px;", ".m-row-badges { display: grid; grid-template-columns: 28px 28px 33px auto auto; justify-content: start; gap: 3px;"],
   ["hidden takes room in the name's row", "src/ui/styles.css", ".m-part .m-off-word { position: absolute;", ".m-part .m-off-word { position: static;"],
   ["the second press of a double one on a ✕ takes the next one out", "src/ui/floor.js", "if (ui.meeting?.movedAt && performance.now() - ui.meeting.movedAt < MEET_MOVED_MS) return;", ""],
   ["two saves of a room at once", "src/ui/floor.js", "if (m.saving > 0) { m.saveAgain = true; return; }", ""],

@@ -11,9 +11,11 @@
  *    units), cut with "…", and a cut plate carries both lines whole as its
  *    hover. The long desk's role line ran past its desk and out of a
  *    meeting's box; it is read on the floor and inside a meeting's box.
- * 2. A meeting room's Nudge button is one line however many names the
- *    chips choose: the names cut with "…", the count kept after them, the
- *    whole label first on the hover when the names are cut.
+ * 2. A meeting room's Nudge button is one line however long the name the
+ *    chips choose: the name cut with "…", the count kept after it, the
+ *    whole label first on the hover when the name is cut. (One name: since
+ *    Jira OR-231 several chosen are a number, "Nudge 2".) And the line under
+ *    the box with that name in it twice: two lines at most, whole on hover.
  * 3. A floor window under 900px draws its rooms at the rooms' width, not
  *    as a 300px thumbnail: one floor, and the building.
  *
@@ -93,14 +95,14 @@ ok(boxed.role[0] >= boxed.frame[0] && boxed.role[1] <= boxed.frame[1], 'the long
 ok(boxed.name[0] >= boxed.frame[0] && boxed.name[1] <= boxed.frame[1], 'and so does its name', JSON.stringify(boxed));
 await floor.shot(`${shots}/plate-meeting.png`, `svg.room[data-channel="lab"]`, { scale: 1 });
 
-console.log('\na meeting room\'s Nudge, narrowed to two long names');
-await m.resize(760, 900);
-// Everyone lit: a click on one chip leaves only that desk; a click on another adds it.
-await m.click(`.m-to [data-agent="bo"]`);
-await sleep(150);
+console.log('\na meeting room\'s Nudge, narrowed to one long name');
+// Everyone lit: a click on one chip leaves only that desk. One name is the
+// most the button holds (Jira OR-231), so the window is narrowed until the
+// live board's longest does not fit: 45% of the row is under its width.
+await m.resize(440, 900);
 await m.click(`.m-to [data-agent="${LONG}"]`);
-// Bo has two unread messages and the long desk one (seed-meeting.mjs).
-const want = `Nudge Bo, ${persona} (3)`;
+// The long desk has one unread message (seed-meeting.mjs).
+const want = `Nudge ${persona} (1)`;
 await m.waitFor(`document.querySelector('[data-act="m-nudge-all"]').textContent === ${JSON.stringify(want)}`, { timeout: 6000 }).catch(() => {});
 const nb = async () => m.evalJs(`JSON.stringify((() => {
   const b = document.querySelector('[data-act="m-nudge-all"]');
@@ -114,14 +116,44 @@ const nb = async () => m.evalJs(`JSON.stringify((() => {
     sendIn: send.right <= row.right + 0.5 && send.top >= row.top - 0.5 };
 })())`).then(JSON.parse);
 let n = await nb();
-ok(n.text === want, 'the label is the names and the count, whole, in the page\'s words', n.text);
+ok(n.text === want, 'the label is the name and the count, whole, in the page\'s words', n.text);
 ok(n.sh <= n.h + 1, 'and it is drawn on one line: nothing taller than the button\'s box', JSON.stringify([n.h, n.sh]));
-ok(n.whoCut, 'the names are cut with an ellipsis to fit the button\'s width', JSON.stringify(n));
-ok(n.n === ' (3)' && n.nIn, 'and the count is kept whole, inside the button, after them', JSON.stringify(n));
+ok(n.whoCut, 'the name is cut with an ellipsis to fit the button\'s width', JSON.stringify(n));
+ok(n.n === ' (1)' && n.nIn, 'and the count is kept whole, inside the button, after it', JSON.stringify(n));
 ok(n.title.split('\n')[0] === want && /Types “nudge” into/.test(n.title), 'the whole label leads the hover, above what a click does', n.title);
 ok(n.sendIn, 'Send is still on the row', JSON.stringify(n));
 ok(n.bw <= 240.5, 'the button is no wider than its max-width', n.bw.toFixed(1));
 await m.shot(`${shots}/nudge-narrowed.png`, '.p-actions', { scale: 1 });
+// The reason a message will not send is read whole beside the longest name
+// on the Nudge button (service-developer-2's read of OR-231: with no floor
+// the line was 28px wide here, and "Nobody here is called @zed" a few letters).
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@zed hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+await m.waitFor(`document.querySelector('.p-hint').textContent !== ''`, { timeout: 4000 }).catch(() => {});
+const refused = await m.evalJs(`JSON.stringify((() => { const h = document.querySelector('.p-hint'); return { text: h.textContent, w: h.getBoundingClientRect().width, cut: h.scrollHeight > h.clientHeight + 1 || h.scrollWidth > h.clientWidth + 1 }; })())`).then(JSON.parse);
+ok(refused.text === 'Nobody here is called @zed' && !refused.cut, 'at 440px, beside the longest name on the Nudge button, "Nobody here is called @zed" is whole', JSON.stringify(refused));
+ok((await nb()).sendIn && (await nb()).whoCut, 'with Send still on the row, and the name on the button the thing that is cut', JSON.stringify(await nb()));
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+// Two chosen are a number, so no width cuts them (Jira OR-231).
+await m.click(`.m-to [data-agent="bo"]`);
+await m.waitFor(`document.querySelector('[data-act="m-nudge-all"]').textContent === 'Nudge 2'`, { timeout: 6000 }).catch(() => {});
+n = await nb();
+ok(n.text === 'Nudge 2' && !n.whoCut && n.sh <= n.h + 1 && n.sendIn && !n.title.startsWith('Nudge'), 'with Bo chosen too the button reads "Nudge 2", uncut on one line, its hover as it was', JSON.stringify(n));
+// The line under the box at its longest: the long desk named at the start of
+// the box while its part is hidden (a press on Bo's box shows only Bo's).
+await m.press('.m-part[data-for-agent="bo"] .m-row-name b');
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@${LONG} hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+const line = `Only ${persona} hears this. ${persona}'s replies hidden`;
+await m.waitFor(`document.querySelector('.p-hint').title !== ''`, { timeout: 4000 }).catch(() => {});
+const hint = await m.evalJs(`JSON.stringify((() => { const h = document.querySelector('.p-hint'); const r = h.getBoundingClientRect(); const row = document.querySelector('.p-actions').getBoundingClientRect();
+  return { text: h.textContent, title: h.title, h: r.height, lh: parseFloat(getComputedStyle(h).lineHeight), rowH: row.height, btnH: document.querySelector('.p-actions [data-act="send"]').getBoundingClientRect().height }; })())`).then(JSON.parse);
+ok(hint.text === line, 'the line under the box names the one who hears it, and that its replies are hidden', hint.text);
+ok(hint.h <= 2 * hint.lh + 0.5 && hint.rowH <= hint.btnH + 0.5, 'at 440px it is two lines at most, and its row is no taller than its buttons', JSON.stringify(hint));
+ok(hint.title === line, 'and, cut, it is whole on its hover', hint.title);
+ok((await nb()).sendIn, 'with Send still on the row', JSON.stringify(await nb()));
+await m.shot(`${shots}/hint-longest.png`, '.p-compose', { scale: 1 });
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+await m.press('.m-part[data-for-agent="bo"] .m-row-name b');
+await m.resize(760, 900);
 // Back to everyone: the short label, not cut, and its hover as it was.
 await m.click('.m-to [data-act="m-to-all"], .m-to .m-to-all').catch(() => {});
 await m.waitFor(`/^Nudge all/.test(document.querySelector('[data-act="m-nudge-all"]').textContent)`, { timeout: 6000 }).catch(() => {});

@@ -227,11 +227,29 @@ Left out on purpose, with why:
   desk. Nothing can give a VS Code chat a binding of its own.
 - **A desk in its own popout is still one place at a time.** Only a desk
   that is in a meeting room gets a second session for another room, which
-  is what he asked for. And a room's **Add** offers what it did.
+  is what he asked for.
+
+**A room's Add makes one too** (OR-231, costmo, 2026-12-29; it used to offer
+free desks only). `meetingAddable` offers each agent of the floor once: its
+free desk, or, when it is in another meeting, a new session of it by the same
+`meetingTwin` the selection toolbar's room uses. Three things to keep:
+
+- **In a room's window, "in another meeting" is `inOtherMeeting`, never
+  `meetBoxOf`**, which answers null there (`isOut` is the floor's), as
+  `keepHeld` never runs there. The other windows' word (`ui.outs`) comes
+  first; a meeting with no window here is only in the board's `meetings`.
+  Before this, such a meeting's desk was offered as free and joined as itself,
+  so one session was in two meetings.
+- **A session is being made from the press until it has joined**
+  (`m.twinning`), and the agent is not offered meanwhile, or a second press
+  makes a second session.
+- **Not another operator's agent** (`deskMine`): the relay refuses the route
+  to anyone but its own (`OWN_ROUTES`).
 
 How it is tested: the decisions in `test:floor` ("one agent, several
 sessions"), the host's half in **`test:seats`**, the hook in `test:plugin`,
-and the page in **check-sessions.mjs** (**verify-ui-change**). The mutant
+and the page in **check-sessions.mjs** and, for Add,
+**check-meeting-add.mjs** (**verify-ui-change**). The mutant
 lists are kept: `mutants-sessions.suite.json` (**mutate-in-a-copy**) and
 `mutants-sessions.page.json`. What only a real Claude Code can say was
 measured on windows (**measure-a-real-window**, "Two windows in one

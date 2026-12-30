@@ -26,6 +26,7 @@
  *            its refusal instead, on the desk it was made beside, in the
  *            words sit() in host/index.js uses. `seatSlow: 3000` holds a
  *            seat that long before it is made.
+ *            `seats: false` there is a host of a build that makes none.
  *   unbind   the desk is no longer this host's, said as `unbound`
  *   browse   one folder listed, with what it is bound as: the folder's own
  *            desk, never a seat in it
@@ -71,7 +72,7 @@ const PROTOCOL = await boardProtocol(base);
 const register = () => fetch(`${base}/api/host/register`, {
   method: 'POST', headers: HK,
   body: JSON.stringify({
-    host_id: HOST, name: 'testbox', protocol: PROTOCOL, tmux: 'orch', seats: true, dialog: false,
+    host_id: HOST, name: 'testbox', protocol: PROTOCOL, tmux: 'orch', seats: ctl().seats !== false, dialog: false,
     roots: ['/repo'], folders: FOLDERS.map(folder), desks: [...desks.values()],
   }),
 }).then((r) => r.json()).catch((e) => ({ error: String(e) }));

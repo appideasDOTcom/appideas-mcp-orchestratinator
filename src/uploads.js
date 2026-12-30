@@ -30,7 +30,7 @@ import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
+import { PassThrough, Transform } from 'node:stream';
 
 /** costmo, 2026-11-17: 100 MB a file, twenty files a message. */
 export const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
@@ -45,6 +45,8 @@ export const UPLOAD_MAX_FILES = 20;
  * not a route; the headers still have Node's 60 s (headersTimeout).
  */
 export const UPLOAD_REQUEST_MS = 10 * 60 * 1000;
+/** How long a refused upload's body is let run out before its connection is ended (runOut). */
+export const RUN_OUT_MS = 10_000;
 /** How long a staged file waits for a host, from attach or last send. */
 export const UPLOAD_TTL_MS = 60 * 60 * 1000;
 
@@ -127,9 +129,24 @@ export function createUploads({ dir: given, ttlMs = UPLOAD_TTL_MS, maxBytes = UP
         cb(null, chunk);
       },
     });
+    // The request is read through `inlet`, not handed to pipeline itself:
+    // pipeline destroys every stream it was given when one fails, and a
+    // request destroyed at the cap resets the connection under a sender
+    // still writing, who then never reads the 413 that says why (OR-15:
+    // through the desktop app's tunnel, 45 of 200 such refusals read 502).
+    // So at the cap only `inlet` goes, and the route lets what is left of
+    // the body run out (runOut). A request that ends early still fails the
+    // stage: `close` before the body was whole.
+    const inlet = new PassThrough();
+    const early = () => { if (!req.complete) inlet.destroy(Object.assign(new Error('aborted'), { code: 'ECONNRESET' })); };
+    req.once('error', (err) => inlet.destroy(err));
+    req.once('close', early);
+    req.pipe(inlet);
     try {
-      await pipeline(req, counter, createWriteStream(part));
+      await pipeline(inlet, counter, createWriteStream(part));
     } catch (err) {
+      req.unpipe(inlet);
+      req.off('close', early);
       rmSync(part, { force: true });
       if (err.code === 'too_large') return { error: `larger than ${Math.round(maxBytes / 1048576)} MB`, code: 'too_large', status: 413 };
       return { error: `the upload did not finish (${err.message})`, code: 'aborted', status: 400 };
@@ -142,6 +159,20 @@ export function createUploads({ dir: given, ttlMs = UPLOAD_TTL_MS, maxBytes = UP
   }
 
   const view = (m) => ({ id: m.id, name: m.name, type: m.type, size: m.size });
+
+  /**
+   * What is left of a refused request's body is let run out unread, for a
+   * while, and then ended; as the add-ons' file route does (bodyUpTo in
+   * src/addons.js). Closed at once, a sender still writing reads a lost
+   * connection and not the 413 that says why. A sender that never stops is
+   * cut off after `RUN_OUT_MS`, so a browser sending 2 GB does stop.
+   */
+  function runOut(req) {
+    req.resume();
+    const stop = setTimeout(() => req.destroy(), RUN_OUT_MS);
+    stop.unref();
+    req.once('close', () => clearTimeout(stop));
+  }
 
   /**
    * The files a message names, in its order, or why it cannot carry them.
@@ -212,5 +243,5 @@ export function createUploads({ dir: given, ttlMs = UPLOAD_TTL_MS, maxBytes = UP
     return n;
   }
 
-  return { dir, maxBytes, maxFiles, ttlMs, stage, resolve, grant, forHost, discard, sweep };
+  return { dir, maxBytes, maxFiles, ttlMs, stage, runOut, resolve, grant, forHost, discard, sweep };
 }

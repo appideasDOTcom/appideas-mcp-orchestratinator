@@ -11,7 +11,9 @@ things behind it each look like they could be done more simply:
   button, a floor nudge and the hub all step aside for it with no new
   machinery, and Decided 3's "one place at a time" is the lock: a desk
   whose popout or another room holds it is not taken, and the room says
-  so. The floor's `here` handler used to drop every other key a window id
+  so. That holds for a session, not for an agent: Add offers one that is in
+  another meeting as a new session
+  ([one agent, several sessions](one-agent-several-sessions.md)). The floor's `here` handler used to drop every other key a window id
   held (a popout following a move). A meeting's `here` skips that, or each
   participant's `here` would undo the last one's.
 - **No route types for a room.** A message is one `/api/floor/chat` per
@@ -71,6 +73,9 @@ dialog through `openPill`, so Mark all read, read to here, reassign and
 Nudge agent are the backlog dialog's. Then its bell, the floor's `strike()`,
 which now returns the board's refusal so the room can say it in the
 transcript, having no drawn bell to put it on. Then its stop sign.
+The five stand against the box's right edge, in this order from the left:
+claimed, assigned, unread, bell, Stop, with Stop under the ✕ (0.20.8,
+OR-230; "The participants' boxes stand still" below).
 **Nudge** beside Send is "nudge all": one room message with each desk's
 delivery under it (`meetingNudgeChip`).
 
@@ -78,9 +83,15 @@ delivery under it (`meetingNudgeChip`).
 says how much** (costmo, 2026-11-16, 0.12.9). It used to nudge every desk
 the To chips chose and read "Nudge everyone · 3 unread", so a room where
 one agent had mail sent all of them off to check in. Now it reads
-"Nudge all (3)", or the names when the chips narrow it, and the click
-types the word into the chosen desks that have something waiting and no
-others; the message in the transcript names who it went to. Two of his
+"Nudge all (3)", or "Nudge Bo (2)" when the chips narrow it to one, and
+the click types the word into the chosen desks that have something waiting
+and no others; the message in the transcript names who it went to.
+**Narrowed to several it reads "Nudge 2"** (costmo, 2026-12-29, by dialog;
+0.20.8, OR-231): one number, the agents the press will nudge
+(`plan.send.length`), in place of their names and, for that case only, of
+the count of what waits. "Nudge", dimmed, when it would nudge none. The
+hover still names each agent, what waits for it, and why one cannot be
+nudged. Two of his
 picks: the count is unread messages **plus unclaimed tasks**
 (`board.unread + board.assigned_open`, the ✉ and ☰ badges added; unread
 alone was the other offer, and left the count missing while a task was
@@ -177,11 +188,13 @@ of them his words, so each is open to his reversal:
   under it: a refusal is still said. The room's notes always stay.
 - **Hiding is not muting.** A hidden desk still hears what the chips or an
   `@name` send it, and its prompt box still stands against the composer:
-  a question that needs the operator is never put away. The hint under
-  the box names a hidden desk that will hear the next message
-  (`meetingHiddenNote`), and drops its own second half to make room. The
-  longer line squeezed "Nudge everyone · 1 unread" onto two lines at the
-  room's own width, seen in the check's picture and pinned there.
+  a question that needs the operator is never put away. The line under
+  the box says that a hidden desk will hear the next message
+  (`meetingHiddenNote`: "Bo's replies hidden", or "2 replies hidden"); what
+  else it says is in "Fewer words at the bottom" below. A longer line once
+  squeezed "Nudge everyone · 1 unread" onto two lines at the room's own
+  width, seen in the check's picture and pinned there; since 0.20.8 the
+  line takes only the room the buttons leave.
 - **It lives on the page, like the chips' choice.** A reload or the room
   opened again shows everyone.
 - **A hidden desk that leaves the room is shown again**, because what it
@@ -469,8 +482,70 @@ the state word, a badge, the word "hidden". So:
   forgets that those it took out were recorded, so one added back is sent,
   and says one taken in once more.
 
+- **The bell and Stop stand at the box's right edge** (0.20.8, OR-230;
+  costmo's screenshots, 2026-12-29). The kept columns stood against the
+  left, so the bell came after 98px of kept room: in the middle of a long
+  name's box, lined up with nothing. `.m-row-badges` is `justify-content:
+  end` with its columns in the order claimed, tasks, unread, bell, Stop:
+  Stop's right edge is the ✕'s, and a lone unread badge is beside the bell.
+  `renderMeeting` draws the buttons in that order (`MEET_PILL_ORDER`), so
+  Tab follows what is seen. The columns' widths and the box's are as they
+  were.
+
 Rows in check-meeting, by a real pointer pressed twice; the mutants are
-`mutants-0-20-5-meeting.page.json`.
+`mutants-0-20-5-meeting.page.json`, and 0.20.8's
+`mutants-0-20-8-meeting.page.json`.
+
+## The header, a hidden agent, fewer words at the bottom (0.20.8, OR-231)
+
+costmo, 2026-12-29: "There's too much repeated reading and extra
+information about things that the interface is supposed to make clear. It
+makes everything seem more chaotic. Simplify."
+
+- **The header is one row, and End meeting is never on two lines.** What
+  gives way, in order: the team's name is cut with "…" (whole on its
+  hover), then Add a desk narrows, then the lead's name is cut. A flex row
+  shrinks its items together, so the order is in the weights
+  (`.m-head` in the stylesheet, each a thousand times the next). Read at
+  440, 760 and 1200px in check-meeting.
+- **A hidden agent's shirt and hair are at about 35% of their colour, and
+  its HIDDEN tag is in the text colour, semi-bold.** He asked for
+  "slightly", so no more than that. Its badges, bell, Stop and ✕ are at
+  full strength, because they still work, and one that needs you keeps its
+  amber. The rule that fades the two edges is the last of the box's rules
+  in the stylesheet: the unread and needs-you outlines put the shirt back.
+- **Fewer words at the bottom. One agent may be named; two or more are a
+  number.** The names were written out in the message box, on the Nudge
+  button and in the line below, under chips that already show them.
+  - The box: "Message everyone…", "Message Bo…", "Message 3 agents…",
+    "Choose who hears this…" (`meetingPlaceholder`). How to send and how
+    to narrow ("Enter sends, Shift+Enter for a new line", "Start with
+    @name for some") are its hover (`MEET_BOX_HELP`).
+  - **The line under the box speaks only when it says something the window
+    does not already show** (his ruling, by dialog; `meetingHint`). Who the
+    chips choose is on the chips, so it is empty for that. It says: names
+    at the start of the box ("Only Bo hears this", "Only 2 hear this"), a
+    hidden desk that will hear the message ("Bo's replies hidden", "2
+    replies hidden"), the two joined ("Only 2 hear this. Bo's replies
+    hidden"), and a name nobody has ("Nobody here is called @zed"). Names
+    that come to the whole room (`@everyone`) are not "only" anybody, so
+    nothing is said for them but a hidden reply. Do not bring back
+    "Everyone in the room hears this" or "until you choose again".
+  - The line comes and goes, so it takes the room the buttons leave, two
+    lines at most (the buttons' height); cut, it is whole on its hover. At
+    its words' width it pushed the Nudge button narrower as it came
+    (OR-194's rule 0). It keeps 106px of its own, there or not: with no
+    floor, a long name on the Nudge button left it 28px at 440px and
+    "Nobody here is called @zed" was a few letters (service-developer-2's
+    read of the first cut). The name on the button is what is cut.
+
+Rows in `test:floor` (the three tables, word for word), check-meeting and
+check-plate-fit (one long name on the Nudge button; the line at its
+longest). The mutants are `mutants-0-20-8-meeting.page.json`,
+`mutants-0-20-8-plate-fit.page.json` and `mutants-0-20-8-meeting.suite.json`,
+beside the 0.20.5 list. `seed-meeting.mjs` takes `board` in its control file
+(mail and tasks for a desk), which is how check-meeting has the page draw all
+three badges.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 

@@ -43,7 +43,11 @@
  * `reopenFail: ["bo"]` answers a reopen with the host's error, as a busy
  * window does. `asking: ["bo"]` holds bo's messages as a host holds one
  * behind its Claude Code's own question (`queued`, held: 'asking') until
- * the list no longer names it.
+ * the list no longer names it. `board: { "bo": { "mail": 1, "open": 2,
+ * "claimed": 1 } }` puts that many unread messages, unclaimed tasks and
+ * claimed tasks on the board for bo, so its box in a room carries all three
+ * badges as the page draws them; when the file no longer says so, those
+ * tasks are done (the mail is the page's to mark read).
  */
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
@@ -137,8 +141,27 @@ const ctl = () => {
   try { return JSON.parse(readFileSync(CTL, 'utf8')); } catch { return {}; }
 };
 let applied = '';
+let boarded = '{}';
+const ctlTasks = [];
+function applyBoard(c) {
+  const key = JSON.stringify(c.board ?? {});
+  if (key === boarded) return;
+  boarded = key;
+  for (const id of ctlTasks.splice(0)) db.prepare(`UPDATE tasks SET status = 'done', updated_at = datetime('now') WHERE id = ?`).run(id);
+  const open = db.prepare(`INSERT INTO tasks (channel, title, body, assignee, created_by) VALUES ('lab', ?, '', ?, 'seed')`);
+  for (const [agent, n] of Object.entries(c.board ?? {})) {
+    for (let i = 0; i < (n.mail ?? 0); i++) put.run('seed', agent, JSON.stringify(`ctl mail ${i} for ${agent}`));
+    for (let i = 0; i < (n.open ?? 0); i++) ctlTasks.push(open.run(`ctl open ${i}`, agent).lastInsertRowid);
+    for (let i = 0; i < (n.claimed ?? 0); i++) {
+      const id = open.run(`ctl claimed ${i}`, agent).lastInsertRowid;
+      db.prepare(`UPDATE tasks SET status = 'claimed', claimed_by = ?, updated_at = datetime('now') WHERE id = ?`).run(agent, id);
+      ctlTasks.push(id);
+    }
+  }
+}
 function applyCtl() {
   const c = ctl();
+  applyBoard(c);
   const key = JSON.stringify(c.session ?? {});
   if (key === applied) return;
   applied = key;

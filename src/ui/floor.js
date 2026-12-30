@@ -6918,10 +6918,20 @@
    * build that knows how (`seats` on the payload's host).
    */
   function seatAgain(d, hosts) {
-    if (!d?.hosted?.live) return d?.hosted ? `its host (${d.hosted.host}) is offline.` : 'no host on this board runs its folder.';
-    const host = (hosts ?? []).find((h) => h.name === d.hosted.host);
-    return host?.seats === true ? true : `its host (${d.hosted.host}) runs a build from before one agent could have several sessions.`;
+    const no = seatRefusal(d, hosts);
+    if (!no) return true;
+    if (no === 'none') return 'no host on this board runs its folder.';
+    return no === 'offline' ? `its host (${d.hosted.host}) is offline.` : `its host (${d.hosted.host}) runs a build from before one agent could have several sessions.`;
   }
+
+  /** Why a desk's host cannot make a second session of it, as a word (seatAgain has the sentences), or null when it can. */
+  function seatRefusal(d, hosts) {
+    if (!d?.hosted?.live) return d?.hosted ? 'offline' : 'none';
+    return (hosts ?? []).find((h) => h.name === d.hosted.host)?.seats === true ? null : 'old';
+  }
+
+  /** The same, in the few words an option of Add has room for. */
+  const SEAT_NO_SHORT = { offline: 'computer offline', none: 'no computer', old: 'computer needs an update' };
 
   /**
    * The desks that are one agent's, for Bring back (costmo, 2026-11-16: it
@@ -6953,16 +6963,63 @@
   }
 
   /**
-   * What Add offers in a meeting room's window: the desks drawn on its floor
-   * (`drawn`, deskRows' list) that are not in this room and not out in any
-   * window (Decided 3), in drawn order.
+   * Whether a desk is in another meeting than room `id`, asked in a room's
+   * window, where the floor's meetBoxOf answers nothing (isOut is the
+   * floor's). `o` is what its window says (`ui.outs`' entry, while it is
+   * out), and settles it: a desk in a window of its own is in no meeting. A
+   * meeting with no window here (made on a phone, kept by the app, or open
+   * on the other side of a shared floor) is only in the board's list.
    */
-  function meetingAddable(drawn, inRoom, outKeys, channel) {
-    return (drawn ?? []).filter((d) => !inRoom.has(d.agent) && !outKeys.has(`${channel}|${d.agent}`));
+  function inOtherMeeting(o, meetings, channel, agent, id) {
+    if (o) return !!o.meeting;
+    return (meetings ?? []).some((x) => x.channel === channel && String(x.id) !== String(id) && (x.agents ?? []).includes(agent));
+  }
+
+  /**
+   * What Add offers in a meeting room's window, in drawn order: each agent
+   * of the floor once, as {agent, persona, again, why}.
+   *
+   *   free              its desk joins as itself: the first desk, if that is free
+   *   in another meeting (`elsewhere`)  `again`: this room gets a new session
+   *                     of it (meetingTwin), asked of the first desk; `why` is
+   *                     the short reason when its host cannot make one
+   *
+   * Not offered: an agent with any session in this room (`inRoom`, which has
+   * the agents a session is being made of too), a desk out in a window of its
+   * own, and in another meeting an agent that is not the viewer's (`mine`):
+   * a second session is its own operator's to make. Sessions are one agent's
+   * by the board's link (`twin.of`), never by the look of their names.
+   * `desks` is the whole floor: a first desk can be one that is not drawn.
+   */
+  function meetingAddable(drawn, inRoom, outKeys, channel, { elsewhere = () => false, refusal = () => null, mine = () => true, desks = drawn } = {}) {
+    const baseOf = (d) => d.twin?.of ?? d.agent;
+    const here = new Set(inRoom);
+    for (const d of desks ?? []) if (inRoom.has(d.agent)) here.add(baseOf(d));
+    const by = new Map();
+    for (const d of drawn ?? []) {
+      const base = baseOf(d);
+      if (here.has(base)) continue;
+      const met = elsewhere(d);
+      if (met ? !mine(d) : outKeys.has(`${channel}|${d.agent}`)) continue;
+      // A session another room asked for a moment ago is that room's.
+      if (!met && d.twin?.meeting && !d.hosted) continue;
+      if (!by.has(base)) by.set(base, { free: [], met: [] });
+      by.get(base)[met ? 'met' : 'free'].push(d);
+    }
+    return [...by].map(([base, { free, met }]) => {
+      const first = (list) => list.find((d) => d.agent === base);
+      const d = free.length ? first(free) ?? free[0] : first(desks) ?? met[0];
+      const no = free.length ? null : refusal(d);
+      return { agent: d.agent, persona: d.persona, again: !free.length, why: no ? SEAT_NO_SHORT[no] : null };
+    });
   }
 
   /** A participant's state at a glance — the desk's one-word state (deskState), in the room's words. */
   const MEET_STATE_WORD = { 'needs-you': 'needs you', working: 'working', here: 'idle', away: 'away' };
+  /** A participant's badges from the left, as the stylesheet's columns stand (`.m-row-badges`): unread last, next to the bell (Jira OR-230). */
+  const MEET_PILL_ORDER = ['claimed', 'tasks', 'unread'];
+  /** The room's message box on hover: the help that stood on screen, in its placeholder and under it, until Jira OR-231 (costmo, 2026-12-29: "too much repeated reading"). */
+  const MEET_BOX_HELP = 'Enter sends, Shift+Enter for a new line.\nStart with @name for some.';
 
   const meetSquash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -7247,10 +7304,40 @@
     return next.has(agent) ? `Click to hide ${name}'s part of the conversation. Its messages still arrive.` : `Click to show ${name}'s part of the conversation too, where it was said.`;
   }
 
-  /** The line under the box when somebody who will hear the message is hidden: its reply would arrive unseen. */
+  /**
+   * The line under the box when somebody who will hear the message is hidden:
+   * its reply would arrive unseen. One agent is named and two or more are a
+   * number (Jira OR-231; costmo, 2026-12-29): the names are on the boxes
+   * above, each with its HIDDEN tag.
+   */
   function meetingHiddenNote(to, hidden, nameOf) {
     const out = (to ?? []).filter((a) => hidden?.has(a));
-    return out.length ? `Replies from ${out.map(nameOf).join(', ')} are hidden above.` : '';
+    return !out.length ? '' : out.length === 1 ? `${nameOf(out[0])}'s replies hidden` : `${out.length} replies hidden`;
+  }
+
+  /**
+   * The line under a room's message box. It speaks only when it says
+   * something the window does not already show (costmo, 2026-12-29, by
+   * dialog; Jira OR-231): who the chips choose is lit on the chips, so that
+   * is not said. What is said: names at the start of the box, which outrank
+   * the chips for that one message; a name that is nobody here; and a reply
+   * that will arrive hidden. One agent is named, two or more are a number.
+   * `named` is meetingMentions' answer, `to` who the chips choose. Names
+   * that come to the whole room (`room` desks: "@everyone", or each one
+   * written out) are not "only" anybody: "Only 3 hear this" in a room of
+   * three read as a narrowing that was not one.
+   */
+  function meetingHint(named, to, hidden, nameOf, room = Infinity) {
+    if (named.unknown.length) return `Nobody here is called @${named.unknown.join(', @')}`;
+    const note = meetingHiddenNote(named.to ?? to, hidden, nameOf);
+    if (!named.to || named.to.length >= room) return note;
+    const only = named.to.length === 1 ? `Only ${nameOf(named.to[0])} hears this` : `Only ${named.to.length} hear this`;
+    return note ? `${only}. ${note}` : only;
+  }
+
+  /** A room's message box says who the message goes to: one by name, more as a number, as the line under it does. */
+  function meetingPlaceholder(to, everyone, nameOf) {
+    return !to.length ? 'Choose who hears this…' : everyone ? 'Message everyone…' : to.length === 1 ? `Message ${nameOf(to[0])}…` : `Message ${to.length} agents…`;
   }
 
   /**
@@ -7442,14 +7529,21 @@
    * off to check in. The desks it will nudge are `agents`, which is what
    * the click sends to.
    *
-   * Its label is "Nudge all (x)", or the names when the chips narrow it,
-   * where x is everything waiting for those desks: unread messages plus
+   * Its label is "Nudge all (x)", or the name when the chips narrow it to
+   * one, where x is everything waiting for those desks: unread messages plus
    * unclaimed tasks (his pick, over unread alone: the number is then never
    * missing while a nudge is needed). No count when nothing is waiting, and
    * the button is then dimmed and says why (his pick, over nudging everyone
    * anyway). The bell on a desk's box still nudges that one desk on
    * purpose, waiting or not. Desks with something waiting that cannot be
    * nudged are named on hover with the board's reason.
+   *
+   * Narrowed to several it is "Nudge 2": one number, the agents the press
+   * will nudge (`plan.send.length`), in place of their names and of that
+   * count (costmo, 2026-12-29, by dialog; Jira OR-231: the names were under
+   * chips that already show them). "Nudge", dimmed, when it would nudge
+   * none. The hover still names each agent, what waits for it, and why one
+   * cannot be nudged. Who is nudged is as it was.
    */
   function meetingNudgeChip(desks, everyone) {
     // An agent on Autopilot is still Nudge all's (costmo, 2026-12-02, the
@@ -7461,16 +7555,17 @@
     const waiting = desks.filter((d) => nudgeWaiting(d) > 0);
     const plan = nudgePlan(waiting);
     const n = waiting.reduce((sum, d) => sum + nudgeWaiting(d), 0);
+    const several = !everyone && desks.length > 1;
     const who = everyone && desks.length > 1 ? 'all' : desks.map((d) => d.persona).join(', ');
     const what = (d) => [
       d.board?.unread ? plural(d.board.unread, 'unread message') : null,
       d.board?.assigned_open ? plural(d.board.assigned_open, 'unclaimed task') : null,
     ].filter(Boolean).join(', ');
-    // The label is two parts so the page can cut the names and keep the
+    // The label is two parts so the page can cut the name and keep the
     // count (costmo, 2026-11-22: "Nudge Coordinator, Orchestratinator
     // Desktop Dev (4)" wrapped onto a second line). `text` is both, whole.
-    const label = `Nudge ${who || 'nobody'}`;
-    const count = n ? ` (${n})` : '';
+    const label = several ? 'Nudge' : `Nudge ${who || 'nobody'}`;
+    const count = several ? (plan.send.length ? ` ${plan.send.length}` : '') : n ? ` (${n})` : '';
     return {
       text: `${label}${count}`,
       label,
@@ -8936,6 +9031,7 @@
       // The board's record, as this window last read it (0.16.3: a meeting
       // on a shared floor has a window on each side; meetingFollowRecord).
       recorded: new Set(), rev: -1, saving: 0, removed: new Set(), joining: new Set(), declined: new Set(),
+      twinning: new Set(),   // agents a second session is being made of, chosen in Add
     };
     render();
     try {
@@ -9299,7 +9395,7 @@
       <div class="p-head m-head">
         <div class="p-id">
           <span class="p-persona-read">Meeting room</span>
-          <span class="mono muted">${esc(floorTitle(m.channel))}</span>
+          <span class="mono muted m-team" title="${esc(floorTitle(m.channel))}">${esc(floorTitle(m.channel))}</span>
         </div>
         <span class="m-leadslot"></span>
         <span class="m-addslot"></span>
@@ -9311,7 +9407,7 @@
         <div class="m-alerts"></div>
         <div class="m-to" role="group" aria-label="Who hears this message"></div>
         ${ATTACH_SLOT}
-        <textarea id="p-text" class="input" rows="3"></textarea>
+        <textarea id="p-text" class="input" rows="3" title="${esc(MEET_BOX_HELP)}"></textarea>
         <div class="p-slash hidden" role="listbox"></div>
         <div class="p-actions">
           <span class="muted p-hint"></span>
@@ -9427,16 +9523,19 @@
     const c = floor.channels.find((x) => x.channel === m.channel);
     const inRoom = new Set(m.parts.map((p) => p.agent));
 
-    // Add: the floor's drawn desks that are free (Decided 3).
-    const addable = c ? meetingAddable(deskRows(c).drawn, inRoom, outs, m.channel) : [];
-    const addSig = JSON.stringify([m.phase, addable.map((d) => [d.agent, d.persona])]);
+    // Add: the floor's free desks, and a new session of an agent that is in
+    // another meeting (meetingAddable). A hidden desk in a meeting is drawn.
+    const elsewhere = (d) => inOtherMeeting(outs.has(outKey(m.channel, d.agent)) ? ui.outs.get(outKey(m.channel, d.agent)) : null, floor.meetings, m.channel, d.agent, m.id);
+    const addable = c ? meetingAddable(deskRows(c, elsewhere).drawn, new Set([...inRoom, ...m.twinning]), outs, m.channel,
+      { elsewhere, refusal: (d) => seatRefusal(d, floor.hosts), mine: deskMine, desks: c.desks }) : [];
+    const addSig = JSON.stringify([m.phase, addable]);
     const addSlot = wrap.querySelector('.m-addslot');
     if (addSlot.dataset.sig !== addSig) {
       addSlot.dataset.sig = addSig;
       addSlot.innerHTML = `<select class="input m-add" data-act="m-add" aria-label="Add a desk from this floor"${addable.length && m.phase === 'live' ? '' : ' disabled'}
-          title="${addable.length ? 'Add a desk drawn on this floor' : 'Every other desk on this floor is out in a window already, or there is none'}">
+          title="${addable.length ? 'Add an agent from this floor. One in another meeting stays there, and joins here with a new session' : 'Every other agent on this floor is in this room, in a window of its own, or another operator’s in another meeting'}">
         <option value="">${addable.length ? 'Add a desk…' : 'No desk to add'}</option>
-        ${addable.map((d) => `<option value="${esc(d.agent)}">${esc(d.persona)} (${esc(d.agent)})</option>`).join('')}
+        ${addable.map((d) => `<option value="${esc(d.agent)}"${d.again ? ' data-again="1"' : ''}${d.why ? ' disabled' : ''}>${esc(d.persona)} (${esc(d.agent)})${d.again ? ` · ${esc(d.why ?? 'new session')}` : ''}</option>`).join('')}
       </select>`;
     }
 
@@ -9515,7 +9614,9 @@
       // what the floor draws on the desk, so a participant's waiting
       // messages and the way to nudge it are on the room's row too. A pill
       // opens the floor's own dialog (openPill), the bell is the floor's
-      // own strike().
+      // own strike(). They are drawn in the order they stand in, from the
+      // left: claimed, assigned, unread, bell, stop (MEET_PILL_ORDER; the
+      // stylesheet's columns), so Tab follows what is seen (Jira OR-230).
       const bellTitle = (who, n) => (!n?.ok ? `Can't nudge ${who}: ${n?.reason ?? 'nothing is known about this desk yet'}`
         : n.opens ? `Nudge ${who} — opens its window first, resuming its conversation` : `Nudge ${who}: type “nudge” into its window`);
       // The box itself is a control (costmo, 2026-11-14): a click on it that
@@ -9533,7 +9634,7 @@
           <button class="btn m-remove" data-act="m-remove" title="Take ${esc(d?.persona ?? p.agent)} out of the meeting room: back on the floor, its own chat working there again" aria-label="Remove ${esc(d?.persona ?? p.agent)} from the meeting room">✕</button>
           </span>
           <span class="m-row m-row-badges">
-          ${pills.map((x) => `<button type="button" class="m-pill m-pill-${esc(x.cls)}" data-act="m-pill" data-which="${esc(x.act)}" data-kind="${esc(x.kind ?? '')}" title="${esc(x.title)}">${esc(x.mark)} ${x.n}</button>`).join('')}
+          ${MEET_PILL_ORDER.flatMap((cls) => pills.filter((x) => x.cls === cls)).map((x) => `<button type="button" class="m-pill m-pill-${esc(x.cls)}" data-act="m-pill" data-which="${esc(x.act)}" data-kind="${esc(x.kind ?? '')}" title="${esc(x.title)}">${esc(x.mark)} ${x.n}</button>`).join('')}
           <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}">${BELL_GLYPH}</button>
           <button class="btn stopbtn m-stop" data-act="stop" ${stop ? 'disabled' : ''} title="${esc(stop ?? `Stop ${d?.persona ?? p.agent}`)}" aria-label="${esc(stop ? `Cannot stop ${d?.persona ?? p.agent}` : `Stop ${d?.persona ?? p.agent}`)}"><svg class="stopGlyph" viewBox="${STOP_BOX}" aria-hidden="true"><polygon points="${STOP_PTS}" /></svg></button>
           </span>
@@ -9582,7 +9683,7 @@
         ${m.parts.map((p) => `<button type="button" class="chip m-to-one${to.includes(p.agent) ? ' on' : ''}" data-act="m-to" data-agent="${esc(p.agent)}" aria-pressed="${to.includes(p.agent)}" title="${esc(meetingToTitle(inRoomNow, m.to, p.agent, meetPersona(p.agent)))}" style="--m-c:${esc(meetColour(p.agent))};--m-h:${esc(meetHair(p.agent))}">${m.lead === p.agent ? `<svg class="m-leadGlyph" viewBox="0 0 16 16" aria-label="Lead">${LEAD_FLAG}</svg>` : ''}${esc(meetPersona(p.agent))}</button>`).join('')}` : '';
     }
     const ta = $('p-text');
-    ta.placeholder = ui.boardDown ? ui.boardDown : !to.length ? 'Choose who hears this…' : everyone ? 'Message everyone in the room… (start with @name for some)' : `Message ${to.map(meetPersona).join(', ')}…`;
+    ta.placeholder = ui.boardDown ? ui.boardDown : meetingPlaceholder(to, everyone, meetPersona);
     const named = meetingMentions(ta.value, m.parts.map((p) => ({ agent: p.agent, persona: meetPersona(p.agent) })));
     wrap.querySelector('[data-act="send"]').disabled = !(named.to?.length || to.length) || m.phase !== 'live' || !!ui.boardDown;
     // Files go to every desk the message does (costmo, 2026-11-17); a desk
@@ -9609,10 +9710,11 @@
     }
     const nudgeBtn = wrap.querySelector('[data-act="m-nudge-all"]');
     const nudgeChip = meetingNudgeChip(to.map((a) => deskIn(m.channel, a)).filter(Boolean), everyone);
-    // One line, at most the button's max-width: the names cut with "…" in
-    // a span of their own, the count after them in another, so "(4)" is
-    // never what is lost. When the names are cut, the whole label leads the
-    // hover, which is where they are read; uncut, the hover is as it was.
+    // One line, at most the button's max-width: the name cut with "…" in
+    // a span of its own, the count after it in another, so "(4)" is
+    // never what is lost. When the name is cut, the whole label leads the
+    // hover, which is where it is read; uncut, the hover is as it was.
+    // (One name at most since Jira OR-231: several chosen are a number.)
     if (nudgeBtn.textContent !== nudgeChip.text) {
       const names = document.createElement('span');
       names.className = 'm-nudge-who';
@@ -9625,23 +9727,20 @@
     nudgeBtn.disabled = nudgeChip.disabled || m.phase !== 'live';
     nudgeBtn.classList.toggle('waiting', nudgeChip.waiting);
     // Hiding a desk's conversation does not stop it hearing: say so while
-    // one that will hear this is hidden, or its reply arrives unseen. The
-    // line then drops its second half, so it stays about as long as it
-    // was: a longer one squeezes the Nudge button onto two lines.
-    const hidNote = named.unknown.length ? '' : meetingHiddenNote(named.to ?? to, m.hide, meetPersona);
-    const hint = !m.parts.length ? ''
-      : named.unknown.length ? `Nobody in this room is called @${named.unknown.join(', @')}.`
-      : named.to ? `Only ${named.to.map(meetPersona).join(', ')} ${named.to.length === 1 ? 'hears' : 'hear'} this one${hidNote ? '.' : '; the @names are not sent.'}`
-      : !to.length ? 'Nobody is chosen to hear your messages.'
-        : everyone ? `Everyone in the room hears this.${hidNote ? '' : ' Enter sends, Shift+Enter for a new line.'}`
-          : `Only ${to.map(meetPersona).join(', ')} ${to.length === 1 ? 'hears' : 'hear'} what you send${hidNote ? '.' : ', until you choose again.'}`;
-    wrap.querySelector('.p-hint').textContent = hidNote ? `${hint} ${hidNote}` : hint;
-    // Measured after the hint is written: the hint shares the button's row,
-    // and the row's last width is what decides whether the names are cut.
-    // Measured before it, the long "Only … hear" hint of the choice being
-    // left squeezed "Nudge all" into a cut, and its hover kept the label
-    // (QA, R2 on f735c69: the Autopilot chip in the same row since 0.17.2
-    // took the slack that had hidden it).
+    // one that will hear this is hidden, or its reply arrives unseen. That,
+    // and names at the start of the box, are all the line says
+    // (meetingHint): who the chips choose is on the chips. It takes only the
+    // room the buttons leave, two lines of it (the stylesheet), so it comes
+    // and goes without moving one; cut, it is whole on its hover.
+    const hintEl = wrap.querySelector('.p-hint');
+    const hint = m.parts.length ? meetingHint(named, to, m.hide, meetPersona, m.parts.length) : '';
+    if (hintEl.textContent !== hint) hintEl.textContent = hint;
+    const hintTitle = hint && hintEl.scrollHeight > hintEl.clientHeight + 1 ? hint : '';
+    if (hintEl.title !== hintTitle) hintEl.title = hintTitle;
+    // Whether the name is cut is read off the button as drawn. (It was once
+    // read before the hint was written, when the hint took its own width out
+    // of this row: the long hint of the choice being left squeezed "Nudge
+    // all" into a cut, and its hover kept the label. QA, R2 on f735c69.)
     const nudgeWho = nudgeBtn.querySelector('.m-nudge-who');
     const namesCut = !!nudgeWho && nudgeWho.scrollWidth > nudgeWho.clientWidth + 1;
     nudgeBtn.title = namesCut ? `${nudgeChip.text}\n${nudgeChip.title}` : nudgeChip.title;
@@ -13303,9 +13402,16 @@
       return;
     }
     if (act === 'm-add' && ui.meeting && e.target.value) {
+      const m = ui.meeting;
       const agent = e.target.value;
+      const again = !!e.target.selectedOptions[0]?.dataset.again;
       e.target.value = '';
-      meetingJoin(agent).then((ok) => { if (ok) { meetingSave(); openMeetingStream(); } render(); tick(); });
+      // In another meeting: a new session of it joins, and until it has, the
+      // agent is not offered, or a second press would make a second one.
+      if (again) { m.twinning.add(agent); render(); }
+      (again ? meetingTwin(agent) : meetingJoin(agent))
+        .then((ok) => { if (ok) { meetingSave(); openMeetingStream(); } })
+        .finally(() => { m.twinning.delete(agent); render(); tick(); });
       return;
     }
     if (act !== 'set-model' && act !== 'set-effort') return;

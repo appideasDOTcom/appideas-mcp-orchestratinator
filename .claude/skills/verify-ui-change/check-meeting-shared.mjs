@@ -198,5 +198,23 @@ await press(G, `svg.room .meetBox[data-meeting="${id3}"] [data-act="meet-end"]`)
 await soon(gRoom3, `/This meeting has ended/.test(document.body.innerText)`, 12000);
 for (const p of [oRoom3, gRoom3, oPop]) await p.close().catch(() => {});
 
+// Add offers an agent that is in another meeting only to its own operator
+// (OR-231): the board makes a second session for nobody else. One meeting,
+// a window on each side, and Fay in another with no window.
+console.log('\nFay, the owner\'s, in another meeting: whose Add offers her');
+await soon(O, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 12000);
+const other = (await fetch(`${direct}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agents: ['fay'], hold: true }) }).then((r) => r.json())).room;
+const gRoom4 = await open({ base: `${guestBase}/?meeting=new&channel=beta&agents=gwen` });
+await until(gRoom4, `document.querySelectorAll('.m-part').length === 1 && /[?&]meeting=\\d+$/.test(location.search)`, 'the guest\'s room has Gwen', 12000);
+const id4 = Number(new URLSearchParams(await gRoom4.evalJs('location.search')).get('meeting'));
+const oRoom4 = await open({ base: `${ownerBase}/?meeting=${id4}` });
+await until(oRoom4, `document.querySelectorAll('.m-part').length === 1`, 'the owner\'s window on it has Gwen', 12000);
+const adds = (p) => p.evalJs(`JSON.stringify([...document.querySelectorAll('.m-add option')].filter((o) => o.value).map((o) => o.textContent))`).then(JSON.parse);
+ok(await soon(oRoom4, `[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'fay' && / · /.test(o.textContent))`), 'the owner\'s window offers Fay, as a new session or with why not', JSON.stringify(await adds(oRoom4)));
+await sleep(2500);
+ok(!!other?.id && !(await adds(gRoom4)).some((t) => /fay/.test(t)), 'the guest\'s window does not', JSON.stringify(await adds(gRoom4)));
+for (const m of [other?.id, id4]) await fetch(`${direct}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m, final: true }) });
+for (const p of [oRoom4, gRoom4]) await p.close().catch(() => {});
+
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);
