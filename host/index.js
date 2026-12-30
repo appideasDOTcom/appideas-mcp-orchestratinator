@@ -2397,7 +2397,7 @@ class Host {
       warn(`search: "${query}" ${how}${tail ? `: ${tail}` : ''}`);
       say({ rows: [], error: `the search ${how}${tail ? `: ${tail}` : ''}` });
     });
-    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE }));
+    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE, letters: W.lettersKept() }));
     return undefined;
   }
 
@@ -2410,7 +2410,7 @@ class Host {
   searchInWorker(query, deep, say) {
     let worker;
     try {
-      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE } } });
+      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()], titles: TITLES_FILE, letters: W.lettersKept() } } });
     } catch (err) {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });

@@ -2,7 +2,7 @@
  [
   "OR-240: a room message no desk got is placed by its entries alone, at the top of the room",
   "src/ui/floor.js",
-  "e.at ?? (e.base || s.after) ?? 0)) + 0.25",
+  "e.at ?? (e.state === 'refused' ? s.after ?? e.base : e.base || s.after) ?? 0)) + 0.25",
   "e.at ?? e.base ?? 0)) + 0.25"
  ],
  [

@@ -47,5 +47,12 @@
   "host/identity.js",
   "?? (letter ? readDesk(resolve(dir), local) : null);",
   "?? null;"
+ ],
+ [
+  "OR-236: a History search does not know the letters",
+  "claude",
+  "host/history.js",
+  "  if (Array.isArray(ask.letters)) W.useLetters(ask.letters);",
+  ""
  ]
 ]

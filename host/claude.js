@@ -302,6 +302,11 @@ export function keepLetters(dirs, behind, resolve = resolved) {
     const by = byLetter(dir, resolve);
     if (by && !behind(by[0], dir)) kept.push([by[0].toLowerCase(), by[1]]);
   }
+  useLetters(kept);
+}
+/** The folders known by a letter, for a process or a worker of this host's own, and that one taking them up: a search runs in one, where nothing was found, and looked for the conversations behind the letter. */
+export const lettersKept = () => [...underLetter];
+export function useLetters(kept) {
   underLetter.clear();
   for (const [at, path] of kept) underLetter.set(at, path);
 }

@@ -7132,12 +7132,13 @@
       for (const e of s.entries) if (e.turn) used.add(`${e.agent}|${e.turn}`);
       const settled = s.entries.length && s.entries.every((e) => ['done', 'failed', 'refused'].includes(e.state));
       const order = hits.length ? Math.min(...hits)
-        // An entry refused before it was sent has no place of its own, and
-        // a desk with no turn served has 0: each then takes the send's
-        // (`after`, meetingAfter), everything in the room when it was sent.
-        // One such entry used to pull the whole message to the top of the
-        // room, above all that was said before it (OR-240, 0.20.6 too).
-        : settled ? Math.min(...s.entries.map((e) => e.at ?? (e.base || s.after) ?? 0)) + 0.25
+        // An entry refused, before it was sent or by the board at the send,
+        // has no place of its own, and a desk with no turn served has 0:
+        // each then takes the send's (`after`, meetingAfter), everything in
+        // the room when it was sent. One such entry used to pull the whole
+        // message to the top of the room, or to the last thing its desk had
+        // said, above all that was said since (OR-240, 0.20.6 too).
+        : settled ? Math.min(...s.entries.map((e) => e.at ?? (e.state === 'refused' ? s.after ?? e.base : e.base || s.after) ?? 0)) + 0.25
           : Infinity;
       items.push({ key: `send:${s.seq}`, kind: 'send', send: s, order, tie: s.seq });
     }

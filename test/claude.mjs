@@ -1114,6 +1114,7 @@ writeFileSync(${JSON.stringify(heldPid)}, String(c.pid)); c.unref(); console.log
       const out = { before: W.canonical('C:\\behind\\Only'), sentBefore: W.rootsSent(['T:/'], native), desks: look(['T:/', 'C:/']) };
       out.anyCase = W.canonical('c:\\BEHIND\\only');
       out.binding = I.readDesk(W.canonical('C:\\behind\\Only'), I.readLocalScope('settings.json'))?.agent ?? null;
+      out.letters = W.lettersKept();
       out.sent = W.rootsSent(['T:\\', 'C:/own'], native);
       out.gone = (look(['C:/']), W.canonical('C:\\behind\\Only'));
       console.log(JSON.stringify(out));
@@ -1132,8 +1133,20 @@ writeFileSync(${JSON.stringify(heldPid)}, String(c.pid)); c.unref(); console.log
     eq([at(w, 'both'), at(w, 'filed')], ['C:\\behind\\both', 'C:\\behind\\filed'], 'one bound behind the letter too, or by a file in the folder, stays the path behind, where its conversations are');
     eq(at(w, 'taken'), 'C:\\behind\\taken', 'one bound behind the letter alone, as Take a desk binds it, is found from the letter\'s root');
     eq([at(w, 'away'), at(w, 'own')], ['D:\\else\\away', 'C:\\own'], 'a junction that leads off the letter, and a disk\'s own letter, are resolved as they were');
-    eq([w.sentBefore, w.sent], [['T:/'], ['C:\\behind', 'T:\\', 'C:\\own']], 'the board is sent the root by the letter too, once a desk is known by one');
+    eq([w.sentBefore, w.sent], [['C:\\behind'], ['C:\\behind', 'T:\\', 'C:\\own']], 'the board is sent the root by the letter too, once a desk is known by one');
     eq(w.gone, 'C:\\behind\\Only', 'and once that folder is no desk the letter is let go');
+    // A search is a process or a worker of its own, handed what the host knows.
+    const filed = W.projectDir('T:\\Only');
+    mkdirSync(filed, { recursive: true });
+    writeFileSync(`${filed}/said.jsonl`, `${JSON.stringify({ type: 'user', uuid: 'u1', timestamp: '2026-12-30T10:00:00Z', message: { role: 'user', content: 'LETTERWORD, said there' } })}\n`);
+    const search = (letters) => new Promise((done) => {
+      const p = spawn(process.execPath, ['host/history.js'], { stdio: ['pipe', 'pipe', 'inherit'] });
+      let out = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.on('close', () => { try { done(JSON.parse(out).rows.map((r) => r.agent)); } catch { done(out); } });
+      p.stdin.end(JSON.stringify({ desks: [{ channel: 'c', agent: 'only', cwd: 'C:\\behind\\Only' }], query: 'letterword', letters }));
+    });
+    eq([w.letters, await search(w.letters), await search(undefined)], [[['c:\\behind\\only', 'T:\\Only']], ['only'], []], 'a History search, a process of its own, is handed the letters and finds what was said at such a desk');
     eq([at(mac, 'only'), mac.anyCase, mac.sent], ['C:\\behind\\Only', 'c:\\BEHIND\\only', ['C:\\behind', 'C:\\own']], 'on any other system nothing is known by a letter');
   }
 

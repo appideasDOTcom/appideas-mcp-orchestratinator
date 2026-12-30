@@ -235,7 +235,11 @@ record.
   bound to nothing. A desk bound under the letter alone keeps the letter in
   `canonical()` (`keepLetters`, filled by `discover`); one also bound behind
   it, or by `.mcp.json`, keeps the path behind, where its conversations are.
-  Where only the path behind matters (`insideRoots`), use `resolved()`.
+  Take a desk binds behind the letter, so `discover` looks there too for a
+  root on such a letter. Where only the path behind matters
+  (`insideRoots`), use `resolved()`. The letters are this process's own
+  memory: a worker or a process of the host's is handed them
+  (`lettersKept`, `useLetters`), as a History search is.
 - **The supervisor is Task Scheduler, and it does neither of launchd's two
   jobs.** It does not restart a task that exits, and Stop-ScheduledTask is a
   kill with no signal. So the task runs [`host/supervise.mjs`](../../host/supervise.mjs)

@@ -6840,6 +6840,15 @@ try {
       eq([keys({ seq: 6, text: 'lost', at: 0, after: 25, to: ['bo'], entries: [{ agent: 'bo', state: 'failed', base: 0 }] }), keys({ seq: 7, text: 'half', at: 0, after: 25, to: ['bo', 'cy'], entries: [{ agent: 'bo', state: 'done', base: 22 }, { agent: 'cy', state: 'refused', words: 'offline' }] }), keys({ seq: 8, text: '/compact', at: 0, after: 25, to: ['bo'], entries: [{ agent: 'bo', state: 'done', base: 22 }] })],
         [['t:22', 't:25', 'send:6', 't:40'], ['t:22', 'send:7', 't:25', 't:40'], ['t:22', 'send:8', 't:25', 't:40']],
         'so does one that failed on a desk with no turn served; with a desk it reached, it stands where that desk took it, as before');
+      // Refused by the board at the send: the entry keeps its desk's newest
+      // turn (`base`), which can be far above what others have said since.
+      const no = (agent, base) => ({ agent, state: 'refused', words: 'HTTP 409', ...(base === undefined ? {} : { base }) });
+      const sent = (seq, entries, after = 25) => ({ seq, text: 'no', at: 0, ...(after === null ? {} : { after }), to: entries.map((e) => e.agent), entries });
+      eq([keys(sent(11, [no('bo', 22), no('cy', 25)])), keys(sent(12, [no('bo', 22), no('cy')])), keys(sent(13, [no('bo', 22)]), sent(14, [no('bo', 22)])), keys(sent(15, [no('bo', 22), { agent: 'cy', state: 'done', at: 40 }]))],
+        [['t:22', 't:25', 'send:11', 't:40'], ['t:22', 't:25', 'send:12', 't:40'], ['t:22', 't:25', 'send:13', 'send:14', 't:40'], ['t:22', 't:25', 'send:15', 't:40']],
+        'and so does one the board refused at the send, alone or beside one refused before it, two in a row, or with a desk that took it');
+      eq([keys(sent(16, [no('bo', 22)], null)), keys(sent(17, [no('bo')], null))], [['t:22', 'send:16', 't:25', 't:40'], ['send:17', 't:22', 't:25', 't:40']],
+        'a send an older page made, with no place kept, stands where it stood');
     }
     eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 1, role: 'user', text: 'x', created_at: '2026-11-05T10:00:00Z' }] }, { agent: 'cy', turns: [{ id: 2, role: 'user', text: 'x', created_at: '2026-11-05T10:05:00Z' }] }], [], [])
       .map((it) => it.key), ['u:1', 'u:2'], 'and five minutes apart they are two');
@@ -7606,6 +7615,22 @@ try {
       await say('ria', 'three');
       eq([shape(late), shape(given), shape(await chats())], [['ria: enter | one', 'ria: lead | two'], ['ria: enter | one, again'], ['ria: - | three']],
         'one lost and sent again with its note, then the one behind it lost: nothing is said twice');
+      // Told since by a turn of its own (it was made the lead), which leaves
+      // no message carrying a note to go by: only the mark says it is done.
+      await opD('/api/floor/meeting/lead', { id, agent: 'sol' });
+      await lookD();
+      await say('ria', 'four');
+      const four = (await chats()).filter((w) => w.agent === 'ria');
+      await lose(four[0]);
+      await opD('/api/floor/meeting/lead', { id, agent: 'ria' });
+      await lookD();
+      const led = (await chats()).filter((w) => w.agent === 'ria');
+      await lose(four[0]);
+      await lookD();
+      const again = (await chats()).filter((w) => w.agent === 'ria');
+      await say('ria', 'five');
+      eq([shape(four), shape(led), shape(again), shape((await chats()).filter((w) => w.agent === 'ria'))], [['ria: lead | four'], ['ria: - | lead'], [], ['ria: - | five']],
+        'a loss said again once the agent was made the lead: it is not told so twice');
       await doneD(id);
       id = await roomD(['ria', 'sol', 'tam']);
       await lookD();

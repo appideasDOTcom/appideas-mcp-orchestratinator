@@ -562,6 +562,7 @@ What each piece is, and why, is on the code.
   2026-12-29; the designer's rule). A send keeps `after`, the newest turn on
   the room's floor as it was made (`meetingAfter`, the number a room's note
   takes), and `meetingItems` uses it for an entry with no place of its own:
-  one refused before it was sent, or a desk with no turn served. Without it
+  one refused, before it was sent or by the board at the send, or a desk with
+  no turn served. Without it
   one such entry put the whole message at the top of the room, above all
   that was said before, in 0.20.6 too. Page check `check-refused-send.mjs`.

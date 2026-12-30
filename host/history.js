@@ -176,6 +176,8 @@ async function answer(ask) {
   // What the host keeps of each conversation's title (W.useTitles): read
   // here, never written, so a result is called what the list calls it.
   if (typeof ask.titles === 'string' && ask.titles) W.useTitles(ask.titles);
+  // And the folders it knows by a drive letter (W.keepLetters).
+  if (Array.isArray(ask.letters)) W.useLetters(ask.letters);
   return ask.op === 'recent'
     ? { rows: await recentAcross(desks, { max, ours }) }
     : searchAcross(desks, ask.query, { deep: ask.deep === true, max, ours });
