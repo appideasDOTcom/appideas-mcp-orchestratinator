@@ -3628,6 +3628,9 @@ export function deliveryNow(live, k, nowMs) {
   return null;
 }
 
+/** A record of what an agent was told (`before_was`), to compare; '' for none. */
+const wasKey = (w) => (w ? JSON.stringify([w.meeting_id, w.session_id ?? null, w.lead ?? '', w.waits ?? null, w.told_at]) : '');
+
 /**
  * A message that carried a room's notes (`before`, queueChat) never reached
  * the agent: it is owed them again, by the record as it was before they were
@@ -3635,10 +3638,31 @@ export function deliveryNow(live, k, nowMs) {
  * was queued, so without this the person's words sent again went without
  * them, and an agent stayed in a room, or out of one, that it was never told
  * of. What is owed is worked out afresh, so a room ended since is not said.
+ *
+ * Three rules, for messages lost more than one at a time (QA, 0.20.7):
+ * - Once an item. A host sends a batch again when its connection broke, and
+ *   the same loss said twice took back a note the agent had been given since,
+ *   and it was said twice. Marked on the item's row (`before_lost`), since
+ *   the board may have restarted in between.
+ * - Back to before the first of several lost in a row. The second's
+ *   `before_was` says the first was told: with a lead appointed between the
+ *   two, the agent stood as told of a room it never heard of, and its next
+ *   message named only the lead.
+ * - Not when a message queued since carries the same notes: that one began
+ *   from the record this would put back.
  */
 export function notesUnsaid(store, live, item) {
-  if (!item?.payload?.before?.length) return;
-  const { channel, agent, payload: { before_was: was } } = item;
+  if (!item?.payload?.before?.length || item.payload.before_lost) return;
+  const { channel, agent } = item;
+  store.markNotesLost(item.id);
+  const carried = store.notesWork(item.id);
+  let first = item;
+  for (const w of carried.filter((x) => x.id < item.id).reverse()) {
+    if (!w.payload.before_lost) break;
+    first = w;
+  }
+  const was = first.payload.before_was;
+  if (carried.some((w) => w.id > item.id && !w.payload.before_lost && wasKey(w.payload.before_was) === wasKey(was))) return;
   if (was) {
     store.setRoomTold(channel, agent, was.meeting_id, was.session_id ?? null);
     store.setRoomToldLead(channel, agent, was.lead ?? '');

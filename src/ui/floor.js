@@ -7132,7 +7132,12 @@
       for (const e of s.entries) if (e.turn) used.add(`${e.agent}|${e.turn}`);
       const settled = s.entries.length && s.entries.every((e) => ['done', 'failed', 'refused'].includes(e.state));
       const order = hits.length ? Math.min(...hits)
-        : settled ? Math.min(...s.entries.map((e) => e.at ?? e.base ?? 0)) + 0.25
+        // An entry refused before it was sent has no place of its own, and
+        // a desk with no turn served has 0: each then takes the send's
+        // (`after`, meetingAfter), everything in the room when it was sent.
+        // One such entry used to pull the whole message to the top of the
+        // room, above all that was said before it (OR-240, 0.20.6 too).
+        : settled ? Math.min(...s.entries.map((e) => e.at ?? (e.base || s.after) ?? 0)) + 0.25
           : Infinity;
       items.push({ key: `send:${s.seq}`, kind: 'send', send: s, order, tie: s.seq });
     }
@@ -8368,9 +8373,13 @@
   /** A line in the room's own voice, placed after every turn on its floor so far — loaded into the room yet or not, so a resumed room's notes stand under the conversation it picks up. */
   function meetingNote(text, kind = 'info') {
     const m = ui.meeting;
+    m.notes.push({ seq: ++m.seq, after: meetingAfter(), text, kind });
+  }
+  /** The newest turn on the room's floor now: where a note, or a send no desk has a place for, stands. */
+  function meetingAfter() {
+    const m = ui.meeting;
     const desks = floor.channels.find((c) => c.channel === m.channel)?.desks ?? [];
-    const after = Math.max(0, ...meetEveryone().flatMap((p) => p.turns.map((t) => t.id)), ...desks.map((d) => d.last_turn?.id ?? 0));
-    m.notes.push({ seq: ++m.seq, after, text, kind });
+    return Math.max(0, ...meetEveryone().flatMap((p) => p.turns.map((t) => t.id)), ...desks.map((d) => d.last_turn?.id ?? 0));
   }
 
   /* How often the room's window tells the board it is open. The board
@@ -9132,7 +9141,7 @@
     // until the answer (messagePlan, issue #74); a nudge waits for it.
     const plan = nudge ? nudgePlan(desks) : messagePlan(desks);
     const s = {
-      seq: ++m.seq, text: named.text, typed: text, at: Date.now(), to, everyone: to.length === inRoom.length, fromBox,
+      seq: ++m.seq, text: named.text, typed: text, at: Date.now(), after: meetingAfter(), to, everyone: to.length === inRoom.length, fromBox,
       entries: [
         ...plan.send.map((e) => ({ ...e, state: 'line' })),
         ...plan.blocked.map((e) => ({ agent: e.agent, persona: e.persona, host: null, state: 'refused', words: e.reason })),
@@ -9190,7 +9199,7 @@
     if (!d || m.phase !== 'live') return;
     const plan = nudgePlan([d]);
     const e = plan.send[0] ? { ...plan.send[0], state: 'line' } : { agent, persona: d.persona, host: null, state: 'refused', words: plan.blocked[0]?.reason ?? '' };
-    m.sends.push({ seq: ++m.seq, text, at: Date.now(), to: [agent], everyone: false, fromBox: false, entries: [e] });
+    m.sends.push({ seq: ++m.seq, text, at: Date.now(), after: meetingAfter(), to: [agent], everyone: false, fromBox: false, entries: [e] });
     stampFronts(m.sends.at(-1));
     render();
   }

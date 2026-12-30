@@ -557,3 +557,11 @@ What each piece is, and why, is on the code.
   `mutants-meeting-0-16-3.page.json`. check-meeting-box's "typed into
   nobody's window" row was red at 0.16.2 (it counted the room notices) and
   now leaves them out.
+
+- **A room message no desk got stands where it was sent** (OR-240,
+  2026-12-29; the designer's rule). A send keeps `after`, the newest turn on
+  the room's floor as it was made (`meetingAfter`, the number a room's note
+  takes), and `meetingItems` uses it for an entry with no place of its own:
+  one refused before it was sent, or a desk with no turn served. Without it
+  one such entry put the whole message at the top of the room, above all
+  that was said before, in 0.20.6 too. Page check `check-refused-send.mjs`.

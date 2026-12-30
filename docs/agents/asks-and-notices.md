@@ -100,6 +100,10 @@ started again.
   turn. A message taken mid-turn keeps its blocks (`queued_command`,
   measured on 2.1.358 with `notice-rides-probe.sh`). A message whose file
   does not arrive is not sent, and the host says its notes alone then.
+  A message that never reached the agent gives its notes back
+  (`notesUnsaid`): once an item, marked `before_lost` on its row so a loss
+  said again after a restart does nothing; back to before the first of
+  several lost in a row; and not when a message queued since carries them.
   `live.roomOwed` is when the board first saw the desk in the room: mail to
   or from the lead counts from there (`passLeadMail`), and it becomes
   `room_told.told_at`. `live.roomsEnded` remembers End meeting, since the

@@ -252,14 +252,27 @@ await p.key('Enter');
 await until(p, `/already in use/.test(document.querySelector('.idbox[data-key="a|alpha|ann"]')?.closest('.agent')?.querySelector('.agent-sub')?.textContent ?? '')`, 'the taken refusal stood');
 s = await subOf(p, 'alpha', 'ann');
 ok(s.danger && s.text === 'bo is already in use on this board.', 'the sub-line: "bo is already in use on this board."', JSON.stringify(s));
-// Its colour, in both themes (OR-215, OR-228): the rule once named a colour
-// defined nowhere, so the note was drawn in the sub-line's own grey and no
-// row said so. Red, and not what another agent's sub-line is drawn in.
+// Its colour, in both themes (OR-215, OR-228): red, not the sub-line's own
+// grey (the rule once named a colour defined nowhere), and readable on the
+// ground it is drawn on. The contrast is what holds the rule itself: put
+// back to the fixed red it had, `var(--danger, #c0392b)`, the note is red
+// in both themes and 2.88:1 in dark (QA, 0.20.7). 4.5:1 is small text's.
 for (const theme of ['light', 'dark']) {
   await p.scheme(theme);
   await new Promise((r) => setTimeout(r, 150));
-  const c = await js(p, `(() => { const rgb = (el) => { const c = getComputedStyle(el).color; const n = (c.replace(/^color\\(srgb/, '').match(/[\\d.]+/g) ?? []).slice(0, 3).map(Number); return /^color\\(/.test(c) ? n.map((v) => Math.round(v * 255)) : n; }; const note = document.querySelector('.agent-sub.id-note.danger'); const plain = [...document.querySelectorAll('.agent-sub')].find((x) => !x.classList.contains('id-note')); return note && plain ? { note: rgb(note), plain: rgb(plain) } : null; })()`);
+  const c = await js(p, `(() => {
+    const rgba = (c) => { const n = (c.replace(/^color\\(srgb/, '').match(/[\\d.]+/g) ?? []).map(Number); return [...(/^color\\(/.test(c) ? n.slice(0, 3).map((v) => Math.round(v * 255)) : n.slice(0, 3)), n[3] ?? 1]; };
+    const ground = (el) => { for (let e = el; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] === 1) return b.slice(0, 3); if (b[3] > 0) return null; } return null; };
+    const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, k) => t + v * [0.2126, 0.7152, 0.0722][k], 0);
+    const note = document.querySelector('.agent-sub.id-note.danger');
+    const plain = [...document.querySelectorAll('.agent-sub')].find((x) => !x.classList.contains('id-note'));
+    if (!note || !plain) return null;
+    const ink = rgba(getComputedStyle(note).color).slice(0, 3), on = ground(note);
+    const [hi, lo] = on ? [lum(ink), lum(on)].sort((a, b) => b - a) : [];
+    return { note: ink, plain: rgba(getComputedStyle(plain).color).slice(0, 3), on, ratio: on ? Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100 : null };
+  })()`);
   ok(!!c && c.note[0] > c.note[1] + 60 && c.note[0] > c.note[2] + 60 && c.note.join() !== c.plain.join(), `in ${theme} the refusal is red, not the sub-line's own colour`, JSON.stringify(c));
+  ok(c?.ratio >= 4.5, `and in ${theme} it is at least 4.5:1 on the ground it stands on`, JSON.stringify(c));
 }
 await p.scheme(null);
 await p.type('x');

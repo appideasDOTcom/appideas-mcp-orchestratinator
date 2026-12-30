@@ -124,5 +124,6 @@
   "src/ui/styles.css",
   ".id-note.danger { color: color-mix(in srgb, var(--block) 92%, black); }",
   ".id-note.danger { color: var(--danger-undefined); }"
- ]
+ ],
+ ["OR-228: a refused rename's note is the fixed red it was, 2.88:1 in dark", "src/ui/styles.css", ".id-note.danger { color: color-mix(in srgb, var(--block) 92%, black); }", ".id-note.danger { color: var(--danger, #c0392b); }"]
 ]

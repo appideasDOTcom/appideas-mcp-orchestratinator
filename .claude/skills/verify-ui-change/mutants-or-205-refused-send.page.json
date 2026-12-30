@@ -1,0 +1,32 @@
+[
+ [
+  "OR-240: a room message no desk got is placed by its entries alone, at the top of the room",
+  "src/ui/floor.js",
+  "e.at ?? (e.base || s.after) ?? 0)) + 0.25",
+  "e.at ?? e.base ?? 0)) + 0.25"
+ ],
+ [
+  "OR-240: a room's send does not keep where it was sent",
+  "src/ui/floor.js",
+  "at: Date.now(), after: meetingAfter(), to, everyone:",
+  "at: Date.now(), to, everyone:"
+ ],
+ [
+  "OR-243: a dialog's refusal in the plain red",
+  "src/ui/styles.css",
+  "  color: color-mix(in srgb, var(--block) 92%, black);\n  font-family: var(--mono);\n  font-size: 11.5px;",
+  "  color: var(--block);\n  font-family: var(--mono);\n  font-size: 11.5px;"
+ ],
+ [
+  "OR-243: a delivered word in the theme's fill green",
+  "src/ui/styles.css",
+  ".m-deliv.ok { color: var(--idle-ink); }",
+  ".m-deliv.ok { color: var(--idle); }"
+ ],
+ [
+  "OR-243: a waiting word in the theme's fill amber",
+  "src/ui/styles.css",
+  ".m-deliv.wait { color: var(--caution-ink); }",
+  ".m-deliv.wait { color: var(--busy); }"
+ ]
+]

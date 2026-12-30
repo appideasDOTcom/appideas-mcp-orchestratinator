@@ -47,5 +47,26 @@
   "src/floor.js",
   "n.kind === 'enter' && !riding && live.resuming",
   "n.kind === 'enter' && live.resuming"
+ ],
+ [
+  "OR-222: the same loss said twice gives its note back twice",
+  "floor",
+  "src/floor.js",
+  "  if (!item?.payload?.before?.length || item.payload.before_lost) return;",
+  "  if (!item?.payload?.before?.length) return;"
+ ],
+ [
+  "OR-222: several lost in a row go back only to before the last",
+  "floor",
+  "src/floor.js",
+  "    if (!w.payload.before_lost) break;\n    first = w;",
+  "    if (!w.payload.before_lost) break;"
+ ],
+ [
+  "OR-222: a loss heard late takes back a note given since",
+  "floor",
+  "src/floor.js",
+  "  if (carried.some((w) => w.id > item.id && !w.payload.before_lost",
+  "  if (false && carried.some((w) => w.id > item.id && !w.payload.before_lost"
  ]
 ]

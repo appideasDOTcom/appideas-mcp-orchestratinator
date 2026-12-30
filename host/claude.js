@@ -264,8 +264,50 @@ export function shellFor({ told = '', env = process.env, account = () => userInf
  * too, so a mismatch quietly pointed at a file that does not exist.
  */
 export function canonical(p) {
+  const at = resolved(p);
+  return underLetter.size && typeof at === 'string' ? underLetter.get(at.toLowerCase()) ?? at : at;
+}
+
+/** What the file system says a path is, a drive letter's own meaning included. */
+export function resolved(p) {
   if (typeof p !== 'string' || !p) return p;
   try { return realpathSync.native(p); } catch { return p; }
+}
+
+/**
+ * Folders known by a Windows drive letter that stands for another path (made
+ * with subst, or a mapped network drive), by the path behind it. Claude Code
+ * files such a folder's binding, and its conversations, under the letter
+ * (`T:/repo`), and the system resolves the letter away: the desk came up
+ * live, was looked for behind the letter at its first message, read as bound
+ * to nothing and was let go unanswered (core-windows, 0.20.7; the same since
+ * canonical() was written). Only a folder bound under the letter alone is in
+ * here. One bound behind it, or by a file in the folder, works by the path
+ * behind and keeps it, and with it the conversations filed there.
+ */
+const underLetter = new Map();
+/** What `dir` is by its letter, `[path behind, path by the letter]`, or null where the letter is a disk's own or it is a junction that leads away. */
+export function byLetter(dir, resolve = resolved) {
+  const letter = /^([a-z]):[\\/]/i.exec(dir)?.[1]?.toUpperCase();
+  if (!letter) return null;
+  const at = resolve(dir);
+  if (at.slice(0, 2).toUpperCase() === `${letter}:`) return null;
+  const top = `${resolve(`${letter}:\\`).replace(/\\+$/, '')}\\`;
+  return `${at}\\`.toLowerCase().startsWith(top.toLowerCase()) ? [at, `${letter}:\\${at.slice(top.length)}`] : null;
+}
+/** Keep the letter for these folders and no others: `dirs` is every desk just found, `behind(path, dir)` whether that desk is bound there too (discover, host/identity.js). */
+export function keepLetters(dirs, behind, resolve = resolved) {
+  const kept = [];
+  for (const dir of dirs) {
+    const by = byLetter(dir, resolve);
+    if (by && !behind(by[0], dir)) kept.push([by[0].toLowerCase(), by[1]]);
+  }
+  underLetter.clear();
+  for (const [at, path] of kept) underLetter.set(at, path);
+}
+/** This host's roots as the board compares folders with them: by the path behind, and by the letter too while a desk is known by one. */
+export function rootsSent(roots, resolve = resolved) {
+  return [...new Set(roots.flatMap((r) => [resolve(r), ...(underLetter.size ? byLetter(r, resolve)?.slice(1) ?? [] : [])]))];
 }
 
 /* ───────────────────────── which window ───────────────────────── */

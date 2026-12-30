@@ -564,7 +564,16 @@ export class Desk {
           this.report();
           return;
         }
-        const message = missing
+        // The start failed and the desk's folder is not on disk (moved,
+        // deleted, its disk away): Node reports a spawn in a folder that is
+        // not there as ENOENT naming the program, and the line below then
+        // said Claude Code is not installed (desktop-dev, 2026-12-29, the
+        // packaged app). Said as what is seen, the folder and that it is not
+        // there, and nothing more. Still agent_missing: it stands, as the
+        // next message meets the same thing. A folder deleted outright has
+        // its binding file removed at the host's next start (sweepConfigs).
+        const noFolder = missing && !!e.error && !existsSync(this.cwd);
+        const message = noFolder ? `the desk's Claude Code could not be started: its folder, ${this.cwd}, is not there` : missing
           ? `the desk's Claude Code could not be started on this machine${why}. Claude Code (\`${W.CLAUDE}\`) is not installed, or not where the host looks for it; reinstall it, or run the host's installer again so it finds it`
           : `the desk's Claude Code ended (${e.signal ?? `code ${e.code}`})${why}. The next message starts it again.`;
         if (!onPurpose) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, code: missing ? 'agent_missing' : 'agent_exited', message }, true);

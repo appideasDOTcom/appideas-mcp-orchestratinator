@@ -6829,6 +6829,18 @@ try {
     eq(items.map((it) => it.key), ['send:1', 't:22', 't:25', 'n:3', 'u:30', 'send:2'],
       'one transcript in time order: a message once however many desks recorded it, each reply, the room\'s notes, pending messages last');
     eq(items.find((it) => it.key === 'u:30').agents, ['bo', 'cy'], 'the same words on two desks within two minutes, not sent by this window, are one message to both');
+    {
+      // A message no desk got (OR-240): an entry refused before it was sent
+      // has no place of its own, and a desk with no turn served has 0. Each
+      // takes the send's `after`, everything in the room when it was sent.
+      const said = [{ agent: 'bo', turns: [{ id: 22, role: 'assistant', text: 'bo says hi' }, { id: 40, role: 'assistant', text: 'bo, later' }] }, { agent: 'cy', turns: [{ id: 25, role: 'assistant', text: 'cy says hi' }] }];
+      const keys = (...sends) => pg.meetingItems(said, sends, []).map((it) => it.key);
+      eq(keys({ seq: 5, text: 'lost', at: 0, after: 25, to: ['bo', 'cy'], entries: [{ agent: 'bo', state: 'refused', words: 'offline' }, { agent: 'cy', state: 'refused', words: 'offline' }] }), ['t:22', 't:25', 'send:5', 't:40'],
+        'a room message every desk refused stands after everything in the room when it was sent, and what is said later is under it: never at the top');
+      eq([keys({ seq: 6, text: 'lost', at: 0, after: 25, to: ['bo'], entries: [{ agent: 'bo', state: 'failed', base: 0 }] }), keys({ seq: 7, text: 'half', at: 0, after: 25, to: ['bo', 'cy'], entries: [{ agent: 'bo', state: 'done', base: 22 }, { agent: 'cy', state: 'refused', words: 'offline' }] }), keys({ seq: 8, text: '/compact', at: 0, after: 25, to: ['bo'], entries: [{ agent: 'bo', state: 'done', base: 22 }] })],
+        [['t:22', 't:25', 'send:6', 't:40'], ['t:22', 'send:7', 't:25', 't:40'], ['t:22', 'send:8', 't:25', 't:40']],
+        'so does one that failed on a desk with no turn served; with a desk it reached, it stands where that desk took it, as before');
+    }
     eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 1, role: 'user', text: 'x', created_at: '2026-11-05T10:00:00Z' }] }, { agent: 'cy', turns: [{ id: 2, role: 'user', text: 'x', created_at: '2026-11-05T10:05:00Z' }] }], [], [])
       .map((it) => it.key), ['u:1', 'u:2'], 'and five minutes apart they are two');
     // A room with desks of two operators (QA's 0.19.11 round, fix 2): the
@@ -7559,8 +7571,47 @@ try {
       await say('tam', 'in line, again');
       eq([shape(taken.work), shape(await chats())], [['tam: enter | in line'], ['tam: enter | in line, again']], 'and so does one its host had in line when it restarted');
       await regD();
+      // The same loss said again gives nothing back a second time (a host
+      // sends a batch again when its connection broke).
+      const lose = (w) => evD({ type: 'error', channel: DCH, agent: w.agent, code: 'not_delivered', message: 'x', unsaid: w.id });
+      await lose(lost);
+      await say('ria', 'third');
+      eq(shape(await chats()), ['ria: - | third'], 'the same loss said twice: the note is not said twice');
+      await doneD(id);
+      // Two lost in a row, a lead appointed between them: back to before the
+      // first, so the agent is told of the room and not of its lead alone.
+      id = await roomD(['ria', 'sol', 'tam']);
+      await lookD();
+      await say('tam', 'one');
+      await opD('/api/floor/meeting/lead', { id, agent: 'sol' });
+      await lookD();
+      await say('tam', 'two');
+      const row = (await chats()).filter((w) => w.agent === 'tam');
+      for (const w of row) await lose(w);
+      await say('tam', 'three');
+      const three = await chats();
+      await say('tam', 'four');
+      eq([shape(row), shape(three), shape(await chats())], [['tam: enter | one', 'tam: lead | two'], ['tam: enter | three'], ['tam: - | four']],
+        'two lost in a row, a lead appointed between them: the next message says the room, once');
+      // The first lost and sent again with its note; then the second is lost.
+      await say('ria', 'one');
+      await opD('/api/floor/meeting/lead', { id, agent: 'tam' });
+      await lookD();
+      await say('ria', 'two');
+      const late = (await chats()).filter((w) => w.agent === 'ria');
+      await lose(late[0]);
+      await say('ria', 'one, again');
+      const given = (await chats()).filter((w) => w.agent === 'ria');
+      await lose(late[1]);
+      await say('ria', 'three');
+      eq([shape(late), shape(given), shape(await chats())], [['ria: enter | one', 'ria: lead | two'], ['ria: enter | one, again'], ['ria: - | three']],
+        'one lost and sent again with its note, then the one behind it lost: nothing is said twice');
+      await doneD(id);
+      id = await roomD(['ria', 'sol', 'tam']);
+      await lookD();
       // The lead leaves: whoever asked it something is told to ask again, and
       // is waiting, so it is not left for a message that may never come.
+      await say('sol', 'told'); await say('tam', 'told');
       await opD('/api/floor/meeting/lead', { id, agent: 'ria' });
       await lookD();
       await say('sol', 'x'); await say('tam', 'x');
@@ -9417,10 +9468,26 @@ try {
     eq([w1.filter((x) => x.kind === 'permission' && x.agent === 'ory').map((x) => x.payload.request_id), w1.some((x) => x.kind === 'chat' && x.agent === 'oda' && /asked the operator/.test(x.payload.text)), await rMails(), await rNotes()],
       [['lr-1'], true, 1, 1], 'the fixture: ory\'s question went to oda (one deny, one line, one message, one note)');
     await rmcp('oda', 'poll_messages', {});
+    // OR-222: a loss said before the restart, and said again after it.
+    const dH2 = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+    const regR = () => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: dH2, body: JSON.stringify({ host_id: 'h-rides', name: 'ridesbox', tmux: 'orch', protocol: PROTOCOL, before: true, desks: ['ria', 'sol', 'tam', 'wyn'].map((a) => ({ channel: 'rides-ch', agent: a, cwd: `/repo/${a}`, session_id: `sdk-${a}` })) }) });
+    const riaR = async (text) => {
+      await fetch(`${HOST}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'rides-ch', agent: 'ria', text }) });
+      return ((await (await fetch(`${HOST}/api/host/work?host_id=h-rides&wait=0`, { headers: dH2 })).json()).work ?? []).find((w) => w.kind === 'chat' && w.agent === 'ria' && w.payload.text === text);
+    };
+    const loseR = (w) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: dH2, body: JSON.stringify({ host_id: 'h-rides', events: [{ type: 'error', channel: 'rides-ch', agent: 'ria', code: 'not_delivered', message: 'x', unsaid: w.id }] }) }).then((x) => x.text());
+    const notesR = (w) => (w?.payload.before ?? []).length;
+    await regR();
+    const r1 = await riaR('r one');
+    await loseR(r1);
+    const r2 = await riaR('r two');
     server.kill();
     await sleep(300);
     server = startServer();
     if (!(await waitHealthy())) throw new Error('the board did not come back the second time');
+    await regR();
+    await loseR(r1);
+    eq([notesR(r1), notesR(r2), notesR(await riaR('r three'))], [1, 1, 0], 'a loss said again after the board restarted: the note is not said twice (OR-222)');
     await reg();
     {
       // OR-222: a notice owed before the restart is in no table and no

@@ -1033,7 +1033,7 @@ class Host {
     // will compare them, and a mark on any bound to some other board — the
     // origin is this host's to know, not the walk's.
     const origin = originOf(this.cfg.url);
-    const roots = this.cfg.roots.map((r) => W.canonical(r));
+    const roots = W.rootsSent(this.cfg.roots);
     const folders = (this.folders ?? []).map((f) => ({
       ...f,
       path: W.canonical(f.path),

@@ -2664,6 +2664,12 @@ export function makeStore(db) {
     markWorkDone: db.prepare(`UPDATE host_outbox SET done_at = datetime('now') WHERE id = ? AND host_id = ? AND done_at IS NULL`),
     releaseWork: db.prepare(`UPDATE host_outbox SET taken_at = NULL, boot = NULL WHERE id = ? AND host_id = ? AND boot = ? AND done_at IS NULL`),
     workItem: db.prepare(`SELECT id, channel, agent, kind, payload, created_at FROM host_outbox WHERE id = ? AND host_id = ?`),
+    notesWork: db.prepare(
+      `SELECT o.id, o.channel, o.agent, o.kind, o.payload, o.created_at FROM host_outbox o
+        JOIN host_outbox x ON x.id = ? AND x.host_id = o.host_id AND x.channel = o.channel AND x.agent = o.agent
+       WHERE o.kind = 'chat' AND o.payload LIKE '%"before_was"%' ORDER BY o.id`
+    ),
+    markNotesLost: db.prepare(`UPDATE host_outbox SET payload = json_set(payload, '$.before_lost', json('true')) WHERE id = ?`),
     unfinishedWork: db.prepare(
       `SELECT id, channel, agent, kind, payload, created_at FROM host_outbox
         WHERE host_id = ? AND taken_at IS NOT NULL AND done_at IS NULL AND boot IS NOT NULL AND boot <> ? ORDER BY id`
@@ -4141,6 +4147,10 @@ export function makeStore(db) {
     takeHostWork,
     /** One item of a host's, whatever has become of it, or null (notesUnsaid). */
     hostWorkItem: (hostId, id) => { const r = q.workItem.get(id, hostId); return r ? workOf(r) : null; },
+    /** The messages of this item's desk, on its host, that carried a room's notes, oldest first (notesUnsaid). */
+    notesWork: (id) => q.notesWork.all(id).map(workOf).filter((w) => w.payload.before?.length),
+    /** Say on an item that its notes were given back: on its row, so it holds over a restart of the board. */
+    markNotesLost: (id) => q.markNotesLost.run(id).changes,
     doneHostWork,
     releaseHostWork,
     unfinishedHostWork,

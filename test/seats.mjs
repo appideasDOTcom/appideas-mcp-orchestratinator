@@ -28,7 +28,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
 // the panes of session `orch` at its start (W.endLegacyWindows), and a mutant
@@ -541,8 +541,18 @@ try {
   eq([existsSync(planted.here), existsSync(file)], [true, true], 'and so is one whose folder is there');
   eq(listSeats().filter((s) => s.channel === 'swept').map((s) => s.agent), ['seat', 'seat-away'], 'a second session\'s record stays, so a folder put back is its desk again');
   if (process.platform !== 'win32') symlinkSync(AWAY, `${SWEPT}/link`);
-  eq([folderGone(`${SWEPT}/a/b/c`), folderGone(`${SWEPT}/here`), folderGone(`${SWEPT}/mount/desk`), folderGone(`${SWEPT}/link`), folderGone(AWAY)], [true, false, false, process.platform === 'win32', false],
-    'deleted with the folders above it is deleted; one that is there, one under an empty mount point, a link to an absent disk and an absent disk are not');
+  eq([folderGone(`${SWEPT}/deleted`), folderGone(`${SWEPT}/another`), folderGone(`${SWEPT}/here`), folderGone(`${SWEPT}/mount/desk`), folderGone(`${SWEPT}/link`), folderGone(AWAY)], [true, true, false, false, process.platform === 'win32', false],
+    'a folder missing from beside others is deleted, each of two; one that is there, one under an empty mount point, a link to an absent disk and an absent disk are not');
+  // Away, and once read as deleted (QA, 0.20.7). The litter is what Finder
+  // and Windows leave in a mount point with nothing mounted.
+  mkdirSync(`${SWEPT}/finder`); mkdirSync(`${SWEPT}/shares/still-mounted/data`, { recursive: true }); mkdirSync(`${SWEPT}/only`);
+  for (const f of ['.DS_Store', '._x', 'Desktop.ini', 'Thumbs.db']) writeFileSync(`${SWEPT}/finder/${f}`, 'x');
+  eq(folderGone(`${SWEPT}/finder/desk`), false, 'under a mount point that holds only what the system writes there, it is not');
+  eq([folderGone(`${SWEPT}/shares/gone/desk`), folderGone(`${SWEPT}/a/b/c`)], [false, false], 'nor with the folder above it missing too: a share\'s mount point can go with it, its neighbour still mounted');
+  eq([folderGone(dirname(AWAY)), folderGone('/System/Volumes/Data/Volumes/orch-no-such-disk'), folderGone('/System/Volumes/Data/Volumes/orch-no-such-disk/desk'), folderGone(resolve('/orch-no-such-folder'))], [false, false, false, false], 'nor a disk\'s own top folder, by either of macOS\'s names for where disks are put, nor one at the top of a drive, whose letter another disk may have');
+  eq(folderGone(`${SWEPT}/only/child`), false, 'and one that was alone in its folder is kept: that is what an empty mount point looks like');
+  writeFileSync(`${SWEPT}/finder/notes.txt`, 'x');
+  eq(folderGone(`${SWEPT}/finder/desk`), true, 'with one real file beside the system\'s, it is deleted');
   for (const what of ['seat', 'seat-away']) removeSeat('swept', what, HOST);
   { const c = JSON.parse(readFileSync(`${HOME}/.claude.json`, 'utf8')); for (const d of [`${SWEPT}/deleted`, `${SWEPT}/here`, AWAY]) delete c.projects[d]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
   for (const k of ['here', 'away']) rmSync(planted[k], { force: true });

@@ -220,5 +220,6 @@
   "src/ui/floor.js",
   "'.bell', '.pill[data-act]', '.desk'];",
   "'.bell', '.pill[data-act]'];"
- ]
+ ],
+ ["OR-224: a press let go on another meeting's End meeting ends that one", "src/ui/floor.js", "if (!up || up.key !== d.key) return;", "if (!up) return;"]
 ]

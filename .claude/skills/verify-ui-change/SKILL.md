@@ -2249,6 +2249,21 @@ windows, cy and gil without, di held by an editor, ed with no host.
 round's three rows; it was 52). A change to the toolbar's rows changes that
 constant in both files.
 
+### check-refused-send.mjs — a room message no desk got (0.20.7, OR-240)
+
+`PORT=8967 CDP=9347 run-check-refused-send.sh <dir>` (about 25 s, 6 rows;
+`SHOT=<file.png>` keeps a picture, `ORCH_COLOR_SCHEME=light` for the light
+theme). A room on `seed-desk.mjs`'s desk with a delivered message and three
+answers, then the host taken offline (the runner hands the check the seed's
+pid and the database: the heartbeat is ended and `hosts.last_seen` set
+old), so the next send is refused before it goes. It was drawn at the top
+of the room (item 0 of 5, in 0.20.6 too): a blocked entry has no place of
+its own in `meetingItems`. Now it is the last item, and a turn that arrives
+later is under it. The placing itself, with a desk it reached, is rows in
+`test:floor` (`pg.meetingItems`). It also reads the contrast of a room's
+"delivered" and "waiting" words and of a dialog's refusal, in both themes
+(OR-243). Mutants: `mutants-or-205-refused-send.page.json`.
+
 ### check-notice-rides.mjs — a room's notice in front of a message (0.20.7, OR-222)
 
 `PORT=8937 CDP=9287 run-check-notice-rides.sh <dir>` (about 20 s, 16

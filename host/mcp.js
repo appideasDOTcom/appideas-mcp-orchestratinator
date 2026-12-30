@@ -57,7 +57,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { claudeConfigPath, folderKeyIn, folderKeysIn, header, isUnder, originOf } from './identity.js';
-import { canonical, CLAUDE as FOUND } from './claude.js';
+import { canonical, resolved, CLAUDE as FOUND } from './claude.js';
 import { claudeCommand } from './plan.js';
 import { bounded } from './exec.js';
 
@@ -414,8 +414,8 @@ export function renameProjectEntry(dir, { origin, from, to }) {
  *  because a root can be given through a symlink and a path can arrive
  *  spelled either way. */
 export function insideRoots(dir, roots) {
-  const here = canonical(dir);
-  return roots.map((r) => canonical(r)).some((r) => isUnder(here, r));
+  const here = resolved(dir);
+  return roots.map((r) => resolved(r)).some((r) => isUnder(here, r));
 }
 
 /**

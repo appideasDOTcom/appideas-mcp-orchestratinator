@@ -681,7 +681,9 @@ pre.raw {
   border: 1px solid var(--block);
   border-radius: 6px;
   background: var(--block-bg);
-  color: var(--block);
+  /* Small words on --block-bg: --block alone is 4.23 to 1 in the light theme
+     (designer, 2026-12-29); the danger note's mix is 4.87, and 5.11 in dark. */
+  color: color-mix(in srgb, var(--block) 92%, black);
   font-family: var(--mono);
   font-size: 11.5px;
 }
@@ -816,8 +818,9 @@ body.view-settings > :not(#set-page):not(script) { display: none !important; }
    are (OR-125; it carried 4 px of its own while the page gave 24). */
 .set-page #set-body > .set-addons:first-child { padding-top: 2px; }
 /* And nothing on the page starts 4 px inside that edge: a building's row
-   carried side padding of its own, and a checkbox its browser margin. */
-.set-page .set-buildings .set-bld { padding-inline: 0; }
+   and a floor's (two buildings or more) carried side padding of their own,
+   and a checkbox its browser margin. */
+.set-page .set-buildings .set-bld, .set-page .set-buildings .set-bld-floor { padding-inline: 0; }
 .set-page .set-check input { margin-left: 0; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
@@ -2290,8 +2293,8 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-delivs { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 11px; }
 .m-deliv { color: var(--muted); border-left: 3px solid var(--m-c); padding-left: 5px; }
 .m-deliv b { font-weight: 600; color: var(--text); }
-.m-deliv.ok { color: var(--idle); }
-.m-deliv.wait { color: var(--busy); }
+.m-deliv.ok { color: var(--idle-ink); }
+.m-deliv.wait { color: var(--caution-ink); }
 .m-deliv.bad { color: var(--block); }
 /* The viewer's own messages (OR-214; costmo, 2026-12-28: a person scrolling
    a long chat picks out their own without reading the names, as on the

@@ -1090,6 +1090,53 @@ writeFileSync(${JSON.stringify(heldPid)}, String(c.pid)); c.unref(); console.log
     eq(await W.tailFrom(small, Buffer.byteLength(body.split('\n').slice(0, 6).join('\n') + '\n'), { turns: 20 }), 0, 'a conversation smaller than the window is read from its start');
   }
 
+  // Not on Windows itself, where no folder can be named `T:`: there it is
+  // read on real letters, made with subst and mapped (core-windows, 0.20.7).
+  if (process.platform !== 'win32') {
+    console.log('\n  a Windows drive letter that stands for another path (subst, a mapped drive; 0.20.7)');
+    // In a Claude Code settings file the folder is filed as it was opened,
+    // `T:/only`, and Windows' own answer for it is the path behind the
+    // letter. The folders are real ones here, named from the directory the
+    // child runs in, and Windows' answers are handed in.
+    const D = `${FIX}/letters`;
+    for (const dir of ['T:/only', 'T:/both', 'T:/filed', 'T:/away', 'T:/taken', 'C:/own']) mkdirSync(`${D}/${dir}`, { recursive: true });
+    const entry = (agent) => ({ mcpServers: { orchestratinator: { type: 'http', url: 'http://b.test/mcp', headers: { 'X-Channel': 'c', 'X-Agent': agent } } } });
+    writeFileSync(`${D}/T:/filed/.mcp.json`, JSON.stringify(entry('filed')));
+    mkdirSync(`${D}/C:\\behind\\filed`, { recursive: true });
+    writeFileSync(`${D}/C:\\behind\\filed/.mcp.json`, JSON.stringify(entry('filed')));
+    writeFileSync(`${D}/settings.json`, JSON.stringify({ projects: {
+      'T:/only': entry('only'), 'T:/both': entry('both'), 'C:/behind/both': entry('both'), 'C:/behind/taken': entry('taken'), 'T:/away': entry('away'), 'C:/own': entry('own') } }));
+    writeFileSync(`${D}/read.mjs`, String.raw`
+      const I = await import(${JSON.stringify(resolve('host/identity.js'))}), W = await import(${JSON.stringify(resolve('host/claude.js'))});
+      const answers = { 'T:\\': 'C:\\behind', 'T:/': 'C:\\behind', 'T:/taken': 'C:\\behind\\taken', 'T:/only': 'C:\\behind\\Only', 'T:/both': 'C:\\behind\\both', 'T:/filed': 'C:\\behind\\filed', 'T:/away': 'D:\\else\\away', 'C:/own': 'C:\\own' };
+      const native = (p) => answers[p] ?? answers[p.replaceAll('\\', '/')] ?? p;
+      const look = (roots) => I.discover(roots, { local: I.readLocalScope('settings.json'), seats: [], resolve: native }).desks.map((d) => [d.agent, W.canonical(native(d.cwd)).replace(process.cwd() + '/', '')]).sort();
+      const out = { before: W.canonical('C:\\behind\\Only'), sentBefore: W.rootsSent(['T:/'], native), desks: look(['T:/', 'C:/']) };
+      out.anyCase = W.canonical('c:\\BEHIND\\only');
+      out.binding = I.readDesk(W.canonical('C:\\behind\\Only'), I.readLocalScope('settings.json'))?.agent ?? null;
+      out.sent = W.rootsSent(['T:\\', 'C:/own'], native);
+      out.gone = (look(['C:/']), W.canonical('C:\\behind\\Only'));
+      console.log(JSON.stringify(out));
+    `);
+    const read = (platform) => new Promise((done) => {
+      const p = spawn(process.execPath, ['read.mjs'], { cwd: D, env: { ...process.env, ORCH_HOST_PLATFORM: platform } });
+      let out = '', err = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { err += d; });
+      p.on('close', () => { try { done(JSON.parse(out)); } catch { done({ err }); } });
+    });
+    const [w, mac] = await Promise.all([read('win32'), read('darwin')]);
+    if (w.err || mac.err) console.log(w.err ?? mac.err);
+    const at = (r, agent) => r.desks?.find(([a]) => a === agent)?.[1];
+    eq([w.before, at(w, 'only'), w.anyCase, w.binding], ['C:\\behind\\Only', 'T:\\Only', 'T:\\Only', 'only'], 'a folder bound under the letter alone is known by the letter, in any case, and its binding is found there');
+    eq([at(w, 'both'), at(w, 'filed')], ['C:\\behind\\both', 'C:\\behind\\filed'], 'one bound behind the letter too, or by a file in the folder, stays the path behind, where its conversations are');
+    eq(at(w, 'taken'), 'C:\\behind\\taken', 'one bound behind the letter alone, as Take a desk binds it, is found from the letter\'s root');
+    eq([at(w, 'away'), at(w, 'own')], ['D:\\else\\away', 'C:\\own'], 'a junction that leads off the letter, and a disk\'s own letter, are resolved as they were');
+    eq([w.sentBefore, w.sent], [['T:/'], ['C:\\behind', 'T:\\', 'C:\\own']], 'the board is sent the root by the letter too, once a desk is known by one');
+    eq(w.gone, 'C:\\behind\\Only', 'and once that folder is no desk the letter is let go');
+    eq([at(mac, 'only'), mac.anyCase, mac.sent], ['C:\\behind\\Only', 'c:\\BEHIND\\only', ['C:\\behind', 'C:\\own']], 'on any other system nothing is known by a letter');
+  }
+
   {
     console.log('\nhow far a killed host had read, kept by the conversation it was read in (0.19.8 C4)');
     // Host.notePids writes `session` (the desk's conversation now) and

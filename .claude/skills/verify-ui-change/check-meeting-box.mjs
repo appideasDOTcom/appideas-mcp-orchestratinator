@@ -265,13 +265,14 @@ ok(roomOf(r).boxes.length === 1 && r.floor === 'lab' && await floor.evalJs(`docu
   const gusWas = db.prepare(`SELECT state FROM hosted_desks WHERE channel = 'lab' AND agent = 'gus'`).get().state;
   // `corner`: press the control's top left corner, not its middle (a desk's
   // middle is its sign, which opens the details card, not the desk).
-  const under = async (sel, corner = false) => {
+  // `to`: let go on this one, as it is drawn by then, in place of `sel`.
+  const under = async (sel, corner = false, to = null) => {
     const at = corner
       ? JSON.parse(await floor.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + 5, y: r.y + 5 }); })()`))
       : sel;
     await floor.evalJs(`(() => { window.__pressed = ${corner ? `document.elementFromPoint(${at.x}, ${at.y})` : `document.querySelector(${JSON.stringify(sel)})`}; return true; })()`);
     let gone = false;
-    await floor.press(at, at, { held: async () => {
+    await floor.press(at, to ?? at, { held: async () => {
       flip();
       for (let k = 0; k < 40 && !gone; k++) { await floor.evalJs('window.floorPollNow?.()'); await sleep(100); gone = await floor.evalJs('window.__pressed?.isConnected === false'); }
       return true;
@@ -289,6 +290,20 @@ ok(roomOf(r).boxes.length === 1 && r.floor === 'lab' && await floor.evalJs(`docu
   if (await floor.evalJs(`!!document.querySelector('#floor-panel [data-act="close-panel"]')`)) await floor.click('#floor-panel [data-act="close-panel"]');
   await sleep(300);
   const E = await meet(floor, ['ivy', 'jo']);
+  // Down on one meeting's End meeting and up on another's is a press on
+  // neither: the browser makes no click of it, and nor does the page
+  // (the key both ends are compared by).
+  const F = await meet(floor, ['ed', 'hal']);
+  const endOf = (m) => `svg.room .meetBox[data-meeting="${m.id}"] .meetEnd`;
+  redrawn = await under(endOf(E), false, endOf(F));
+  await sleep(1500);
+  const stand = (await meetings()).filter((x) => [E.id, F.id].includes(x.id) && !x.ended_at).map((x) => x.id);
+  const drawn = JSON.parse(await floor.evalJs(`JSON.stringify([...document.querySelectorAll('svg.room .meetBox')].map((g) => Number(g.dataset.meeting)))`));
+  const open = await openWindows();
+  ok(redrawn && [E, F].every((m) => stand.includes(m.id) && drawn.includes(m.id) && open.includes(m.url)),
+    'End meeting pressed on one meeting and let go on another\'s, the rooms redrawn between, ends neither', JSON.stringify({ redrawn, E: E.id, F: F.id, stand, drawn }));
+  if (open.includes(F.url)) { await floor.press(endOf(F)); await gone(F.url); }
+  await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${F.id}"]')`, { timeout: 6000 }).catch(() => {});
   redrawn = await under(`svg.room .meetBox[data-meeting="${E.id}"] .meetEnd`);
   const ended = await floor.waitFor(`!document.querySelector('svg.room .meetBox[data-meeting="${E.id}"]')`, { timeout: 6000 }).then(() => true, () => false);
   ok(redrawn && ended && await gone(E.url), 'and End meeting, pressed the same way, still ends that meeting and closes its window', JSON.stringify({ redrawn, ended }));

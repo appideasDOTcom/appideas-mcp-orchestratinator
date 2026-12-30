@@ -197,6 +197,22 @@ ok(await g.evalJs(`!!document.querySelector('#set-page #set-auto') && !document.
 await g.goto(`${base}/?settings=1&section=buildings`);
 await until(g, `!!document.querySelector('#set-page #set-buildings')`, 'section=buildings draws Buildings');
 ok(await g.evalJs(`!document.querySelector('#set-page #set-auto') && document.querySelectorAll('#set-page .set-tool').length === 1`), 'and nothing else');
+// Edges on the app's page (OR-125): what is drawn, not the box, so side
+// padding shows; the right one from the page's width without a scrollbar,
+// which on Windows takes 15 px of the window.
+if (await g.evalJs(`document.querySelector('#set-bld-body').hidden`)) await g.press('#set-buildings button.fold');
+const edges = await g.evalJs(`JSON.stringify((() => {
+  const w = document.documentElement.clientWidth;
+  const of = (first, last) => [Math.round(first.getBoundingClientRect().left * 10) / 10, Math.round((w - last.getBoundingClientRect().right) * 10) / 10];
+  const sub = document.querySelector('#set-page .set-bld-sub');
+  return {
+    heading: sub ? of(sub, sub) : null,
+    buildings: [...document.querySelectorAll('#set-page .set-bld')].map((r) => of(r.firstElementChild, r.lastElementChild)),
+    floors: [...document.querySelectorAll('#set-page .set-bld-floor')].map((r) => of(r.firstElementChild, r.lastElementChild)),
+  };
+})())`).then(JSON.parse);
+ok(edges.buildings.length === 2 && edges.floors.length === 3 && [edges.heading, ...edges.buildings, ...edges.floors].every((e) => e?.[0] === 28 && e[1] === 28),
+  'with two buildings the heading, each building\'s row and each floor\'s row stand 28 px in from both sides of the page', JSON.stringify(edges));
 await g.shot(`${shots}/settings-buildings-view.png`, '#set-page', { scale: 2 });
 await g.close();
 

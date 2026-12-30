@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync, renameSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -5860,9 +5860,41 @@ process.stdout.write(JSON.stringify(r));
     assert(await until(async () => (deskOf(await floor(), agent)?.hosted?.live ? true : null), 20000), `the fixture: the desk is live on its host (${shell})`);
     eq((await chat(agent, 'anyone there?')).status, 200, `the fixture: the message is taken by the board (${shell})`);
     const said = await until(async () => (((await turns(agent)).rows ?? []).find((r) => r.role === 'error' && /Claude Code/.test(r.text ?? '')) ?? null), 20000);
-    assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), `a Claude Code that is not there is said as that, never as "the next message starts it again" (${shell})`, said?.text);
+    assert(!!said && /could not be started on this machine/.test(said.text) && /is not installed, or not where the host looks for it/.test(said.text) && !/its folder/.test(said.text) && !/next message starts it again/.test(said.text), `a Claude Code that is not there is said as that, never as "the next message starts it again" (${shell})`, said?.text);
     h.kill('SIGTERM');
     await sleep(300);
+  }
+
+  /* ── The desk's folder gone, Claude Code where it always was (OR-241) ─────
+   * desktop-dev moved a desk's folder away in the packaged app and sent a
+   * message: "could not be started on this machine: spawn /bin/zsh ENOENT.
+   * Claude Code (`claude`) is not installed…". Node reports a start in a
+   * folder that is not there as ENOENT naming the program. Said as what was
+   * seen: the folder, and that it is not there. */
+  console.log('\n  a desk whose folder has gone');
+  {
+    const root = `${FIX}/gone-root`;
+    mkdirSync(`${root}/g1`, { recursive: true });
+    const was = realpathSync(`${root}/g1`);
+    // Bound in local scope, as the app binds: the binding is in Claude Code's
+    // own settings file, so it does not go with the folder. (Bound by a
+    // .mcp.json in the folder, the host finds the binding gone first and lets
+    // the desk go, which was never the fault.)
+    const cfgFile = `${HOME}/.claude.json`;
+    const cfg = (() => { try { return JSON.parse(readFileSync(cfgFile, 'utf8')); } catch { return {}; } })();
+    cfg.projects = { ...(cfg.projects ?? {}), [was]: { mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'gone-1', 'X-Orchestratinator-Key': KEY } } }, hasTrustDialogAccepted: true } };
+    writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+    const h = startHost('host-test-gone', { ORCH_HOST_ROOTS: root });
+    assert(await until(async () => (deskOf(await floor(), 'gone-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live on its host');
+    renameSync(`${root}/g1`, `${root}/moved-away`);
+    eq((await chat('gone-1', 'anyone there?')).status, 200, 'the fixture: the message is taken by the board');
+    const said = await until(async () => (((await turns('gone-1')).rows ?? []).find((r) => r.role === 'error') ?? null), 20000);
+    eq([said?.text, said?.code], [`the desk's Claude Code could not be started: its folder, ${was}, is not there`, 'agent_missing'],
+      'a start in a folder that is not there says the folder and that it is not there: one sentence, and nothing about Claude Code being installed');
+    assert(!/not installed|reinstall|installer|next message/.test(said?.text ?? ''), 'no cause guessed and no remedy handed over', said?.text);
+    h.kill('SIGTERM');
+    await sleep(300);
+    { const c = JSON.parse(readFileSync(cfgFile, 'utf8')); delete c.projects[was]; writeFileSync(cfgFile, JSON.stringify(c, null, 2)); }
   }
 
   /* ── send_file reads only what its desk may send (0.19.8, G5)

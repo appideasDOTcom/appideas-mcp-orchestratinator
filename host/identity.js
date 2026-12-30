@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSyn
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { listSeats } from './seats.js';
-import { projectDir } from './claude.js';
+import { byLetter, keepLetters, projectDir, resolved } from './claude.js';
 
 /**
  * Find the repos on this machine that belong to an orchestratinator, and which
@@ -201,32 +201,42 @@ export function scopeUnread(dir) {
 }
 
 /** Where a disk is put when it is there: with the disk away, the folder above
- *  what was on it is one of these. */
-const HOLDS_DISKS = /^\/(Volumes|mnt|media(\/[^/]+)?|run\/media(\/[^/]+)?)?$/;
+ *  what was on it is one of these. macOS spells each a second way, under its
+ *  data volume. */
+const HOLDS_DISKS = /^(\/System\/Volumes\/Data)?(\/(Volumes|mnt|media(\/[^/]+)?|run\/media(\/[^/]+)?|net|Network(\/Servers)?)?)?$/;
+
+/** What the system leaves in a folder nobody has put anything in. Finder
+ *  writes its own into a mount point while nothing is mounted there. */
+const LITTER = /^(\.DS_Store|\._.*|\.localized|desktop\.ini|Thumbs\.db|\.Trashes|\.fseventsd|\.Spotlight-V100|System Volume Information|\$RECYCLE\.BIN)$/i;
 
 /**
  * Whether a folder has been deleted, and not merely gone from sight with the
- * disk it is on (OR-165). Read off the nearest folder above it that is still
- * there: one with something in it is a disk that is here. False whenever
- * that is not certain: no such folder at all (a Windows drive that is not
- * there), the place disks are put, an empty one (which is what a mount point
- * is with nothing mounted), a link whose end is missing, or any error but
- * "not there".
+ * disk it is on (OR-165). Only when the folder it was in is still there with
+ * something real in it. In doubt it is kept, since a file left behind costs
+ * less than an agent's binding taken from a disk that is only away:
+ *
+ *   - the folder above is missing too: it may be a mount point that went with
+ *     its disk, or another disk may be on the drive's letter (a folder at
+ *     the top of a drive has nothing else to tell that by);
+ *   - the folder above is where disks are put, or holds nothing but LITTER,
+ *     as a mount point does with nothing mounted. A folder whose only child
+ *     was deleted looks the same, so that child's file is kept too;
+ *   - a link whose end is missing, or any error but "not there".
+ *
+ * Still read as deleted: a mount point that is itself the folder, taken away
+ * at the unmount from beside something else.
  */
 export function folderGone(dir) {
   const missing = (p) => {
-    try { statSync(p); return false; } catch (err) { if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err; }
+    try { statSync(p); return false; } catch (err) { if (!ABSENT.has(err?.code)) throw err; }
     try { lstatSync(p); } catch { return true; }
     throw new Error('a link to nothing');
   };
   try {
     if (!isAbsolute(dir) || !missing(dir)) return false;
-    let at = dirname(dir);
-    while (missing(at)) {
-      if (dirname(at) === at) return false;
-      at = dirname(at);
-    }
-    return !HOLDS_DISKS.test(at) && readdirSync(at).length > 0;
+    const above = dirname(dir);
+    if (missing(above) || HOLDS_DISKS.test(above) || dirname(above) === above) return false;
+    return readdirSync(above).some((name) => !LITTER.test(name));
   } catch { return false; }
 }
 
@@ -519,7 +529,7 @@ const depthUnder = (path, root) => relative(root, path).split(sep).filter(Boolea
  * which is what sorts the list, newest first, so "recently opened" is the top
  * of it rather than a feature of its own.
  */
-export function discover(roots, { maxDepth = 4, local = readLocalScope(), seats = listSeats() } = {}) {
+export function discover(roots, { maxDepth = 4, local = readLocalScope(), seats = listSeats(), resolve = resolved } = {}) {
   const desks = new Map();
   const folders = [];
   const offered = new Set();
@@ -530,8 +540,12 @@ export function discover(roots, { maxDepth = 4, local = readLocalScope(), seats 
     offered.add(dir);
     folders.push(rec);
   };
-  const walk = (dir, depth) => {
-    const desk = readDesk(dir, local);
+  // A root on a drive letter that stands for another path is that path too:
+  // Take a desk binds a folder there behind the letter, and the look after
+  // it found nothing under the letter alone (core-windows, 0.20.7).
+  const behind = [];
+  const walk = (dir, depth, letter) => {
+    const desk = readDesk(dir, local) ?? (letter ? readDesk(resolve(dir), local) : null);
     if (desk) desks.set(`${desk.channel}|${desk.agent}`, desk);
     offer(dir, depth, desk);
     // Keep going even after finding one. Desks nest: a workspace directory can
@@ -545,14 +559,16 @@ export function discover(roots, { maxDepth = 4, local = readLocalScope(), seats 
     for (const e of entries) {
       if (!e.isDirectory() || SKIP.has(e.name) || (e.name.startsWith('.') && e.name !== '.')) continue;
       const path = join(dir, e.name);
-      try { if (statSync(path).isDirectory()) walk(path, depth + 1); } catch { /* skip */ }
+      try { if (statSync(path).isDirectory()) walk(path, depth + 1, letter); } catch { /* skip */ }
     }
   };
   const under = [];
   for (const root of roots) {
     if (!existsSync(root)) continue;
     under.push(real(root));
-    walk(root, 0);
+    const letter = WINDOWS ? byLetter(root, resolve) : null;
+    if (letter) behind.push(letter);
+    walk(root, 0, letter);
   }
   // A local-scope desk the walk could not reach — deeper than maxDepth, or
   // inside a directory the walk skips — is still a desk Claude Code can see.
@@ -567,10 +583,24 @@ export function discover(roots, { maxDepth = 4, local = readLocalScope(), seats 
     const k = `${desk.channel}|${desk.agent}`;
     if (desks.has(k) || !existsSync(dir)) continue;
     const here = real(dir);
-    const root = under.find((r) => isUnder(here, r));
-    if (!root) continue;
+    let root = under.find((r) => isUnder(here, r));
+    if (!root) {
+      const by = behind.find(([at]) => isUnder(here, at));
+      // The binding under the letter is the folder's, when it has both.
+      if (!by || readDesk(join(by[1], relative(by[0], here)), local)) continue;
+      root = by[0];
+    }
     desks.set(k, desk);
     offer(dir, depthUnder(here, root), desk);
+  }
+  // Which of the folders found are known by a drive letter that stands for
+  // another path: canonical() keeps the letter for those (host/claude.js).
+  if (WINDOWS && local.ok) {
+    const bound = new Map([...desks.values()].map((d) => [d.cwd, d]));
+    keepLetters(bound.keys(), (at, dir) => {
+      const there = readDesk(at, local), d = bound.get(dir);
+      return !!there && there.channel === d.channel && there.agent === d.agent && originOf(there.url) === originOf(d.url);
+    }, resolve);
   }
   // And the seats: extra desks in a folder that is already a desk, which no
   // file of Claude Code's can name (host/seats.js). The host's own record
