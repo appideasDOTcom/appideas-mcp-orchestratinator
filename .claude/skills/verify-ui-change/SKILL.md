@@ -2475,6 +2475,24 @@ the route, in test:floor, test:service and test:autopilot).
 no helper: `p.cmd('Emulation.setEmulatedMedia', { features: [{ name:
 'prefers-reduced-motion', value: 'reduce' }] })`.
 
+## Ask the page's own function first: page-fn.mjs (0.20.7)
+
+What would the room draw for these rows? A second, no browser, and the page's
+own code: `page-fn.mjs` cuts every "what the page decides" section out of
+`src/ui/floor.js` and runs an expression against it.
+
+```bash
+. scripts/node-floor.sh
+P=.claude/skills/verify-ui-change/page-fn.mjs
+node $P --list                                         # the sections and their functions
+node $P 'meetSquash("a\n\n  b")'
+node $P --with /tmp/ask.mjs                            # export default (page) => page.meetingItems(…)
+git show v0.20.6:src/ui/floor.js > /tmp/old.js; node $P '<the same>' /tmp/old.js
+```
+
+It settles a "read, not run" finding on a card, and the shape of a fix. It says
+nothing of the screen: that is still a page check.
+
 ## Driving the page
 
 **Use `drive.mjs`, in this directory.** Headless Chrome over CDP, no

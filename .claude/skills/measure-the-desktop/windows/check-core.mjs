@@ -84,7 +84,7 @@ suite('claude', ['test/claude-win.mjs'], { env: { NODE_OPTIONS: `--import=${path
 // does not read (USERPROFILE): host-preload, as check-host runs test:host,
 // keeps them out of the person's ~/.claude.json and off the screen, and
 // Git's sleep is on PATH. Each with ORCH_ADDONS_LIST off besides its own.
-const safeHome = join(tmpdir(), `orch-check-home-${sha.slice(0, 8)}`);
+const safeHome = join(tmpdir(), `orch-check-home-${sha.slice(0, 8)}-${process.pid}`);
 const PATHKEY = Object.keys(env).find((k) => /^path$/i.test(k)) ?? 'PATH';
 const hosted = { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'host-preload.mjs'))}`, WIN_SUITE_HOME: safeHome, [PATHKEY]: `${env[PATHKEY]};${join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'usr', 'bin')}` };
 for (const [s, more] of [['addons', {}], ['addon-signin', {}], ['addon-host', hosted], ['addon-both', hosted]]) if (test(`${s}.mjs`)) suite(s, [`test/${s}.mjs`], { env: { ORCH_ADDONS_LIST: 'off', ...more } });

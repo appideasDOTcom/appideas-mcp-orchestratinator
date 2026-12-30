@@ -501,7 +501,9 @@ way, both learned on issue #13:
 
 ## Running more than one at a time
 
-Suites with nothing broken go through `run-suites.sh <tree> <suite>[@TZ] …`,
+Suites with nothing broken go through
+`run-suites.sh [--from <port>] <tree> <suite>[@TZ] …` (`--from 9500` while QA has
+a round: its runs use 9600 to 9910),
 which gives each its own ports and prints exit, green, red and time. `<tree>`
 is a copy or this folder.
 

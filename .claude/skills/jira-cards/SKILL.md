@@ -75,7 +75,15 @@ the board and both files change the same day.
   after measuring it; it goes to Done when the release holding it is live.
   The move to Needs QA is the only one a developer makes; in a round QA
   leads, QA writes everything else.
-  When costmo hands a Lead an epic to work through, the Lead moves its cards
+- **A card moves the moment its own step is done** (costmo, 2026-12-30: "We
+  need to make sure we're keeping Jira up to date if we expect for it to be an
+  effective way to communicate requirements and progress"). Never held for a
+  gate still running or for the round's close. An item found in a round is
+  carded when it is found.
+- **A leftover card written by one side is read by the other in the same
+  minute**, against the code, and answered CORRECT or WRONG with file:line. Of
+  ten written at 0.20.7's close, four were wrong.
+- When costmo hands a Lead an epic to work through, the Lead moves its cards
   as far as Needs QA (OR-204; **lead-a-round**, "one card at a time").
 
 ## Epics
@@ -286,3 +294,5 @@ he had marked DROP on 12-21 and the won't-do list).
   of the answer: read that file with a script, or ask for ten at a time.
 - When cards are sorted into groups, check with a few lines of Python that
   each open card is in exactly one, before the list goes to anybody.
+- Read a card's number from Jira before writing it in code, a test's name or a
+  patch. Numbers guessed as "the next two" were two other cards (0.20.7).

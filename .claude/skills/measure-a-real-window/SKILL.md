@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see which sign-in methods (API key, Console, Bedrock, Vertex) get past the app's setup and what a desk runs on with signin-methods-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, see Select desks' Model… then New session on real desks without touching the operator's settings (bulk-session-probe.sh, runs from a copy with saveDefaults redirected), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see which sign-in methods (API key, Console, Bedrock, Vertex) get past the app's setup and what a desk runs on with signin-methods-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, see Select desks' Model… then New session on real desks without touching the operator's settings (bulk-session-probe.sh, runs from a copy with saveDefaults redirected), see a host against a board in Docker with the last release beside it (docker-host-probe.sh), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -722,6 +722,31 @@ machine's default), a scratch folder and a scratch board of your own, and
    run. The same reading is taken from outside a packaged test copy, with
    perl, pgrep, python3 and curl: [`linux-outside.md`](linux-outside.md)
    (core-pi, 0.19.7).
+
+22. **`docker-host-probe.sh`: a host against a board in Docker**, the last
+   release's host beside it (0.20.7, OR-197 and OR-229). It builds the image
+   from a commit and runs each host against two containers of it, one published
+   on every address as compose does and one on 127.0.0.1 alone, where `::1` is
+   refused. Two real desks a run, all runs at once, nothing on screen: about 2
+   minutes after the build, 45 s with `-` (no control).
+
+   ```bash
+   .claude/skills/measure-a-real-window/docker-host-probe.sh [<new ref>] [<old ref>|-]
+   ```
+
+   Rows: the host registers; a message is answered; a file each way, its bytes
+   compared; the container restarted under the host; an update that reads
+   `/health` and ends in the host's own exit; and the fault OR-197 is about,
+   Node's four file workers held while the connections are cut. 0.20.6 is red
+   on that row and on the stop after it, in both pairings; 0.20.7 on none.
+   A run where the control is not red there has not shown the fix.
+   It does not show: the page's Update with a real rebuild, a host under
+   launchd, Windows, Linux, or an engine other than Docker Desktop.
+
+   **`unlist-folders.mjs <scratch folder>/`**, which it ends with, is for any
+   probe here: Claude Code keeps an entry in the operator's `~/.claude.json`
+   for each folder it ran in, and `claude mcp remove` leaves the entry. It
+   takes out only entries under a folder of /tmp or $TMPDIR.
 
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 

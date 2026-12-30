@@ -745,3 +745,19 @@ operator's live floor.
   loop, no variable in an `rm -rf`. Claude Code's safety check refused a
   path built from variables, and a command it could not parse; the same
   removal with literal paths ran. `lsof` first.
+
+### Two reds that were this Mac's (0.20.7, 2026-12-30)
+
+- **`EADDRNOTAVAIL`: the Mac was out of local ports for a minute.** Two
+  chains and page checks ran at once; `test:update` had one red and the
+  desktop's own suite lost two requests in the same minute. Search every log
+  of that minute for the word, then run the suite alone: 198 green, and five
+  of five on both versions. A closed connection holds its port for a while
+  (`netstat -an | command grep -c TIME_WAIT`).
+- **`smoke` can stop partway with no red row**: "heal server did not become
+  healthy", exit 1, 89 green, when it started in the same second as six other
+  suites. Alone, 98 of 98. So read the exit code and the count beside the last
+  release's, never the reds alone.
+- **QA's ports on this Mac**: 6724 is the app's own board; QA used 8979-9002,
+  9600-9659, 9700-9799 and 9860-9910. `run-suites.sh` starts at 9700, so in a
+  QA round give it `--from 9500`.
