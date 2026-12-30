@@ -8718,6 +8718,7 @@ try {
       eq(add([twin('fay', 2), D('fay')], { drawn: [twin('fay', 2)] }), [['fay', true, null]], 'of its first desk though only the second is drawn');
       eq(add([D('cy'), D('cy-2')]), [['cy', true, null], ['cy-2', false, null]], 'by the board\'s link and never by spelling: an agent whose own name is cy-2 is another agent');
       eq(add([D('cy'), twin('cy', 2, { hosted: null })]), [['cy', true, null]], 'a session another room asked for a moment ago is not a free desk');
+      eq(add([D('cy'), twin('cy', 2)]), [['cy', true, null]], 'nor once its computer runs it, before that room lists it');
       const off = { hosted: { host: 'seatbox', window: 'cy', live: false } };
       eq(add([D('cy', off)]), [['cy', true, 'computer offline']], 'listed with why when its computer is offline');
       eq(add([D('cy')], { hosts: [{ name: 'seatbox', seats: false }] }), [['cy', true, 'computer needs an update']], 'or runs a build that cannot make one');

@@ -80,8 +80,15 @@
   "Add: making one is free",
   "floor",
   "src/ui/floor.js",
-  "      if (!met && d.twin?.meeting && !d.hosted) continue;\n",
+  "      if (!met && d.twin?.meeting) continue;\n",
   ""
+ ],
+ [
+  "Add: made and not listed yet is free",
+  "floor",
+  "src/ui/floor.js",
+  "if (!met && d.twin?.meeting) continue;",
+  "if (!met && d.twin?.meeting && !d.hosted) continue;"
  ],
  [
   "Add: no reason",

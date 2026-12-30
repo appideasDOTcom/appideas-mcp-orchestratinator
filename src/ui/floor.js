@@ -7001,8 +7001,9 @@
       if (here.has(base)) continue;
       const met = elsewhere(d);
       if (met ? !mine(d) : outKeys.has(`${channel}|${d.agent}`)) continue;
-      // A session another room asked for a moment ago is that room's.
-      if (!met && d.twin?.meeting && !d.hosted) continue;
+      // A session made for a room is that room's, from the moment it is asked
+      // for: its computer can have it running before the room lists it.
+      if (!met && d.twin?.meeting) continue;
       if (!by.has(base)) by.set(base, { free: [], met: [] });
       by.get(base)[met ? 'met' : 'free'].push(d);
     }

@@ -81,8 +81,10 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # room-asking (issue #74): a room's message to a desk that is asking, run by
 # hand until 0.20.7; about a minute.
 # refused-send (0.20.7, OR-240): a room's message no desk got; under a minute.
+# meeting-add (0.20.8, OR-231): Add a desk… offers an agent that is in another
+# meeting; under a minute. It was not in the gate that round and was run by hand.
 # A name added here goes in one list of run-release-pages-three.sh too.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting scroll panel-stick addons held notice-rides room-asking refused-send"
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting scroll panel-stick addons held notice-rides room-asking refused-send meeting-add"
 LIST="${*:-$ALL}"
 # Three lists side by side (0.20.5): `--offset 0 <some>`, `--offset 100 <others>`
 # and `--offset 200 <the rest>`, each on ports and in a copy of its own. More

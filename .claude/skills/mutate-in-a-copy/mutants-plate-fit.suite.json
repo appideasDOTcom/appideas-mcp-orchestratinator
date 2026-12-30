@@ -12,6 +12,6 @@
   "      if (widthOf(at(mid)) <= maxW) lo = mid; else hi = mid - 1;",
   "      if (widthOf(at(mid)) < maxW - 6) lo = mid; else hi = mid - 1;"],
  ["the room's Nudge carries its count only in the whole text", "floor", "src/ui/floor.js",
-  "    const count = n ? ` (${n})` : '';",
-  "    const count = '';"]
+  ": '') : n ? ` (${n})` : '';",
+  ": '') : '';"]
 ]
