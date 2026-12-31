@@ -1043,7 +1043,14 @@ review; the Lead's part was three things.
   It says what the released board does. `node scripts/contract.mjs diff <key>`
   first (it exits 1 when they differ), check the file is the tag's, `set`, then
   `diff` again, and send QA the version. Tell QA before the release that the
-  step exists.
+  step exists. **Run `node scripts/contract.mjs diff --all` at every release,
+  whatever the round changed**: at 0.20.9 the board still held 0.19.11's two
+  phone contracts and 0.20.0's `board.autopilot`, 0.20.7's edits never set.
+  For a file that differs it names the commit whose copy the board holds
+  ("the file as of 706fff7"): that board is only behind, and `set` is safe.
+  "NO commit's file" is somebody's own words on the board: read them first.
+  The version the board answers counts every set, so it runs ahead of the
+  "v28" in the file's own text: send QA both.
 - **QA's closing cards are read by the lane they are about** (**jira-cards**,
   "Reading a card about your own code"). Four of core's five had a wrong line.
 - The order that day: PASS, contract, "STOP" before costmo's own app updates,

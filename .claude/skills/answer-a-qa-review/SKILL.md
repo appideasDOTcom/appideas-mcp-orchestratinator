@@ -284,6 +284,19 @@ so the desktop's pin and the full chain stood.
   the picker's, and React Native most likely still declares one on the wire.
   The two shapes take different branches on the board. Say what core's code
   does, and send the rest to the lane that owns it.
+- **A row's reader gives a missing row a word of its own** (0.20.9): a
+  helper that read a row not found as "no from", the value wanted, passed on
+  nothing. Write `t ? … : 'no row'`. And name the mutant QA broke the code
+  with in the kept list, word for word, so its re-measure and yours are one.
+- **The mutants of a `test:service` row run with `run-mutants.mjs`**, the
+  list cut to its `service` entries, `--control-first` (**mutate-in-a-copy**,
+  "One section of the floor suite"). In 0.20.9 a script was written by hand
+  for three runs the tool already does.
+- **An ask for "a fact, with file:line" that crosses repos is read in all of
+  them before it is answered**: what `from` can say needed the board's
+  `attributedText` and `checkRelay`, the desktop's `tunnel.ts` (who calls
+  `/api/relay/hello`, and when) and the service's name clean-up. Say which
+  half is another lane's to confirm.
 
 ## What the channel gets
 
