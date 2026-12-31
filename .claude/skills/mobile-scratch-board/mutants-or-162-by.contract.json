@@ -1,0 +1,86 @@
+[
+ [
+  "by is left off a desk's turns (GET /api/floor/turns)",
+  "src/floor.js",
+  "}, ctx), r.text, { names: true, viewer }));",
+  "}, ctx), r.text, { names: true, viewer })).map(({ by, ...x }) => x);"
+ ],
+ [
+  "by is left off the stream's turns",
+  "src/floor.js",
+  "turn: fromOf(ev.turn, turnCtx(req, channel, agent)) } : ev;",
+  "turn: (({ by, ...x }) => x)(fromOf(ev.turn, turnCtx(req, channel, agent))) } : ev;"
+ ],
+ [
+  "by is left off a desk's last turn on /api/floor",
+  "src/floor.js",
+  "fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id }, { channel, agent: p.agent, resolve: store.resolveAlias, isAgent: store.agentOnFloor, operator: t.role === 'user' ? store.deskOperator?.(channel, p.agent) ?? null : null, owner: ownerNamed, viewer: asker })",
+  "(({ by, ...x }) => x)(fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id }, { channel, agent: p.agent, resolve: store.resolveAlias, isAgent: store.agentOnFloor, operator: t.role === 'user' ? store.deskOperator?.(channel, p.agent) ?? null : null, owner: ownerNamed, viewer: asker }))"
+ ],
+ [
+  "by is left off a meeting's preview",
+  "src/floor.js",
+  "preview = { agent: p.agent, ...t };",
+  "preview = { agent: p.agent, ...t, by: undefined };"
+ ],
+ [
+  "by is left off a meeting's turns (GET /api/floor/meeting/turns)",
+  "src/floor.js",
+  "rows: meetingFold(page, sends).map((r) => withFromLine(r, typed.get(r.id))), sends, partials, notes });",
+  "rows: meetingFold(page, sends).map((r) => withFromLine(r, typed.get(r.id))).map(({ by, ...x }) => x), sends, partials, notes });"
+ ],
+ [
+  "Autopilot's nudge is a person's",
+  "src/floor.js",
+  "if (t.nudge === 'floor' || t.nudge === 'autopilot') return { kind: 'board' };",
+  "if (t.nudge === 'floor') return { kind: 'board' };"
+ ],
+ [
+  "a context turn is the agent's",
+  "src/floor.js",
+  "if (t.role === 'context' || t.role === 'error') return { kind: 'board' };",
+  "if (t.role === 'error') return { kind: 'board' };"
+ ],
+ [
+  "an agent's own turn carries its id and floor again: the bytes come back",
+  "src/floor.js",
+  "if (t.role !== 'user') return { kind: 'agent' };",
+  "if (t.role !== 'user') return { kind: 'agent', agent: ctx?.agent ?? t.agent ?? null, floor: ctx?.channel ?? null };"
+ ],
+ [
+  "an agent's own turn carries its id again, without the floor",
+  "src/floor.js",
+  "if (t.role !== 'user') return { kind: 'agent' };",
+  "if (t.role !== 'user') return { kind: 'agent', agent: ctx?.agent ?? null };"
+ ],
+ [
+  "a person's message carries no typed words",
+  "src/floor.js",
+  "const typedOf = (t) => (t.nudge ? {} : { words: typeof t.words === 'string' ? t.words : String(t.text ?? '') });",
+  "const typedOf = (t) => ({});"
+ ],
+ [
+  "a bell carries words",
+  "src/floor.js",
+  "const typedOf = (t) => (t.nudge ? {} : { words: typeof t.words === 'string' ? t.words : String(t.text ?? '') });",
+  "const typedOf = (t) => ({ words: typeof t.words === 'string' ? t.words : String(t.text ?? '') });"
+ ],
+ [
+  "by is left off the send route's answer",
+  "src/floor.js",
+  ", by: sendBy(req.relay?.name ?? null, askerOf(req), store.ownerName?.() ?? null) } };",
+  " } };"
+ ],
+ [
+  "by is left off a meeting's sends",
+  "src/floor.js",
+  "      by: sendBy(x.from_name, asker, ownerNamed),\n",
+  ""
+ ],
+ [
+  "a send carries words of its own",
+  "src/floor.js",
+  "if (signed) return { kind: 'person', name: signed, you: signed === asking };",
+  "if (signed) return { kind: 'person', name: signed, you: signed === asking, words: '' };"
+ ]
+]

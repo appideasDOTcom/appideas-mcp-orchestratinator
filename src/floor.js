@@ -5368,7 +5368,163 @@ export function withFromLine(t, raw, { names = false, viewer = null } = {}) {
  */
 const HAND_BACK = /^\s*<agent-message from="[\w-]{1,80}">[ \t]*\r?\n/;
 
+/**
+ * Who wrote a turn, said by the board on every turn it serves (board.mobile
+ * v28, "who wrote a line"; OR-162). A turn has not always carried `from`:
+ * with none, every reader took the line for the agent's own operator's and
+ * worked out who that was (the phone in its writer.ts, from `mine`,
+ * `hosted.operator` and `owner`). That was right on today's rows and would
+ * have gone wrong, on phones already shipped, at the next change to a row's
+ * shape. So the answer is one field beside the others. `from`, `from_agent`,
+ * `from_floor`, `nudge`, `text` and `words` stay exactly as they were: a
+ * shipped phone reads those, and no `from` still means "its own operator
+ * typed it" to it and to the page.
+ *
+ *   { kind: 'board' }                  nobody typed it: the floor's wake and
+ *                                      Autopilot's nudge, every context turn
+ *                                      (a kept hand-back served as one too),
+ *                                      every error turn
+ *   { kind: 'agent' }                  what this row's own agent wrote: its
+ *                                      reply, thought or tool line (`via`
+ *                                      still marks a subagent's)
+ *   { kind: 'agent', agent, floor,     what another agent wrote here: its
+ *     words }                          send_file, by the ids in from_agent
+ *                                      and from_floor, with its `words`
+ *   { kind: 'person', name, you }      a message, files alone, or a bell a
+ *                                      person pressed; a message has `words`
+ *                                      too
+ *
+ * A person's `name`: the "From <name>:" line's when the turn has one. With
+ * none the line is read as its agent's operator's, so the name is that
+ * guest's (ctx.operator, the store's deskOperator), or the owner's kept name
+ * for an agent of the owner's (ctx.owner), and null where the board has no
+ * name for them. Never attributedText's stand-ins: "the board owner" and "a
+ * guest" are words for an agent to read, not anybody's name, and a line
+ * signed with one has name null.
+ *
+ * `you`: the asker (ctx.viewer, `{op, name}`) is that person.
+ *   - A signed line is the asker's when its name is the asker's own: the
+ *     relayed person's or, at the keyboard, the owner's kept name. Equal
+ *     names are all a stored row allows: its text keeps a name and no
+ *     operator, as for answer_by.you and withFromLine's `viewer`. So two
+ *     people of one name read each other's lines as their own, and that
+ *     limit is the board's to carry, not a reader's to mend.
+ *   - An unsigned line is its agent's operator's. The asker is that operator
+ *     when the board files them as one (the asker's op is the agent's), or
+ *     when both names are known and equal (one person on two computers: the
+ *     owner on his Mac is a guest on his PC). So the owner at the keyboard
+ *     of a board with no kept name reads an unsigned line at his own agent
+ *     as `you: true, name: null`: it is certainly his, and the name is not
+ *     needed to know it.
+ *   - "From the board owner:" was written by the owner while the board had
+ *     no name for him, and there is one owner: `you` for an owner asking,
+ *     false for a guest. "From a guest:" names no one guest: false.
+ *   - Otherwise false, and false whenever nobody says who asks.
+ *
+ * A person's `words`, on a message and not on a bell: what they typed, and
+ * nothing the board or the host put round it. No "From <name>:" line, no
+ * "Attached by" list, no file names; '' for files alone. A phone cut the
+ * name out of `text` by a pattern until now, which is the reading of
+ * sentences this field ends. It is inside `by` and never the turn's own
+ * `words`: every shipped phone reads that one in place of `text` on a turn
+ * with files, so it stays on those turns alone, the line in front of it
+ * where withFromLine puts it. The row's own agent's turn has none: its
+ * words are its `text`. Another agent's send_file has them, by the same
+ * rule, so that no reader cuts "From <agent>:" out of such a row either:
+ * what stands above its list of files, which is the board's own sentence
+ * for the file ("A file: <name> (<size>).", sendFile) and under it the note
+ * the agent gave, if it gave one.
+ *
+ * An agent's ids: agent and floor are there only when the writer is not
+ * this row's own agent. Nine rows in ten of a conversation are the desk's
+ * own agent's, and its ids on each made a page of turns a fifth larger
+ * (measured on twelve real pages of 100 rows, unzipped, as the board sends
+ * them: 23% with the ids, 6% with the kind alone). A reader has them
+ * already: the route names the desk (a desk's turns, the stream,
+ * last_turn, History's read) and a meeting's row has its own `agent`, a
+ * second session's own id. The ids another agent's send_file carries are
+ * today's: from_agent went through the board's aliases (sentByAgent), the
+ * only thing that sets it.
+ *
+ * With no ctx at all (a unit row, a script) the kind is still said; a
+ * person's name is the line's or null, `you` is false, and another agent's
+ * send_file reads as a person's, since from_agent needs the floor to be
+ * read.
+ *
+ * Not built, on purpose: the board keeps no typist. A turn is what the
+ * transcript says, and a line typed in a terminal or an editor arrives as
+ * one sent from the floor does (applyHostEvent, "it does not care who typed
+ * it"). So three things read as the agent's operator's, exactly as every
+ * phone reads them today: a line typed in a terminal or an editor, by
+ * whoever sat there; a line filed before the agent changed operator, which
+ * is read by who runs it now; and a guest's typed answer to a question a
+ * hook raised, which is queued as the words alone (clarifyMessage on the
+ * answer route, with no attributed()). None of them is wrong more often
+ * than it was, and a stored typist would be a second record of each
+ * conversation to keep in step. And two more, as built:
+ *   - An agent with no operator row (one the owner runs from a .mcp.json of
+ *     his own, with no host) reads as the owner's, as profileHolders reads
+ *     it, though `mine` calls such a desk everybody's: `mine` is about
+ *     whose computer a prompt's answer acts on, not about who typed.
+ *   - A stream held across a rename keeps the ids it was opened with, so
+ *     whose agent it is is looked up under the old one until it is reopened.
+ */
+const UNNAMED = new Set(['the board owner', 'a guest']);
+const nameOrNull = (v) => String(v ?? '').trim() || null;
+function byOf(t, ctx) {
+  if (t.role === 'context' || t.role === 'error') return { kind: 'board' };
+  if (t.role !== 'user') return { kind: 'agent' };
+  if (t.nudge === 'floor' || t.nudge === 'autopilot') return { kind: 'board' };
+  if (t.from_agent) return { kind: 'agent', agent: t.from_agent, floor: t.from_floor ?? null, ...typedOf(t) };
+  const asker = ctx?.viewer ?? null;
+  const asking = nameOrNull(asker?.name);
+  if (t.from) {
+    const name = UNNAMED.has(t.from) ? null : nameOrNull(t.from);
+    const you = name ? name === asking : (t.from === 'the board owner' && !!asker && (asker.op ?? null) === null);
+    return { kind: 'person', name, you, ...typedOf(t) };
+  }
+  const op = ctx?.operator?.op ?? null;
+  const name = nameOrNull(op ? ctx.operator.name : ctx?.owner);
+  return { kind: 'person', name, you: !!asker && ((asker.op ?? null) === op || (!!name && name === asking)), ...typedOf(t) };
+}
+// What a person typed, or another agent sent, of a turn splitOf has split:
+// its words without the files' list when it carried files, else its text,
+// which has lost its "From" line already. A bell is a press, not words.
+const typedOf = (t) => (t.nudge ? {} : { words: typeof t.words === 'string' ? t.words : String(t.text ?? '') });
+
+/**
+ * Who sent a room message (a meeting's `sends[]`), as byOf says it of a
+ * turn: always a person, since only a person's send is kept (an agent's
+ * message to a room is its own turn). `name` is the kept from_name, else
+ * the owner's kept name, else null. `you`: a named send is the asker's by
+ * the name; one typed at the board's own keyboard keeps no name and is the
+ * owner's, so it is the asker's for every asker of the owner's (the
+ * keyboard, his phone), and for a guest only when the owner's kept name is
+ * that guest's own: one person on a second computer, who reads each copy of
+ * the send as their own by the same name (byOf), and a send must not say
+ * otherwise than its copies. No `words`: a send's `text` is what was
+ * typed. `from` on a send is untouched (null to the owner, his
+ * name or 'the board owner' to a guest): every shipped phone reads it.
+ */
+export function sendBy(fromName, asker = null, owner = null) {
+  const signed = nameOrNull(fromName);
+  const asking = nameOrNull(asker?.name);
+  if (signed) return { kind: 'person', name: signed, you: signed === asking };
+  const name = nameOrNull(owner);
+  return { kind: 'person', name, you: !!asker && ((asker.op ?? null) === null || (!!name && name === asking)) };
+}
+
+/**
+ * A turn as every route serves it: its parts (splitOf) and who wrote it
+ * (byOf). `ctx` is what the route knows of the desk and of who asks
+ * (turnCtx); with none, a turn is still split and still says its kind.
+ */
 export function fromOf(t, ctx = null) {
+  const out = splitOf(t, ctx);
+  return out && typeof out === 'object' ? { ...out, by: byOf(out, ctx) } : out;
+}
+
+function splitOf(t, ctx) {
   // An error about one request, not the desk (PASSING_ERRORS): marked, so
   // a reader says it on the message or as a notice, never as the agent's
   // state.
@@ -5481,8 +5637,18 @@ export function meetingSummary(r, deskAt, key = deskKey) {
   };
 }
 
-export function buildFloor(store, live = null, sessions = null) {
+/**
+ * `asker`: who this floor is built for, `{op, name}` (askerOf), for `by.you`
+ * on each desk's last turn and so on a meeting's preview, which is that
+ * turn. Every read builds its own floor, and a kept view (src/changes.js)
+ * is one viewKey's, which holds the asker's name and op, so one asker's
+ * `you` is never another's. A caller that serves no turn passes none.
+ */
+export function buildFloor(store, live = null, sessions = null, asker = null) {
   const buildingOf = store.floorBuildings?.() ?? new Map();
+  // The owner's kept name, once: an unsigned line at an agent of the
+  // owner's is read as his (byOf).
+  const ownerNamed = store.ownerName?.() ?? null;
   // A floor's display title (Team templates): what the person typed when
   // the floor was made, shown where the page names the floor. Null on every
   // floor from before, which shows its id.
@@ -5955,7 +6121,10 @@ export function buildFloor(store, live = null, sessions = null) {
               }
             : null,
           last_turn: t
-            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor })
+            // Whose the agent is, read only for a line a person may have
+            // written: this is every window's poll, and nothing else in
+            // `by` asks it.
+            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id }, { channel, agent: p.agent, resolve: store.resolveAlias, isAgent: store.agentOnFloor, operator: t.role === 'user' ? store.deskOperator?.(channel, p.agent) ?? null : null, owner: ownerNamed, viewer: asker })
             : null,
           // What this agent last said or thought, which is what its thought
           // bubble shows.
@@ -6124,6 +6293,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (who) return who.op === guest.op;
     return !store.agentOnFloor?.(channel, agent);
   };
+  /**
+   * Who asks, for `by.you` on a turn (byOf): the operator the request is
+   * filed as (null for the owner, at the keyboard or relayed) and the name
+   * the floor knows them by, the relayed person's or, at the keyboard, the
+   * owner's once the app has said it (answer_by.you's own rule).
+   */
+  const askerOf = (req) => ({ op: requesterOp(req), name: String(req?.relay?.name ?? store.ownerName?.() ?? '').trim() || null });
+  /** What fromOf is told about one desk and its asker: looked up once a desk, never once a row. */
+  const turnCtx = (req, channel, agent) => ({
+    channel, agent, resolve: store.resolveAlias, isAgent: store.agentOnFloor,
+    operator: store.deskOperator?.(channel, agent) ?? null, owner: store.ownerName?.() ?? null, viewer: askerOf(req),
+  });
   /** The desks whose host has been told the board's spelling of their floor (0.19.9, G3), since this board started. */
   const caseTold = new Set();
   const attributed = (req, channel, agent, text, bell = text === NUDGE_WORD) => {
@@ -7469,7 +7650,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting: live.starting() };
+    const out = { ...buildFloor(store, live, sessions, askerOf(req)), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting: live.starting() };
     // Every rename's old id and new (0.18.4), so a page whose address names
     // an old floor or agent (a floor tab, a popout, a phone's remembered
     // place) follows it to the new one. The board resolves old ids itself;
@@ -8102,10 +8283,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // knows the asker by (answer_by.you), the relayed person's or, at the
     // keyboard, the owner's once the app has said it (/api/relay/hello).
     const viewer = String(req.relay?.name ?? store.ownerName?.() ?? '').trim() || null;
+    // And who wrote each row, said outright (`by`, byOf).
+    const ctx = turnCtx(req, channel, agent);
     const rows = store.recentTurns(channel, agent, { since, before, limit, sessions, hide: AGENTS_ONLY_TAGS }).map((r) => withFromLine(fromOf({
       ...r,
       created_at: iso(r.created_at),
-    }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }), r.text, { names: true, viewer }));
+    }, ctx), r.text, { names: true, viewer }));
     res.json({ channel, agent, since, before, session, sessions, count: rows.length, rows, partial: live.partial.get(deskKey(channel, agent)) ?? '' });
   });
 
@@ -8151,8 +8334,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.write('retry: 2000\n\n');
     const unsubs = desks.map(([channel, agent]) => {
       const key = deskKey(channel, agent);
+      // `by` is read as each turn goes out, not once at the open: a stream
+      // is held for hours, and whose the agent is, and the owner's kept
+      // name, can change under it.
       const send = (ev) => {
-        const out = ev?.type === 'turn' && ev.turn ? { ...ev, turn: fromOf(ev.turn, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }) } : ev;
+        const out = ev?.type === 'turn' && ev.turn ? { ...ev, turn: fromOf(ev.turn, turnCtx(req, channel, agent)) } : ev;
         try { res.write(`data: ${JSON.stringify(tagged ? { ...out, channel, agent } : out)}\n\n`); } catch { /* closed */ }
       };
       // What's true right now, so a panel that just opened doesn't wait for the
@@ -9773,10 +9959,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!held) return res.json({ channel, agent, session_id: sessionId, request_id: null, at: null, done: false, error: null, total: 0, from: 0, rows: [] });
     const from = Math.max(0, Number(req.query.from) || 0);
     const limit = Math.min(READ_PAGE_MAX, Math.max(1, Number(req.query.limit) || READ_PAGE_MAX));
+    // Who wrote each row (`by`, byOf), and nothing else of fromOf's: this
+    // read has always served a row as the host read it, the "From <name>:"
+    // line in its text and no `from` beside it, and stays so. `by` is
+    // worked out as the page goes out, for who asks now; the rows held are
+    // as they were. A conversation read here is read as its agent's of
+    // today: whose the agent was when it was written is not kept.
+    const ctx = turnCtx(req, channel, agent);
     res.json({
       channel, agent, session_id: sessionId, request_id: held.request_id, at: held.at,
       done: held.done, error: held.error, total: held.rows.length, from,
-      rows: held.rows.slice(from, from + limit),
+      rows: held.rows.slice(from, from + limit).map((r) => ({ ...r, by: fromOf({ role: r.role, text: r.text, tool_name: r.tool_name }, ctx).by })),
     });
   });
 
@@ -10614,7 +10807,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
     const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);
     for (const agent of waits) store.holdMeetingSend(sid, room.id, room.channel, agent, text, req.relay ? { role: req.relay.role, op: req.relay.op ?? null, name: req.relay.name ?? null } : null);
-    const body = { ok: results.some((r) => r.ok), send: { id: sid, text, to: order, results, from: req.relay?.name ?? null, at: new Date().toISOString() } };
+    // `by` as this asker will read it in sends[] (sendBy): the sender's own.
+    const body = { ok: results.some((r) => r.ok), send: { id: sid, text, to: order, results, from: req.relay?.name ?? null, at: new Date().toISOString(), by: sendBy(req.relay?.name ?? null, askerOf(req), store.ownerName?.() ?? null) } };
     // Kept when it reached a desk; a send that reached none is sent afresh.
     if (k.scope && body.ok) sendKeys.put(k.scope, body);
     res.json(body);
@@ -10651,8 +10845,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const present = room.participants.filter((p) => !p.absent);
     for (const p of present) {
       const from = Math.max(since, Number(p.since) || 0);
+      const ctx = turnCtx(req, room.channel, p.agent);
       for (const r of memberTurns(room.channel, p, { since: from, before, limit })) {
-        rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }, { channel: room.channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }));
+        rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }, ctx));
         typed.set(r.id, r.text);
       }
     }
@@ -10670,8 +10865,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // message to its agent names him. The owner's own askers still read
     // null: it is theirs. Only a phone reads this field.
     const keyboard = guestOf(req) ? (store.ownerName?.() ?? 'the board owner') : null;
+    // `by` beside it says the same outright, to every asker (sendBy).
+    const asker = askerOf(req);
+    const ownerNamed = store.ownerName?.() ?? null;
     const sends = store.meetingSends(room.id, fromIso).map((x) => ({
       id: x.id, text: x.text, to: x.recipients, results: x.results, from: x.from_name ?? keyboard, at: iso(x.created_at),
+      by: sendBy(x.from_name, asker, ownerNamed),
     }));
     const partials = {};
     for (const p of present) {

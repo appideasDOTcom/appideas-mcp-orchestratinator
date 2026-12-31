@@ -798,6 +798,25 @@ uses helpers from earlier ones). In 0.20.0 its four mutants were run from a
 cut-down copy of the suite holding the set-up and that block (116 rows,
 about 70 s); `run-mutants.mjs` on the whole suite is the other way.
 
+`mutants-or-162-by.suite.json` (OR-162, `by`: who wrote a turn) is one list
+for two suites. Its `floor` entries are all held by one section that stands
+alone, "who wrote a line", about 2 s a mutant; its `service` entries (a
+guest asking, a guest's agent, a room's sends by asker) need the whole of
+`test:service`, 30 s each:
+
+```bash
+node .claude/skills/mutate-in-a-copy/section-mutants.mjs "who wrote a line" \
+  .claude/skills/mutate-in-a-copy/mutants-or-162-by.suite.json
+node -e 'const l=require("./.claude/skills/mutate-in-a-copy/mutants-or-162-by.suite.json");
+  require("fs").writeFileSync(process.argv[1], JSON.stringify(l.filter((m) => m[1] === "service")))' "$TMPDIR/or-162-service.json"
+node .claude/skills/mutate-in-a-copy/run-mutants.mjs "$TMPDIR/or-162-service.json" --control-first
+```
+
+`section-mutants.mjs` takes the list's `floor` entries only, and
+`run-mutants.mjs` given the whole list would run each of those on all of
+`test:floor`, hence the cut. The phone's routes through the hop have their
+own list, `../mobile-scratch-board/mutants-or-162-by.contract.json`.
+
 **`version-mixes.sh [v<previous>]`** runs the previous release's own test:host,
 test:seats and test:update with this tree's host on its board, then its host on
 this tree's board (about 20 minutes, a step of every release: **lead-a-round**).

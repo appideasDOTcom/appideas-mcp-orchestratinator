@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, withFromLine, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory, deliveryNow, createLive } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, withFromLine, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory, deliveryNow, createLive, autoText, sendBy } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -2583,6 +2583,15 @@ try {
       ['mine, as typed', null, null, null],
       [guestFile, 'Gail', null, null],
     ], 'on /api/floor/turns a turn keeps its "From <name>:" line in its text, for a shipped phone, with from beside it (and from_agent for an agent\'s send_file, never for a person\'s files under their name); a bell is its word, marked; the operator\'s own is as typed');
+    // And who wrote each is said outright beside them (OR-162, `by`): the
+    // agent by its id and floor, a guest by name, the asker's own as `you`.
+    eq(rows.map((r) => r.by), [
+      { kind: 'agent', agent: 'racer', floor: CH, words: 'A file: a.png (1 KB).' },
+      { kind: 'person', name: 'Gail', you: false, words: 'look at this' },
+      { kind: 'person', name: 'Gail', you: false },
+      { kind: 'person', name: null, you: true, words: 'mine, as typed' },
+      { kind: 'person', name: 'Gail', you: false, words: 'see this' },
+    ], 'and each of those five says who wrote it: the agent that sent the file, Gail for her message, her bell and her files, and the asker for the operator\'s own, on a board with no name for him; a message with the words that were typed, no line and no file\'s name in them, and a bell with none');
     // The board's notices to an agent (0.19.11, #14333, mobile-dev 16199)
     // are filed as its context turns and served on no route a person reads:
     // left out in the query, so `since`, `before` and `limit` step past them.
@@ -6525,6 +6534,8 @@ try {
       }
       eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).from, fromOf({ role: 'user', text: 'From Pat:\n\nnudge it along' }).nudge ?? null],
         ['operator', 'floor', null, null, 'operator', 'Pat', null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, another operator\'s bell too with its sender kept (0.17.4 C1), the floor\'s wake as the floor\'s, and nothing else is');
+      eq([fromOf({ role: 'user', text: 'nudge' }).by.kind, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).by, fromOf({ role: 'user', text: 'nudge the build along' }).by.kind, fromOf({ role: 'assistant', text: 'nudge' }).by.kind, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).by],
+        ['person', { kind: 'board' }, 'person', 'agent', { kind: 'person', name: 'Pat', you: false }], 'and who wrote each is said beside the mark (OR-162): a person pressed the bell, Pat pressed hers, the board woke the desk, and an agent\'s words are the agent\'s');
       {
         // 0.17.5 (QA's carry-over): another operator's bell is said as a nudge.
         const t = fromOf({ role: 'user', text: bellFromText('Pat, Jr') });
@@ -9724,6 +9735,8 @@ try {
       const got = (await lines('limit=80')).slice(-3);
       eq(got.map((r) => [r.text, r.from ?? null, r.from_agent ?? null, r.nudge ?? null]), [[sentFile, 'sol', 'sol', null], ['From Gail:\n\nlook here', 'Gail', null, null], ['nudge', 'Gail', null, 'operator']],
         'on /api/floor/meeting/turns a turn keeps its "From <name>:" line in its text, with from beside it; a bell is its word, marked');
+      eq(got.map((r) => r.by), [{ kind: 'agent', agent: 'sol', floor: RC, words: 'A file: a.png (1 KB).' }, { kind: 'person', name: 'Gail', you: false, words: 'look here' }, { kind: 'person', name: 'Gail', you: false }],
+        'and each says who wrote it (OR-162): the agent that sent the file, and Gail for her message, with the words she typed, and her bell');
       // And in front of `words` when the turn carried files, where a shipped
       // phone reads the sender of such a message (mobile-dev 16970).
       const guestFile = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png';
@@ -9873,6 +9886,253 @@ try {
     }
     wdb.close();
     await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-rs', name: 'rsbox', tmux: 'orch', protocol: PROTOCOL, boot: 'b1', desks: [] }) });
+  }
+
+  // Who wrote each line, said by the board (OR-162; board.mobile v28): `by`
+  // on every turn of every route that serves one, beside `from` and the
+  // rest, which stay as they were. One turn of every kind is filed as a
+  // host files it, and read on each route: a desk's turns, the stream, the
+  // desk's last turn on /api/floor, a meeting's turns and its preview, and
+  // History's read. This board has no relay, so the asker is the owner at
+  // the keyboard; the same rows read by a guest and by the owner's phone
+  // are test:service's ("every message names its sender").
+  console.log('\nwho wrote a line: `by` on every turn a route serves (OR-162)');
+  {
+    const BY = 'by-ch';
+    const bHK = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+    const jpost = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: bHK, body: JSON.stringify({ host_id: 'h-by', name: 'bybox', tmux: 'orch', protocol: PROTOCOL, desks: ['bya', 'byb'].map((a) => ({ channel: BY, agent: a, cwd: `/repo/${a}`, session_id: `${a}-1` })) }) });
+    const say = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: bHK, body: JSON.stringify({ host_id: 'h-by', events: events.map((e) => ({ channel: BY, agent: 'bya', session_id: 'bya-1', ...e })) }) }).then((r) => r.json());
+    const { default: Database } = await import('better-sqlite3');
+    const bdb = new Database(DB_PATH);
+    // byb is an agent the board knows, as one that calls send_file is.
+    bdb.prepare('INSERT OR IGNORE INTO agents (channel, agent) VALUES (?, ?)').run(BY, 'byb');
+    eq(JSON.parse(bdb.prepare("SELECT value FROM settings WHERE key = 'relay.owner'").get()?.value ?? 'null'), null, 'the fixture: this board has no name for its owner');
+    await say({ type: 'session', cwd: '/repo/bya', pid: 1 }, { type: 'state', state: 'idle' }, { type: 'session', agent: 'byb', session_id: 'byb-1', cwd: '/repo/byb', pid: 2 }, { type: 'state', agent: 'byb', session_id: 'byb-1', state: 'idle' });
+    const room = (await jpost('/api/floor/meeting', { channel: BY, agents: ['bya', 'byb'], hold: true })).body.room?.id;
+    eq(typeof room, 'number', 'the fixture: a meeting of the two agents');
+
+    const me = { kind: 'person', name: null, you: true };
+    const gail = { kind: 'person', name: 'Gail', you: false };
+    const board = { kind: 'board' };
+    // The row's own agent: the kind and nothing else. Its id and its floor
+    // are the route's, or a meeting row's own `agent`, and are not said again.
+    const agentA = { kind: 'agent' };
+    const said = (role, text, more = {}) => ({ type: 'turn', role, text, ...more });
+    const sentFile = 'From byb:\n\nA file: a.png (1 KB).\n\nAttached by byb:\n- /u/1/a.png';
+    const handBack = '<agent-message from="a756d099e48eae7b6">\n[Subagent hand-back] The report follows:\n  done.\n</agent-message>';
+    // [what it is, the event its host sends, who wrote it]
+    const kinds = [
+      ['the operator\'s own message', said('user', 'own words'), { ...me, words: 'own words' }],
+      ['a guest\'s message', said('user', 'From Gail:\n\nfrom a guest'), { ...gail, words: 'from a guest' }],
+      ['the operator\'s own bell', said('user', 'nudge'), me],
+      ['another operator\'s bell', said('user', bellFromText('Gail')), gail],
+      ['another operator\'s bell as 0.17.4 wrote it', said('user', 'From Gail:\n\nnudge'), gail],
+      ['the floor\'s wake', said('user', wakeText({ unread: 1, tasks: [] })), board],
+      ['Autopilot\'s nudge', said('user', autoText({ unread: 1, tasks: 0 })), board],
+      ['the operator\'s own files alone', said('user', 'Attached by the operator:\n- /u/1/a.png'), { ...me, words: '' }],
+      ['another operator\'s files alone', said('user', 'From Gail:\n\nAttached by Gail:\n- /u/2/d.png'), { ...gail, words: '' }],
+      ['the agent\'s reply', said('assistant', 'a reply'), agentA],
+      ['its thought', said('thinking', 'a thought'), agentA],
+      ['its tool line', said('tool', '', { tool_name: 'Bash', tool_input: { command: 'ls' } }), agentA],
+      ['its subagent\'s words', said('assistant', 'searching', { via: 'Find it' }), agentA],
+      ['another agent\'s send_file', said('user', sentFile), { kind: 'agent', agent: 'byb', floor: BY, words: 'A file: a.png (1 KB).' }],
+      ['a system line', said('context', '<task-notification><summary>Build done</summary></task-notification>', { tool_name: 'task-notification' }), board],
+      ['a kept hand-back', said('user', handBack), board],
+      ['the host\'s line for an ended Claude Code', { type: 'error', code: 'agent_exited', message: 'the desk\'s Claude Code ended (code 1); the next message starts it again' }, board],
+      ['a passing error', { type: 'error', code: 'not_delivered', message: 'the window did not record the message' }, board],
+      ['a standing error', { type: 'error', code: 'held_elsewhere', message: 'another app on this computer holds the conversation' }, board],
+      ['the operator\'s own words with a file', said('user', 'own words\n\nAttached by the operator:\n- /u/1/b.png'), { ...me, words: 'own words' }],
+      ['another operator\'s words with a file', said('user', 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/r.png'), { ...gail, words: 'see this' }],
+    ];
+    const want = kinds.map(([what, , by]) => [what, by]);
+
+    // The stream, open before anything is filed.
+    const ac = new AbortController();
+    const streamed = [];
+    let opened = false;
+    const turnsStreamed = () => streamed.filter((e) => e.type === 'turn').map((e) => e.turn);
+    // Bounded, and for the thing itself: a count of turns, never a sleep.
+    const streamHas = async (n) => { for (let i = 0; i < 100 && turnsStreamed().length < n; i++) await sleep(100); };
+    (async () => {
+      try {
+        const r = await fetch(`${HOST}/api/floor/stream?channel=${BY}&agent=bya`, { signal: ac.signal });
+        opened = true;
+        const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) { const d = buf.slice(0, i).split('\n').find((l) => l.startsWith('data: ')); buf = buf.slice(i + 2); if (d) streamed.push(JSON.parse(d.slice(6))); }
+        }
+      } catch { /* aborted */ }
+    })();
+    for (let i = 0; i < 100 && !opened; i++) await sleep(100);
+    eq(opened, true, 'the fixture: the desk\'s stream is open before anything is filed');
+
+    // Each turn as it is filed: the desk's last turn, and the meeting's preview, which is that turn.
+    const last = []; const preview = [];
+    for (const [what, event] of kinds) {
+      const before = deskOf(await floor(), 'bya', BY)?.last_turn?.id ?? 0;
+      eq((await say(event)).applied, 1, `the fixture: ${what} is filed`);
+      const f = await floor();
+      const t = deskOf(f, 'bya', BY)?.last_turn ?? null;
+      const p = f.meetings?.find((m) => m.id === room)?.preview ?? null;
+      last.push([what, t && t.id > before ? t.by ?? 'no by' : 'not the last turn']);
+      preview.push([what, p && p.id === t?.id ? p.by ?? 'no by' : 'not the preview']);
+    }
+    eq(last, want, 'desks[].last_turn on /api/floor says who wrote it, for each kind of turn: a person by name with `you` for the asker, the desk\'s own agent by the kind alone, another agent by its id and floor, the board for what nobody typed');
+    eq(preview, want, 'and a meeting\'s preview, which is that turn, says the same');
+
+    const labelled = (rows) => rows.map((r, i) => [kinds[i]?.[0] ?? `row ${i}`, r.by ?? 'no by']);
+    const served = (await fetch(`${HOST}/api/floor/turns?channel=${BY}&agent=bya&limit=80`).then((r) => r.json())).rows ?? [];
+    eq(labelled(served), want, 'every row of GET /api/floor/turns says who wrote it');
+    eq(served.map((r) => [r.role, r.from ?? null, r.from_agent ?? null, r.nudge ?? null, r.passing ?? null, r.via ?? null]), [
+      ['user', null, null, null, null, null], ['user', 'Gail', null, null, null, null], ['user', null, null, 'operator', null, null], ['user', 'Gail', null, 'operator', null, null], ['user', 'Gail', null, 'operator', null, null],
+      ['user', null, null, 'floor', null, null], ['user', null, null, 'autopilot', null, null], ['user', null, null, null, null, null], ['user', 'Gail', null, null, null, null],
+      ['assistant', null, null, null, null, null], ['thinking', null, null, null, null, null], ['tool', null, null, null, null, null], ['assistant', null, null, null, null, 'Find it'], ['user', 'byb', 'byb', null, null, null],
+      ['context', null, null, null, null, null], ['context', null, null, null, null, null], ['context', null, null, null, null, null], ['error', null, null, null, true, null], ['error', null, null, null, null, null],
+      ['user', null, null, null, null, null], ['user', 'Gail', null, null, null, null],
+    ], 'beside what each row already carried, unchanged: from, from_agent, nudge, passing and via, and a kept hand-back served as the system line it is');
+    eq([served[1].text, served[13].words, served[7].words, served[0].text], ['From Gail:\n\nfrom a guest', 'From byb:\n\nA file: a.png (1 KB).', '', 'own words'], 'and text and words are what they were: the line a shipped phone reads still in them');
+    // The words a person typed are inside `by`. The turn's own `words` is
+    // where it was and what it was: on a turn with files alone, the "From"
+    // line in front and a person's files named after, as shipped phones read it.
+    eq(served.map((r, i) => ('words' in r ? [i, r.words] : null)).filter(Boolean),
+      [[7, ''], [8, 'From Gail:\n\n`d.png`'], [13, 'From byb:\n\nA file: a.png (1 KB).'], [19, 'own words'], [20, 'From Gail:\n\nsee this\n\n`r.png`']],
+      'a turn\'s own `words` is on the turns that carried files and on no other, as it was: the typed words in `by` add none and change none');
+    eq([served[1].text, served[1].by.words, served[20].text, served[20].by.words, served[8].by.words, [served[13].text, served[13].by.words], 'words' in served[9].by, 'words' in served[14].by],
+      ['From Gail:\n\nfrom a guest', 'from a guest', 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/r.png', 'see this', '', [sentFile, 'A file: a.png (1 KB).'], false, false],
+      'a person\'s message carries what they typed in by.words: no "From" line, no list of files, no file name, and nothing for files alone; another agent\'s send_file carries what it sent the same way, its text still as filed; the desk\'s own agent\'s and the board\'s lines carry none');
+
+    const mrows = ((await fetch(`${HOST}/api/floor/meeting/turns?id=${room}&limit=80`).then((r) => r.json())).rows ?? []).filter((r) => r.agent === 'bya');
+    eq(labelled(mrows), want, 'every row of GET /api/floor/meeting/turns says who wrote it');
+
+    await streamHas(kinds.length);
+    eq(labelled(turnsStreamed()), want, 'and so does every turn on /api/floor/stream, as it is filed');
+    // The bytes: nine rows in ten of a real conversation are the desk's own
+    // agent's, and its ids on each made a page a fifth larger. So on every
+    // route such a row's `by` has one key, and only another agent's line
+    // (send_file) names an agent and a floor.
+    const keysOf = (rows) => [...new Set(rows.filter((r) => r.by?.kind === 'agent').map((r) => `${r.from_agent ? 'sent' : 'own'}:${Object.keys(r.by).join()}`))].sort();
+    eq([keysOf(served), keysOf(mrows), keysOf(turnsStreamed()), mrows.filter((r) => r.by?.kind === 'agent' && !r.from_agent).map((r) => r.agent).filter((a, i, l) => l.indexOf(a) === i), keysOf(last.map(([, by]) => ({ by }))), keysOf(preview.map(([, by]) => ({ by })))],
+      [['own:kind', 'sent:kind,agent,floor,words'], ['own:kind', 'sent:kind,agent,floor,words'], ['own:kind', 'sent:kind,agent,floor,words'], ['bya'], ['own:kind', 'own:kind,agent,floor,words'], ['own:kind', 'own:kind,agent,floor,words']],
+      'agent and floor are in `by` only when the writer is not the row\'s own agent: the desk\'s own lines carry the kind alone on a desk\'s turns, a meeting\'s rows (which name their agent themselves), the stream, a desk\'s last turn and a meeting\'s preview, and another agent\'s send_file carries both, and its words (the last two are read here by their keys alone, with no from_agent beside them)');
+
+    // The board's own notice to the agent is served on the stream and as the
+    // desk's last turn, and on no route a person reads a conversation by.
+    await say(said('context', '<meeting-room>You are now in a meeting room with byb and the operator. This note needs no reply.</meeting-room>', { tool_name: 'meeting-room' }));
+    await streamHas(kinds.length + 1);
+    ac.abort();
+    eq([turnsStreamed().length, turnsStreamed().at(-1)?.tool_name, turnsStreamed().at(-1)?.by, deskOf(await floor(), 'bya', BY)?.last_turn?.by], [kinds.length + 1, 'meeting-room', board, board], 'the board\'s notice to an agent is the board\'s, on the stream and as the desk\'s last turn');
+
+    // History's read: the host's page of a conversation, each row as it has
+    // always been served, the "From" line in its text and no `from`, with
+    // `by` beside it and nothing else added.
+    const asked = (await jpost('/api/floor/read', { channel: BY, agent: 'bya', session_id: 'bya-old' })).body;
+    const old = [
+      [{ role: 'user', text: 'own words' }, { ...me, words: 'own words' }], [{ role: 'user', text: 'From Gail:\n\nfrom a guest' }, { ...gail, words: 'from a guest' }], [{ role: 'user', text: 'nudge' }, me],
+      [{ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }, board], [{ role: 'assistant', text: 'a reply' }, agentA], [{ role: 'thinking', text: 'a thought' }, agentA],
+      [{ role: 'tool', text: '', tool_name: 'Bash', tool_input: { command: 'ls' } }, agentA], [{ role: 'assistant', text: 'searching', via: 'Find it' }, agentA],
+      [{ role: 'user', text: sentFile }, { kind: 'agent', agent: 'byb', floor: BY, words: 'A file: a.png (1 KB).' }], [{ role: 'context', text: '<ide_opened_file>x.js</ide_opened_file>', tool_name: 'ide_opened_file' }, board], [{ role: 'user', text: handBack }, board],
+    ];
+    eq((await say({ type: 'transcript', session_id: 'bya-old', request_id: asked.request_id, at: '2026-12-30T01:02:03.000Z', done: true, turns: old.map(([t], i) => ({ ...t, at: `2026-12-29T10:00:${String(i).padStart(2, '0')}Z` })) })).applied, 1, 'the fixture: the host answers a read of an old conversation');
+    const read = await fetch(`${HOST}/api/floor/read?channel=${BY}&agent=bya&session=bya-old`).then((r) => r.json());
+    eq(read.rows.map((r) => r.by ?? 'no by'), old.map(([, by]) => by), 'every row of GET /api/floor/read says who wrote it, the conversation\'s own agent by the kind alone');
+    eq([read.rows.map((r) => Object.keys(r).join()).filter((k, i, a) => a.indexOf(k) === i), read.rows[1].text, read.rows[10].role, read.rows[10].text, read.rows[8].text],
+      [['id,session_id,role,text,tool_name,via,created_at,by'], 'From Gail:\n\nfrom a guest', 'user', handBack, sentFile],
+      'and nothing else of a row there changed: the same fields, the "From" line still in the text with no `from` beside it, and a kept hand-back still filed as it was read');
+
+    // A room message, typed at this board's keyboard: `by` on the send
+    // itself, beside a `from` that stays null to the owner.
+    const roomSend = async () => ((await fetch(`${HOST}/api/floor/meeting/turns?id=${room}&limit=80`).then((r) => r.json())).sends ?? []).filter((x) => x.text === 'to the room, by hand').map((x) => [x.from, x.by, Object.keys(x).join()]);
+    await jpost('/api/floor/meeting/send', { id: room, text: 'to the room, by hand' });
+    const sentAnswer = (await jpost('/api/floor/meeting/send', { id: room, text: 'to the room, answered' })).body?.send;
+    eq([sentAnswer?.by, Object.keys(sentAnswer ?? {}).join(), ((await fetch(`${HOST}/api/floor/meeting/turns?id=${room}&limit=80`).then((r) => r.json())).sends ?? []).find((x) => x.id === sentAnswer?.id)?.by],
+      [me, 'id,text,to,results,from,at,by', me],
+      'the answer to POST /api/floor/meeting/send says who sent it on its send, as sends[] will for that asker: the asker\'s own');
+    const sendUnnamed = await roomSend();
+    // Once the board has the owner's name (the app's hello; written here as
+    // the store keeps it, since this board has no relay), a line at his own
+    // agent names him, and the asker at the keyboard is him by that name.
+    bdb.prepare("INSERT INTO settings (key, value) VALUES ('relay.owner', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ op: 'op_chris', name: 'Chris' }));
+    await say(said('user', 'own words, once he is named'));
+    const lastNamed = deskOf(await floor(), 'bya', BY)?.last_turn;
+    await say(said('user', 'From Chris:\n\nfrom a second computer'));
+    const named = (await fetch(`${HOST}/api/floor/turns?channel=${BY}&agent=bya&limit=80`).then((r) => r.json())).rows ?? [];
+    const chrisSaid = (words) => ({ kind: 'person', name: 'Chris', you: true, words });
+    eq([sendUnnamed, await roomSend()],
+      [[[null, me, 'id,text,to,results,from,at,by']], [[null, { kind: 'person', name: 'Chris', you: true }, 'id,text,to,results,from,at,by']]],
+      'a room message in sends[] of GET /api/floor/meeting/turns says who sent it: one typed at the keyboard is the owner\'s and the asker\'s own there, unnamed and then by his kept name; `from` beside it is still null, and it carries no words of its own');
+    eq([named[0].by, named[1].by, [lastNamed?.text, lastNamed?.by], named.at(-1).by, deskOf(await floor(), 'bya', BY)?.last_turn?.by],
+      [chrisSaid('own words'), { ...gail, words: 'from a guest' }, ['own words, once he is named', chrisSaid('own words, once he is named')], chrisSaid('from a second computer'), chrisSaid('from a second computer')],
+      'with the owner\'s name kept, his own line at his own agent carries it, on the desk\'s turns and as its last turn; a line signed with his name is his too, by the name; a guest\'s is still the guest\'s');
+    bdb.prepare("DELETE FROM settings WHERE key = 'relay.owner'").run();
+    eq((await fetch(`${HOST}/api/floor/turns?channel=${BY}&agent=bya&limit=1`).then((r) => r.json())).rows?.[0]?.by, { kind: 'person', name: 'Chris', you: false, words: 'from a second computer' }, 'and with the name gone again that signed line is somebody called Chris, not the asker: nothing but the name says whose it is');
+    // Another agent's line through a rename, on the route: the agent that
+    // sent a file is renamed afterwards, and the row names it by today's id.
+    bdb.prepare('INSERT OR IGNORE INTO agents (channel, agent) VALUES (?, ?)').run(BY, 'byc');
+    await say(said('user', 'From byc:\n\nA file: c.png (1 KB).\n\nAttached by byc:\n- /u/1/c.png'));
+    const sentBefore = (await fetch(`${HOST}/api/floor/turns?channel=${BY}&agent=bya&limit=1`).then((r) => r.json())).rows?.[0];
+    const renamedTo = await jpost('/api/admin/rename/agent', { channel: BY, agent: 'byc', to: 'byc-lead' });
+    const sentAfter = (await fetch(`${HOST}/api/floor/turns?channel=${BY}&agent=bya&limit=1`).then((r) => r.json())).rows?.[0];
+    eq([sentBefore?.by, renamedTo.status, sentAfter?.id === sentBefore?.id, sentAfter?.from_agent, sentAfter?.by, deskOf(await floor(), 'bya', BY)?.last_turn?.by],
+      [{ kind: 'agent', agent: 'byc', floor: BY, words: 'A file: c.png (1 KB).' }, 200, true, 'byc-lead', { kind: 'agent', agent: 'byc-lead', floor: BY, words: 'A file: c.png (1 KB).' }, { kind: 'agent', agent: 'byc-lead', floor: BY, words: 'A file: c.png (1 KB).' }],
+      'another agent\'s send_file still names its sender and floor, and by today\'s id once that agent is renamed, on the desk\'s turns and as its last turn, its words beside them');
+    bdb.close();
+    await jpost('/api/floor/meeting/end', { id: room, final: true });
+
+    // The rule itself, for every asker (byOf in src/floor.js). `ctx` is what
+    // a route passes: the agent, whose it is, the owner's kept name, who asks.
+    {
+      const who = (text, ctx, role = 'user') => { const b = fromOf({ role, text }, ctx).by; return b.kind === 'person' ? [b.name, b.you] : b; };
+      const chris = { op: null, name: 'Chris' }; const gailG = { op: 'op_g', name: 'Gail' };
+      const owners = (viewer, owner = 'Chris') => ({ channel: 'web', agent: 'dev', operator: null, owner, viewer });
+      const guests = (viewer, name = 'Gail') => ({ channel: 'web', agent: 'gdev', operator: { op: 'op_g', name }, owner: 'Chris', viewer });
+      eq([who('hi', owners(chris)), who('hi', owners(gailG)), who('hi', owners({ op: 'op_g2', name: 'Chris' })), who('hi', owners({ op: null, name: null }, null)), who('hi', owners({ op: 'op_g', name: 'Gail' }, null)), who('hi', owners(null)), who('hi', { ...owners(chris), operator: { op: null, name: null } })],
+        [['Chris', true], ['Chris', false], ['Chris', true], [null, true], [null, false], ['Chris', false], ['Chris', true]],
+        'an unsigned line at the owner\'s agent is the owner\'s: his by the name for the owner asking and for a guest of his name (one person, two computers), not a guest\'s; on a board with no name for him it is still his own at the keyboard, name null; and nobody\'s own when nobody says who asks');
+      eq([who('hi', guests(gailG)), who('hi', guests(chris)), who('hi', guests({ op: 'op_g3', name: 'Gail' })), who('hi', guests(gailG, null)), who('hi', guests(chris, null)), who('hi', guests({ op: 'op_p', name: 'Pat' }, null)), who('hi', guests({ op: null, name: null }, null))],
+        [['Gail', true], ['Gail', false], ['Gail', true], [null, true], [null, false], [null, false], [null, false]],
+        'an unsigned line at a guest\'s agent is that guest\'s: named for them, theirs when they ask, not the owner\'s; a guest the board has no name for is named null, never by the owner\'s name, and is still told their own; and two people the board cannot name are not one person');
+      eq([who('From Gail:\n\nhi', owners(gailG)), who('From Gail:\n\nhi', owners(chris)), who('From Gail:\n\nhi', owners({ op: 'op_g', name: 'gail' })), who('From Chris:\n\nhi', guests(chris)), who('From Chris:\n\nhi', guests(gailG)), who(bellFromText('Pat, Jr'), owners({ op: 'op_p', name: 'Pat, Jr' })), who('From Gail:\n\nnudge', owners(chris))],
+        [['Gail', true], ['Gail', false], ['Gail', false], ['Chris', true], ['Chris', false], ['Pat, Jr', true], ['Gail', false]],
+        'a signed line is its signer\'s, at anybody\'s agent: the asker\'s own by the name exactly, a bell included');
+      eq([who('From the board owner:\n\nhi', guests({ op: null, name: null })), who('From the board owner:\n\nhi', guests(chris)), who('From the board owner:\n\nhi', guests(gailG)), who('From the board owner:\n\nhi', guests(null)), who('From a guest:\n\nhi', owners(gailG)), who('From a guest:\n\nhi', owners(chris))],
+        [[null, true], [null, true], [null, false], [null, false], [null, false], [null, false]],
+        'a line signed with the words a board uses for an owner it cannot name is the owner\'s, name null, for the owner asking and for nobody else; one signed "a guest" is no one guest\'s; neither stand-in is ever served as a name');
+      eq([who('hi', null), who('From Pat:\n\nhi', null), who(wakeText({ unread: 1, tasks: [] }), null), who(sentFile, null), fromOf({ role: 'assistant', text: 'x' }).by, fromOf({ role: 'tool', text: 'x', agent: 'bo' }).by, fromOf({ role: 'error', text: 'x', code: 'not_delivered' }).by, fromOf({ role: 'context', text: 'x' }).by, fromOf({ role: 'user', text: handBack }).by, fromOf(null)],
+        [[null, false], ['Pat', false], board, ['byb', false], { kind: 'agent' }, { kind: 'agent' }, board, board, board, null],
+        'with nothing said about the desk or the asker the kind is still known: a person unnamed or by the line\'s name and never the asker, the board, the row\'s own agent by the kind alone; another agent\'s send_file reads as a person\'s there, since its sender needs the floor to be read; and no turn is still no turn');
+      // Another agent's line names it by today's ids: an agent renamed, on a
+      // floor renamed, since it sent the file (the board's aliases, as
+      // from_agent reads them). The desk's own line beside it says neither.
+      const renamed = { channel: 'web', agent: 'dev', resolve: (c, a) => ({ channel: c === 'web' ? 'web-hub' : c, agent: a === 'byb' ? 'byb-lead' : a }), isAgent: (c, a) => c === 'web-hub' && a === 'byb-lead', operator: null, owner: 'Chris', viewer: chris };
+      eq([fromOf({ role: 'user', text: sentFile }, renamed).by, fromOf({ role: 'assistant', text: 'x' }, renamed).by, fromOf({ role: 'tool', text: 'x', via: 'Find it' }, renamed).by],
+        [{ kind: 'agent', agent: 'byb-lead', floor: 'web-hub', words: 'A file: a.png (1 KB).' }, { kind: 'agent' }, { kind: 'agent' }],
+        'another agent\'s send_file names its sender and floor by today\'s ids after a rename; the row\'s own agent, and its subagent, carry no id and no floor');
+      // What a person typed, and only that; and who sent a room message (sendBy).
+      const typed = (text, ctx = owners(chris)) => { const t = fromOf({ role: 'user', text }, ctx); return ['words' in t.by ? t.by.words : 'no words', 'words' in t ? t.words : 'none']; };
+      const person = { ...owners(chris), isAgent: () => false }; const agent = { ...owners(chris), isAgent: () => true };
+      eq([typed('hi'), typed('From Gail:\n\nhi'), typed('From the board owner:\n\nhi'), typed('hi\n\nAttached by the operator:\n- /u/1/a.png'), typed('From Gail:\n\nsee\n\nAttached by Gail:\n- /u/2/r.png', person), typed('Attached by the operator:\n- /u/1/a.png'), typed('hi\r\nthere'), typed('hi', null),
+        typed('nudge'), typed(bellFromText('Gail')), typed('From Gail:\n\nnudge'), typed(wakeText({ unread: 1, tasks: [] })), typed('From byb:\n\nA file.\n\nAttached by byb:\n- /u/1/a.png', agent), typed('From byb:\n\nA file: a.png (1 KB).\n\nPlease read it.\n\nAttached by byb:\n- /u/1/a.png', agent), typed('From byb:\n\nAttached by byb:\n- /u/1/a.png', agent)],
+        [['hi', 'none'], ['hi', 'none'], ['hi', 'none'], ['hi', 'hi'], ['see', 'see'], ['', ''], ['hi\r\nthere', 'none'], ['hi', 'none'],
+          ['no words', 'none'], ['no words', 'none'], ['no words', 'none'], ['no words', 'none'], ['A file.', 'A file.'], ['A file: a.png (1 KB).\n\nPlease read it.', 'A file: a.png (1 KB).\n\nPlease read it.'], ['', '']],
+        'by.words is what a person typed and nothing put round it: the text without its "From" line, without the files\' list on a turn with files, \'\' for files alone, as typed otherwise; another agent\'s send_file has what stood above its list the same way, the board\'s sentence for the file and the agent\'s note, or \'\'; a bell and a wake have none; and it never makes or changes the turn\'s own `words`, which stays on turns with files alone');
+      const sent = (from, asker, owner = 'Chris') => { const b = sendBy(from, asker, owner); return [b.kind, b.name, b.you, Object.keys(b).join()]; };
+      const p = (name, you) => ['person', name, you, 'kind,name,you'];
+      eq([sent(null, chris), sent(null, { op: null, name: null }, null), sent(null, gailG), sent(null, { op: 'op_g2', name: 'Chris' }), sent(null, { op: 'op_g', name: null }, null), sent(null, null), sent('', chris)],
+        [p('Chris', true), p(null, true), p('Chris', false), p('Chris', true), p(null, false), p('Chris', false), p('Chris', true)],
+        'a room message typed at the board\'s own keyboard keeps no name and is the owner\'s: named by his kept name or null, the asker\'s own for the owner asking, and for a guest only by the owner\'s name (one person, two computers), never for a guest the board cannot name, and nobody\'s when nobody says who asks');
+      eq([sent('Gail', gailG), sent('Gail', chris), sent('Gail', { op: 'op_g3', name: 'Gail' }), sent('Chris', chris), sent('Chris', gailG), sent('Chris', { op: null, name: null }, null), sent('Gail', null)],
+        [p('Gail', true), p('Gail', false), p('Gail', true), p('Chris', true), p('Chris', false), p('Chris', false), p('Gail', false)],
+        'a room message with a kept name is that person\'s: the asker\'s own by the name exactly, the owner\'s phone\'s to the owner at his keyboard once the board keeps his name, and never with words of its own');
+      // `isAgent`: Gail's files are listed under her own name, and she is no agent on the floor.
+      const t = fromOf({ id: 7, role: 'user', agent: 'dev', text: 'From Gail:\n\nsee\n\nAttached by Gail:\n- /u/2/r.png', created_at: '2026-12-30T00:00:01Z' }, { ...owners(gailG), isAgent: () => false });
+      eq([withFromLine(t, 'From Gail:\n\nsee\n\nAttached by Gail:\n- /u/2/r.png', { names: true }).by, meetingFold([t], [{ id: 3, text: 'see', at: '2026-12-30T00:00:00Z', results: [{ agent: 'dev', ok: true }] }]).map((r) => [r.send, r.by])],
+        [{ kind: 'person', name: 'Gail', you: true, words: 'see' }, [[3, { kind: 'person', name: 'Gail', you: true, words: 'see' }]]],
+        'the line put back in front of a turn\'s words, and a room message\'s fold, carry `by` through as it was');
+    }
   }
 
   console.log('\nthe Teams view (0.18.4)');

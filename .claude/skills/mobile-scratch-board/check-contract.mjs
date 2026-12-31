@@ -67,6 +67,24 @@ const moveTo = async (channel, agent, want) => {
   return false;
 };
 const has = (o, keys) => keys.every((k) => o && Object.hasOwn(o, k));
+// Who wrote a turn (contract v28, OR-162): `by`, on every turn of every route
+// a phone reads, and of the kind its other fields say. A person's `name` may
+// be null (a board with no name for them) and `you` is always a boolean.
+// A person's message has `words` there, what they typed with no "From"
+// line and no files' list, and so has another agent's send_file; a bell has
+// none, and nor has the row's own agent's line or the board's. The row's own agent is the kind alone: agent and floor are
+// there only when the writer is not this row's own agent (send_file), which
+// is what keeps a page of turns from growing by a fifth.
+const byFits = (t, channel, agent) => {
+  const b = t?.by;
+  if (!b) return false;
+  if (t.role === 'context' || t.role === 'error') return b.kind === 'board' && !('words' in b);
+  if (t.role !== 'user') return b.kind === 'agent' && Object.keys(b).join() === 'kind';
+  if (t.nudge === 'floor' || t.nudge === 'autopilot') return b.kind === 'board';
+  if (t.from_agent) return b.kind === 'agent' && b.agent === t.from_agent && b.floor === t.from_floor && typeof b.words === 'string' && !/^From [^\n]{1,80}:\n\n/.test(b.words);
+  if (!(b.kind === 'person' && has(b, ['name', 'you']) && typeof b.you === 'boolean' && (b.name === null || typeof b.name === 'string'))) return false;
+  return t.nudge ? !('words' in b) : typeof b.words === 'string' && !/^From [^\n]{1,80}:\n\n/.test(b.words) && !/(?:^|\n\n)Attached (?:by [^\n:]{1,80}|from the floor):\n- /.test(b.words);
+};
 
 console.log('\nversioning');
 const health = await call('GET', '/health');
@@ -85,6 +103,10 @@ ok(allDesks.length >= 4 && allDesks.every((d) => has(d, DESK)), 'every desk carr
 ok(allDesks.every((d) => has(d.hosted, ['host', 'host_id', 'live', 'state', 'window_open', 'held', 'session_id'])), 'desk.hosted carries its listed fields');
 ok(allDesks.every((d) => has(d.session, ['session_id', 'awaiting_kind', 'awaiting_message', 'awaiting_since'])), 'desk.session carries its listed fields');
 ok(f.queue.length === 2 && f.queue.every((q) => has(q, ['channel', 'agent', 'persona', 'kind', 'message', 'since', 'waiting_seconds', 'request_id'])), 'queue holds the two seeded prompts with their fields', JSON.stringify(f.queue.map((q) => q.agent)));
+{
+  const lasts = f.channels.flatMap((c) => c.desks.filter((d) => d.last_turn).map((d) => [c.channel, d.agent, d.last_turn]));
+  ok(lasts.length >= 1 && lasts.every(([c, a, t]) => byFits(t, c, a)), "a desk's last_turn says who wrote it: by {kind:'person', name, you} | {kind:'agent'} (its own agent: no id, no floor) | {kind:'board'} (contract v28)", JSON.stringify(lasts.find(([c, a, t]) => !byFits(t, c, a)) ?? lasts.length));
+}
 
 console.log('\nmeetings (seeded: a standing room of frontend, backend and designer on web-team)');
 ok(Array.isArray(health.capabilities) && health.capabilities.includes('meetings'), "/health lists the 'meetings' capability", JSON.stringify(health.capabilities));
@@ -108,8 +130,19 @@ ok(has(mt, ['id', 'channel', 'count', 'rows', 'sends', 'partials']) && mt.rows.e
 const hello = mt.sends?.find((x) => /Good morning/.test(x.text));
 ok(hello && has(hello, ['id', 'text', 'to', 'results', 'from', 'at']) && hello.to.length === 3 && hello.results.every((y) => y.ok), 'a room message to everyone is one send, to three desks, each reached', JSON.stringify(hello));
 ok(mt.rows.filter((t) => t.send === hello?.id).length === 3, "and its three desks' copies carry its send id", JSON.stringify(mt.rows.filter((t) => t.role === 'user').map((t) => [t.agent, t.send ?? null])));
+ok(mt.rows.length > 0 && mt.rows.every((t) => byFits(t, 'web-team', t.agent)), "every row of the meeting's turns says who wrote it (by, contract v28)", JSON.stringify(mt.rows.find((t) => !byFits(t, 'web-team', t.agent)) ?? null));
+ok(mt.rows.filter((t) => t.send === hello?.id).every((t) => t.by?.kind === 'person' && t.by.you === true && t.by.name === (f.owner ?? null)), "a room message's copies are a person's, the asker's own (you: true), named as the board names its owner", JSON.stringify(mt.rows.filter((t) => t.send === hello?.id).map((t) => t.by)));
+ok(mt.rows.some((t) => t.role === 'assistant' && JSON.stringify(t.by) === '{"kind":"agent"}' && typeof t.agent === 'string'), "and an agent's reply there is its own agent's: the kind alone, beside the row's agent", JSON.stringify(mt.rows.filter((t) => t.role === 'assistant').map((t) => [t.agent, t.by])));
+ok(room?.preview === null || byFits(room.preview, 'web-team', room.preview.agent), "the meeting's preview on /api/floor says who wrote it too", JSON.stringify(room?.preview ?? null));
+ok(mt.rows.filter((t) => t.send === hello?.id).every((t) => t.by?.words === hello?.text), "each copy carries the words that were typed, in by.words", JSON.stringify(mt.rows.filter((t) => t.send === hello?.id).map((t) => t.by?.words ?? null)));
+ok(mt.sends.length > 0 && mt.sends.every((x) => x.by?.kind === 'person' && Object.keys(x.by).join() === 'kind,name,you' && typeof x.by.you === 'boolean' && (x.by.name === null || typeof x.by.name === 'string')), "every send says who sent it: by {kind:'person', name, you}, with no words of its own (its text is them)", JSON.stringify(mt.sends.map((x) => x.by ?? null)));
+ok(JSON.stringify(hello?.by) === JSON.stringify({ kind: 'person', name: hello?.from ?? f.owner ?? null, you: true }), "a send the asker made is theirs (you: true), by the name it kept or else the one the board has for its owner", JSON.stringify([hello?.from, hello?.by, f.owner ?? null]));
 r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'room check', to: ['designer'] });
 ok(r.status === 200 && r.ok && r.send?.to?.length === 1 && r.send.results?.[0]?.agent === 'designer' && r.send.results[0].ok, 'a room message narrowed to one desk is taken, and says it reached it', JSON.stringify(r));
+{
+  const listed = (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).sends?.find((x) => x.id === r.send?.id);
+  ok(r.send?.by?.kind === 'person' && r.send.by.you === true && JSON.stringify(r.send.by) === JSON.stringify(listed?.by), "the answer's send says who sent it, the asker's own (you: true), as sends[] then does", JSON.stringify([r.send?.by ?? null, listed?.by ?? null]));
+}
 const copy = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${mt.rows.at(-1)?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && t.role === 'user' && t.send === r.send?.id));
 ok(!!copy, "its copy on that desk carries the send's id, tailed with since=");
 const echo = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${copy?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && /ECHO:room check/.test(t.text)));
@@ -137,6 +170,7 @@ const mt2 = await call('GET', `/api/floor/meeting/turns?id=${st.meeting2}`);
 ok(Array.isArray(mt2.notes) && mt2.notes.length === 0, "a meeting's turns carry notes, empty when the board has nothing to say");
 ok(mt2.rows.some((t) => t.agent === 'backend-2' && t.role === 'user' && Number.isInteger(t.send)) && mt2.rows.some((t) => t.agent === 'backend-2' && /ECHO:A second meeting/.test(t.text)), 'a room message reaches the second session, and its reply is in the meeting', JSON.stringify(mt2.rows.map((t) => [t.agent, t.role])));
 ok(!mt2.rows.some((t) => t.agent === 'backend'), "and nothing of the agent's first conversation is in the second meeting");
+ok(mt2.rows.every((t) => byFits(t, 'web-team', t.agent)) && mt2.rows.some((t) => JSON.stringify(t.by) === '{"kind":"agent"}' && t.agent === 'backend-2'), "a second session's rows say who wrote them: its own lines are the kind alone, and the row's agent is its own id", JSON.stringify(mt2.rows.map((t) => [t.agent, t.by])));
 const own2 = await call('GET', `/api/floor/turns?channel=web-team&agent=${st.second}&limit=5`);
 ok(own2.rows?.length > 0, 'its own conversation is read like any desk\'s');
 
@@ -163,6 +197,12 @@ console.log('\nconversation');
 const page = await call('GET', '/api/floor/turns?channel=web-team&agent=backend&limit=2');
 ok(page.rows?.length === 2 && has(page, ['rows', 'count', 'since', 'before', 'partial']), 'turns answer with rows, count, since, before, partial');
 ok(page.rows.every((t) => has(t, ['id', 'session_id', 'role', 'text', 'tool_name', 'via', 'created_at'])), 'each turn carries its listed fields');
+{
+  const all = (await call('GET', '/api/floor/turns?channel=web-team&agent=backend&limit=50')).rows ?? [];
+  ok(all.length > 0 && all.every((t) => byFits(t, 'web-team', 'backend')), 'each turn says who wrote it (by, contract v28)', JSON.stringify(all.find((t) => !byFits(t, 'web-team', 'backend')) ?? null));
+  ok(all.some((t) => t.role === 'user' && !t.nudge && t.by?.kind === 'person' && t.by.you === true) && all.some((t) => t.role === 'assistant' && JSON.stringify(t.by) === '{"kind":"agent"}'),
+    "a message the asker sent is a person's with you: true, and the agent's reply is its own agent's, the kind alone", JSON.stringify(all.map((t) => [t.role, t.by])));
+}
 ok(page.rows[0].id < page.rows[1].id, 'rows are oldest first');
 const older = await call('GET', `/api/floor/turns?channel=web-team&agent=backend&limit=2&before=${page.rows[0].id}`);
 ok(older.before === page.rows[0].id && older.rows.length > 0 && older.rows.every((t) => t.id < page.rows[0].id), 'before=<oldest id> pages back');
@@ -183,6 +223,12 @@ r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', 
 ok(r.status === 200 && r.ok, 'chat is taken');
 const turnEv = await until(async () => events.find((e) => e.type === 'turn' && /ECHO:contract check/.test(e.turn?.text ?? '')), 10000);
 ok(!!turnEv && turnEv.channel === 'docs-team' && turnEv.agent === 'ops', 'the reply arrives on the stream as a turn naming its desk');
+ok(JSON.stringify(turnEv?.turn?.by) === JSON.stringify({ kind: 'agent' }), "and saying who wrote it: by {kind:'agent'}, the event's own agent (contract v28)", JSON.stringify(turnEv?.turn?.by ?? null));
+{
+  const sentEv = events.find((e) => e.type === 'turn' && e.turn?.role === 'user' && e.turn.text === 'contract check');
+  ok(sentEv?.turn?.by?.kind === 'person' && sentEv.turn.by.you === true, "the message itself arrives as a person's, the asker's own (you: true)", JSON.stringify(sentEv?.turn?.by ?? null));
+  ok(sentEv?.turn?.by?.words === 'contract check', "with the words that were typed in by.words", JSON.stringify(sentEv?.turn?.by ?? null));
+}
 ok(events.some((e) => e.type === 'state' && e.state === 'working') && events.some((e) => e.type === 'state' && e.state === 'idle'), 'state events say working, then idle');
 ac.abort(); await streaming;
 
@@ -371,6 +417,7 @@ console.log('\nnudges');
   ok(r.status === 200 && r.ok && JSON.stringify(r.nudged) === '["ops"]' && r.results[0].ok && typeof r.results[0].started === 'boolean', 'nudge all on a floor nudges its due agents, answered per agent with started', JSON.stringify(r));
   const word = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=6')).rows ?? []).find((t) => t.role === 'user' && t.text === 'nudge'));
   ok(word?.nudge === 'operator', "the nudge arrives in the agent's conversation as a user turn marked nudge: 'operator'", JSON.stringify(word));
+  ok(word?.by?.kind === 'person' && word.by.you === true, "and by a person, the asker (by, contract v28): a bell somebody pressed is theirs", JSON.stringify(word?.by ?? null));
   ok(((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => t.text !== 'nudge').every((t) => t.nudge === undefined), 'and no other turn carries the mark');
   g = await floor();
   ok(deskOf(g, 'docs-team', 'ops').nudge.due === false && typeof deskOf(g, 'docs-team', 'ops').nudge.nudged_at === 'string' && deskOf(g, 'docs-team', 'ops').nudge.waiting === 1 && ch('docs-team').nudges === 0,
@@ -535,6 +582,7 @@ ok(allDesks.every((d) => has(d.session, ['awaiting_code'])) && allDesks.every((d
   await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'DIE' });
   const line = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=10')).rows ?? []).find((t) => t.id > mark && t.code === 'agent_exited') ?? null);
   ok(line?.role === 'context' && line?.tool_name === 'host', "its conversation gets one quiet line: role context, label host, code agent_exited", JSON.stringify(line));
+  ok(line?.by?.kind === 'board', "which nobody wrote: by {kind:'board'} (contract v28)", JSON.stringify(line?.by ?? null));
   const f2 = await floor();
   const d2 = deskOf(f2, 'docs-team', 'ops');
   ok((d2?.session?.awaiting_kind ?? null) === null && d2?.session?.awaiting_code === null && !f2.queue.some((q) => q.agent === 'ops'), 'the desk is in no error state and not in the queue', JSON.stringify(d2?.session));
@@ -573,6 +621,7 @@ console.log('\nauto-nudge');
     'an agent on Autopilot with mail is due, on Needs you and counted, as one that is off (contract v12)', JSON.stringify([ops.autopilot, ops.nudge]));
   const mark = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=10')).rows ?? []).find((t) => t.nudge === 'autopilot') ?? null, 20000);
   ok(mark?.role === 'user' && /^nudge — auto-nudge: /.test(mark.text), "the board nudges it itself, and the turn is marked nudge: 'autopilot'", JSON.stringify(mark));
+  ok(mark?.by?.kind === 'board', "and by {kind:'board'}: no person typed it (contract v28)", JSON.stringify(mark?.by ?? null));
   ok(typeof deskOf(await floor(), 'docs-team', 'ops').autopilot.last_at === 'string' && deskOf(await floor(), 'docs-team', 'ops').autopilot.sent === 1, 'its last_at and sent say so');
   g = await floor();
   ok(deskOf(g, 'docs-team', 'ops').nudge.due === true && g.needs.some((n) => n.type === 'nudge' && n.agent === 'ops'), 'and just after Autopilot nudged it, it is still due and on Needs you: only the operator\'s own nudge starts the quiet time', JSON.stringify(deskOf(g, 'docs-team', 'ops').nudge));
@@ -600,9 +649,16 @@ console.log('\n0.17.3: system lines and Nudge all (contract v12)');
   ok(g.channels.every((c) => Number.isInteger(c.nudge_all)) && g.meetings.every((m) => Array.isArray(m.nudge_all)) && g.channels.flatMap((c) => c.desks).every((d) => typeof d.nudge?.in_all === 'boolean' && d.nudge.in_all === d.nudge.due),
     'every floor carries nudge_all, every meeting its list, every desk in_all (the same as due)');
   const ctx = [];
+  const unsigned = [];
+  let read = 0;
   for (const c of g.channels) for (const d of c.desks) {
-    for (const t of (await call('GET', `/api/floor/turns?channel=${encodeURIComponent(c.channel)}&agent=${encodeURIComponent(d.agent)}&limit=200`)).rows ?? []) if (t.role === 'context') ctx.push(t);
+    for (const t of (await call('GET', `/api/floor/turns?channel=${encodeURIComponent(c.channel)}&agent=${encodeURIComponent(d.agent)}&limit=200`)).rows ?? []) {
+      read++;
+      if (t.role === 'context') ctx.push(t);
+      if (!byFits(t, c.channel, d.agent)) unsigned.push([c.channel, d.agent, t.id, t.role, t.by ?? null]);
+    }
   }
+  ok(read > 0 && unsigned.length === 0, `every turn the board holds by now, of every agent (${read}), says who wrote it, of the kind its role and marks say (by, contract v28)`, JSON.stringify(unsigned.slice(0, 3)));
   ok(ctx.length > 0, 'the fixture: the board holds context turns (meeting notices, host lines)', String(ctx.length));
   ok(ctx.every((t) => has(t.system, ['label', 'status', 'summary', 'body', 'note', 'file', 'usage', 'line']) && t.system.line && !/<\/?[A-Za-z][\w-]*>/.test(t.system.line)),
     'every context turn carries system, with a line that holds no tag', JSON.stringify(ctx.filter((t) => !t.system?.line || /</.test(t.system.line)).slice(0, 2)));
@@ -777,6 +833,7 @@ console.log('\nrenamed ids (0.18.4, board v26)');
     return sameTurns();
   }, 5000);
   ok(sameTurns(), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
+  ok(t2.rows?.some((x) => x.by?.kind === 'agent') && t2.rows.every((x) => byFits(x, 'docs-hub', 'ops-lead')), "and asked by the old ids, each line says who wrote it as it does by the new ones", JSON.stringify(t2.rows?.find((x) => !byFits(x, 'docs-hub', 'ops-lead')) ?? null));
   await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
 }
 

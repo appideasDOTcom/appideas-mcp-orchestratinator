@@ -1,6 +1,8 @@
 // Who a message says it is from, by who reads it: `from` and `text` on every
 // path a phone reads, for an owner and two guests, on this tree or on any
-// released version. Real servers, signed relay requests, turns filed the way
+// released version; and since 0.20.9 `by`, who wrote it, said outright
+// (OR-162): the sender's own copy and the send are `you: true` under the
+// sender's name, the copy with the typed words in `by.words`. Real servers, signed relay requests, turns filed the way
 // a host files them. No Claude Code, no tokens, nothing on a screen.
 //
 //   . scripts/node-floor.sh
@@ -148,12 +150,17 @@ async function measure(ref, port) {
       const line = name && kind === 'message' && since(ref, 'v0.19.11') ? `From ${name}:\n\n` : '';
       check(`${who}, ${kind}: from [conversation, room row, room sends]`, [c.from ?? null, row.from ?? null, send.from ?? null], [name, name, p ? p.name : null]);
       check(`${who}, ${kind}: text [conversation, room row]`, [c.text, row.text], [typed, line + typed]);
+      // The sender reads its own: a person, by the name the board knows the
+      // sender by (the owner's, from his app's hello, at the keyboard and at
+      // his own agent too), and `you`.
+      if (since(ref, 'v0.20.9')) { const own = { kind: 'person', name: p ? p.name : 'Chris', you: true }; check(`${who}, ${kind}: by [conversation, room row, room sends]`, [c.by ?? null, row.by ?? null, send.by ?? null], [kind === 'nudge' ? own : { ...own, words: typed }, kind === 'nudge' ? own : { ...own, words: typed }, own]); }
     }
     // Everybody else reads the line in a conversation too (0.19.11).
     await post('/api/floor/chat', { channel: CH, agent: 'odevm1', text: 'for others' }, sign(Sam)); await deliver();
     for (const [nm, p] of [['the owner', Chris], ['Pat', Pat]]) {
       const c = await conv('odevm1', p);
       check(`Sam's message to the owner's agent, read by ${nm}: [from, text]`, [c.from, c.text], ['Sam', `${since(ref, 'v0.19.11') ? 'From Sam:\n\n' : ''}for others`]);
+      if (since(ref, 'v0.20.9')) check(`Sam's message to the owner's agent, read by ${nm}: by`, c.by ?? null, { kind: 'person', name: 'Sam', you: false, words: 'for others' });
     }
   } catch (e) {
     red++;
