@@ -796,6 +796,23 @@ merges were read back. What did that:
 - **The Lead's own session can stand still for hours** (10:48 p.m. to 5:23
   a.m.; cause not known). Nothing was lost because every lane had its next
   step and the run slot's order in writing.
+- **A small control beside a big one is pressed off its centre before his
+  look.** Cancel's centre passed on a simulator; costmo's thumb landed on
+  Send, 8 pt under it, and the file went (OR-261). Single presses at the
+  edges, read from the accessibility tree, gave the cause in twenty minutes
+  where reading the code had given a wrong one. From his "Fix it now" to
+  his second look was an hour: the designer's rule, a row and five mutants,
+  the gate, both platforms pressed, the build on his iPhone.
+- **After a look he calls a pass, the records are still read.** The relay
+  showed three uploads where one press was asked for. The requests' sizes
+  and addresses (the service) and the code (no timer, no retry by itself)
+  settled it as three tries by hand, with no question to him.
+- **A card's own Work steps are read against the lane's records before the
+  sitting, not at the close.** OR-151 named the standing mutant lists and
+  the live tier; neither had run, and a list held two entries the round had
+  made stale. Asked at the close, they cost 50 minutes after his last look.
+- **Read git before building a commit dialog.** He had already committed
+  every lane's notes, and the dialog was not needed.
 
 ## The day it ships
 
