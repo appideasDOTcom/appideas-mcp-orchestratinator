@@ -337,6 +337,63 @@ the routes, fields and codes a phone relies on.
     request (service-dev, msg 5841): a slow uplink fails on time, not size.
   - Rows: `test:floor`, and check.sh's "attachments, model and effort,
     sessions, saved prompts" (144 rows in all).
+- **Who wrote a line is said by the board** (OR-162, 0.20.9; contract
+  `board.mobile` v28, "who wrote a line"; `byOf` in `src/floor.js`). A turn
+  has not always carried `from`, and with none the phone worked out the
+  writer itself (`writer.ts`, from `mine`, `hosted.operator` and `owner`).
+  That was right on today's rows and would have broken, on phones already
+  shipped, at the next change to a row's shape. So every turn on every
+  route that serves one carries `by`: `{kind: 'person', name, you}`,
+  `{kind: 'agent', agent, floor}` or `{kind: 'board'}`.
+  - **A person's message has `by.words`**: what was typed, with no "From"
+    line, no "Attached by" list and no file names, `''` for files alone; a
+    bell has none. The phone's developer asked for it so that no reader
+    cuts a name out of `text` by a pattern again. It is inside `by` and
+    never the turn's own `words`: shipped phones read that one in place of
+    `text` on a turn with files, so it stays on those turns alone.
+  - **A room's `sends[]` carry `by` too** (`sendBy`): a person's, with no
+    words, named by the kept `from_name` or else the owner's kept name.
+    `sends[].from` did not move. A send typed at the keyboard is the
+    asker's own for the owner's askers, and for a guest of the owner's
+    name, so that a send never disagrees with its copies. The `send` in
+    the answer to POST `/api/floor/meeting/send` carries the same `by`.
+  - **`agent` and `floor` are in `by` only when the writer is not the
+    row's own agent** (another agent's send_file, the `from_agent` rows,
+    by today's ids). Such a row has `by.words` too, what stood above its
+    list of files: the board's own "A file: <name> (<size>)." and the
+    agent's note. The phone's developer asked for it so that its cut of
+    the "From" line runs against an older board only. The row's own agent is `{kind: 'agent'}` alone: its
+    ids on every row made a page of turns 23% larger as the board sends it
+    (twelve real pages of 100 rows; 6% with the kind alone), for what the
+    route or a meeting row's `agent` already says. A row and a
+    mutant hold that they do not come back.
+  - **`from`, `from_agent`, `from_floor`, `nudge`, `text` and `words` did
+    not move.** No `from` still means "its own operator typed it" to every
+    shipped phone and to the page (the room's own-copy rule is `!t.from`),
+    so `by` is beside them and nothing reads it in their place.
+  - **It is worked out as a turn is served and stored nowhere**, so it is
+    not one of the eight places a stored field crosses
+    (`turns-and-history.md`). `fromOf` sets it on every path, and the
+    call sites pass what it needs (`turnCtx`: the agent, `deskOperator`,
+    the owner's kept name, who asks), looked up once a desk. History's read
+    serves its rows without `fromOf`, and takes `by` from it alone.
+  - **`you` is the asker's, and `/api/floor` is built for who asks**
+    (`buildFloor`'s `asker`). By the name for a signed line, as
+    `answer_by.you` is; for an unsigned one by the operator the agent is
+    filed under, or the name. So the owner at the keyboard of a board with
+    no name for him still reads his own line as `you: true, name: null`.
+    A name is never `attributedText`'s stand-ins ("the board owner", "a
+    guest"): a line signed with one has `name: null`.
+  - **An agent with no operator row is the owner's here**, as
+    `profileHolders` reads it, where `mine` calls such a desk everybody's:
+    `mine` is about who may answer its prompts, `by` about who typed.
+  - **Not built, on purpose: the board keeps no typist.** A line typed in a
+    terminal or an editor, a line from before the agent changed operator,
+    and a guest's typed answer to a hook-raised question all read as the
+    agent's operator's, as they did on every phone before.
+  - Rows: `test:floor` ("who wrote a line", which stands alone for
+    `section-mutants.mjs`), `test:service` (six askers), check.sh,
+    `senders.mjs`, and `mutants-or-162-by.suite.json`.
 - **Before a field is called missing, the payload is read** (2026-12-02,
   the question-form restyle). The phone's agent asked for a description
   under each choice, reading the contract as having none. The board had

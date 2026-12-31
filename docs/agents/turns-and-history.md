@@ -96,6 +96,17 @@ projection drops simply arrives as `undefined` in the page. The floor suite
 catches the first, nothing catches the second — read the new field out of
 `/api/floor` before trusting anything drawn from it.
 
+**`by`, who wrote a turn, crosses none of them** (OR-162, 0.20.9). It is
+worked out as a turn is served (`byOf`, inside `fromOf` in `src/floor.js`)
+from what the turn already carries and from who asks, and it is stored
+nowhere: a stored copy would be one asker's answer served to the next. So a
+route that serves a turn without `fromOf` serves it without `by`, and that
+is the one place to look when it is missing. History's read is such a
+route, and asks `fromOf` for `by` alone: its rows are otherwise as the
+host read them, the "From <name>:" line in the text and no `from` beside
+it. The rule and what it leaves out are in `mobile-board.md`, "Who wrote a
+line is said by the board".
+
 ## History is read off the hosts, not the board
 
 **`turns` is a live tail, not an archive**: the newest 400 rows a desk

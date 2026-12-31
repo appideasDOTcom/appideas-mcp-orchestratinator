@@ -146,6 +146,11 @@ not at the base commit: only the total goes up by one (0.19.12, 20 to 21).
 When a line one mutant removed has become two, the new entry removes both,
 or it tests less than it did (0.19.9, the rename list's "host's events").
 A list is written as JSON by a script, never by hand, then validated.
+**It says a mutant's text is still there, not that its row still goes red.**
+When the behaviour moves to another line and the old line stays, the mutant
+applies, breaks nothing, and reads as kept. The phone's lists held three of
+those for five days (0.20.9, `rounds/0.20.9.md`); only running a list shows
+one, as "applied, row green".
 
 **Run `validate-mutants.mjs` on every kept list after a round, not only
 the one you wrote.** QA found one kept row that no longer applied (PR #57
@@ -797,6 +802,25 @@ while a fix is being shaped; the whole suite still runs once at the end.
 uses helpers from earlier ones). In 0.20.0 its four mutants were run from a
 cut-down copy of the suite holding the set-up and that block (116 rows,
 about 70 s); `run-mutants.mjs` on the whole suite is the other way.
+
+`mutants-or-162-by.suite.json` (OR-162, `by`: who wrote a turn) is one list
+for two suites. Its `floor` entries are all held by one section that stands
+alone, "who wrote a line", about 2 s a mutant; its `service` entries (a
+guest asking, a guest's agent, a room's sends by asker) need the whole of
+`test:service`, 30 s each:
+
+```bash
+node .claude/skills/mutate-in-a-copy/section-mutants.mjs "who wrote a line" \
+  .claude/skills/mutate-in-a-copy/mutants-or-162-by.suite.json
+node -e 'const l=require("./.claude/skills/mutate-in-a-copy/mutants-or-162-by.suite.json");
+  require("fs").writeFileSync(process.argv[1], JSON.stringify(l.filter((m) => m[1] === "service")))' "$TMPDIR/or-162-service.json"
+node .claude/skills/mutate-in-a-copy/run-mutants.mjs "$TMPDIR/or-162-service.json" --control-first
+```
+
+`section-mutants.mjs` takes the list's `floor` entries only, and
+`run-mutants.mjs` given the whole list would run each of those on all of
+`test:floor`, hence the cut. The phone's routes through the hop have their
+own list, `../mobile-scratch-board/mutants-or-162-by.contract.json`.
 
 **`version-mixes.sh [v<previous>]`** runs the previous release's own test:host,
 test:seats and test:update with this tree's host on its board, then its host on

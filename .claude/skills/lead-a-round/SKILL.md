@@ -758,6 +758,88 @@ merges were read back. What did that:
   side. The desktop measured 45 of 200 lost, tried the tunnel, still lost 28
   to 45, and only then was it core's two routes.
 
+## What 0.20.9 added (2026-12-30 and 12-31, the epic OR-206, fifteen cards, six agents, one night)
+
+- **A card that asks for a field on something a shipped phone reads**: ask
+  first what the field's ABSENCE means to the phones in the stores. OR-162
+  asked for `from` on every turn; no `from` already meant "the agent's own
+  operator typed it". The answer was a new field beside it.
+- **A lane's "done" for a shape is tried on a real board by the lane that
+  reads it** before the walk tree is called final. The phone's developer
+  found one missing piece that way, and it cost a second walk tree.
+- **The user-path checks run on the walk tree before costmo's commit**
+  (desktop-dev's way): when the commit is on GitHub it is compared with the
+  walk tree byte for byte, and if equal the readings stand and only the pin
+  moves. So the commit is one of his hands at the sitting, not a wait before
+  the checks.
+- **The sitting is rehearsed against the same scratch app, as a file.** The
+  phone's lane writes costmo's steps, does them once on a simulator exactly as
+  worded, and sends the file with a sha256; its foot says what the rehearsal
+  could not do (a camera scan, cellular). Two owners on the dev service: one
+  for the rehearsal, a fresh one for the sitting, so nothing left over shows
+  on his phone. The service wants the word 15 minutes before he sits down.
+- **A card whose "Done when" is "one pass, or deleted"** gets its run inside
+  a walk that is happening anyway (the rehearsal), not a rig of its own.
+- **Ask what a walk script's pass asserted.** `real-forget.yaml` ended "0
+  failed" having skipped its one result check on a wrong condition; its
+  author said so, and the counted pass was the next run.
+- **`test:host` is not started beside a phone build** (`rounds/0.20.9.md`):
+  two runs at load 100 to 380 each had two red waits, different rows.
+- **Every stamp from `date`, and results never written ahead of the clock.**
+  Tool calls are quick: stamps written from a feeling of time passed were 15
+  to 25 minutes late, three times in one hour.
+- **macOS sweeps `$TMPDIR` at night.** A build copy kept there lost the
+  files of 28 packages mid-round (desktop-dev, the 2:35 a.m. sweep). A copy
+  that must last a night is checked before it is used.
+- **Jira's tables drop a cell's leading "1."**: number looks in the text
+  around a table, not in its cells.
+- **The Lead's own session can stand still for hours** (10:48 p.m. to 5:23
+  a.m.; cause not known). Nothing was lost because every lane had its next
+  step and the run slot's order in writing.
+- **A small control beside a big one is pressed off its centre before his
+  look.** Cancel's centre passed on a simulator; costmo's thumb landed on
+  Send, 8 pt under it, and the file went (OR-261). Single presses at the
+  edges, read from the accessibility tree, gave the cause in twenty minutes
+  where reading the code had given a wrong one. From his "Fix it now" to
+  his second look was an hour: the designer's rule, a row and five mutants,
+  the gate, both platforms pressed, the build on his iPhone.
+- **After a look he calls a pass, the records are still read.** The relay
+  showed three uploads where one press was asked for. The requests' sizes
+  and addresses (the service) and the code (no timer, no retry by itself)
+  settled it as three tries by hand, with no question to him.
+- **A card's own Work steps are read against the lane's records before the
+  sitting, not at the close.** OR-151 named the standing mutant lists and
+  the live tier; neither had run, and a list held two entries the round had
+  made stale. Asked at the close, they cost 50 minutes after his last look.
+- **Read git before building a commit dialog.** He had already committed
+  every lane's notes, and the dialog was not needed. `room.mjs pushed
+  <folders>` reads every repo's head, GitHub's and what is uncommitted in one
+  call; the Lead typed that loop by hand all morning.
+- **The desktop's pin does not follow a notes commit before QA** (costmo,
+  2026-12-31: "I think the pin, save skills, re-pin cycle is not necessary
+  immediately before QA … we lose a lot of time on a 're-pin' that's going
+  to need to be re-done at least once more"). The Lead had it re-pinned for
+  two notes files, a commit of his in each repo, and was about to ask again.
+  A pin on an earlier commit with the same product code is right until the
+  commit that ships: check `git diff <pin> <head> -- src host plugin scripts
+  package.json package-lock.json` is empty, say so, and re-pin once, at the
+  end of QA's round.
+- **A log line's stamp is made by the command that writes it**:
+  `echo "- $(date '+%-I:%M %p'): …" >> <plan>`. Reading `date` first and
+  typing the time into the next command was still wrong by one to nine
+  minutes, again and again in one morning, for the Lead and for a lane.
+- **A fix from his look goes back to him the same way, in one dialog.** The
+  tunnel, the test desktop on the same owner and the fixed build come back
+  on the Lead's word (about two minutes). Then one question holds every
+  step and an option for each end he can meet, "I see my own teams" among
+  them, since the phone may have been paired back to his computers. On his
+  answer the service and the desktop read their records before "end".
+- **A lane's standing mutant lists are asked about in the first hour.** The
+  phone's 401 had not run for five days; three had gone weak when the line
+  they guarded moved, and no check said so (a check that the mutant's text
+  is still there does not say its row still goes red). Two idle lanes traced
+  the three in twelve minutes, one from a copy by patch.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

@@ -296,3 +296,8 @@ he had marked DROP on 12-21 and the won't-do list).
   each open card is in exactly one, before the list goes to anybody.
 - Read a card's number from Jira before writing it in code, a test's name or a
   patch. Numbers guessed as "the next two" were two other cards (0.20.7).
+- A card moved to Defer leaves its epic in a second call: `editJiraIssue`
+  with `fields: [{"name": "Parent", "value": null}]`. The move alone keeps
+  the parent, and the epic then never closes (0.20.9: OR-257 to 259).
+- `listJiraIssueComments` with `orderBy: "-created"` and `maxResults: 1`
+  reads a card's newest comment without the card.

@@ -911,6 +911,9 @@ try {
       await fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mine.room.id, text: 'typed before any hello' }) });
       const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: p ? hdr(p) : {} }))).body?.sends?.filter((x) => x.text === 'typed before any hello').map((x) => x.from);
       eq([await froms(guest()), await froms(owner()), await froms()], [['the board owner'], [null], [null]], 'a guest reads the owner\'s keyboard message to a room as "the board owner"\'s while the board has no name for him; the owner, relayed or at the keyboard, reads no sender: it is his own');
+      // `by` on the send (OR-162) never carries those words as a name.
+      const bys = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: p ? hdr(p) : {} }))).body?.sends?.filter((x) => x.text === 'typed before any hello').map((x) => x.by);
+      eq([await bys(guest()), await bys(owner()), await bys()], [[{ kind: 'person', name: null, you: false }], [{ kind: 'person', name: null, you: true }], [{ kind: 'person', name: null, you: true }]], 'and its `by` says a person the board has no name for, never "the board owner" as a name: not the guest, and the owner\'s own on his phone and at the keyboard');
     }
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
@@ -1602,11 +1605,18 @@ try {
       eq(await seen('odev', guest({ op: 'op_pat', name: 'Pat' })), lined, 'and another guest');
       eq(await seen('odev', guest({ op: 'op_g2', name: 'Chris' })), lined, 'a guest with the owner\'s name reads Gail\'s with the line');
       eq(await seen('odev', guest({ op: 'op_g3', name: 'Gail' })), own, 'and a second Gail reads the first one\'s as her own: the name is all that tells them apart');
+      // Who wrote a line, said outright beside `from` (OR-162, `by`), by who
+      // asks. One turn is the asker's own (`you`) to one reader and somebody
+      // else's, by name, to the next; six askers, in this order.
+      const askers = [null, owner(), guest(), guest({ op: 'op_pat', name: 'Pat' }), guest({ op: 'op_g2', name: 'Chris' }), guest({ op: 'op_g3', name: 'Gail' })];
+      const whose = (by) => (by?.kind === 'person' ? `${by.name}${by.you ? ', you' : ''}` : JSON.stringify(by ?? null));
+      const chrisIs = ['Chris, you', 'Chris, you', 'Chris', 'Chris', 'Chris, you', 'Chris'];
+      const gailIs = ['Gail', 'Gail', 'Gail, you', 'Gail', 'Gail', 'Gail, you'];
       // A room of two operators' desks (QA's v3): who each send is from, by asker.
       {
         const rid = (await json(await fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agents: ['odev', 'gdev'] }) }))).body?.room?.id;
         const say = (text, p) => fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ id: rid, text }) }).then(json);
-        const own = await say('gail room', guest()); const typed = await say('owner room'); await say('owner phone', owner());
+        const own = await say('gail room', guest()); const typed = await say('owner room'); const phoned = await say('owner phone', owner());
         const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: p ? hdr(p) : {} }))).body?.sends?.map((x) => [x.text, x.from]);
         const toGuest = [['gail room', 'Gail'], ['owner room', 'Chris'], ['owner phone', 'Chris']];
         const toOwner = [['gail room', 'Gail'], ['owner room', null], ['owner phone', 'Chris']];
@@ -1614,6 +1624,41 @@ try {
         eq(await froms(guest({ op: 'op_pat', name: 'Pat' })), toGuest, 'and so does a second guest');
         eq([await froms(owner()), await froms()], [toOwner, toOwner], 'the owner, on his phone and at the keyboard, still reads no sender on what he typed: his own');
         eq([own.body?.send?.from, typed.body?.send?.from ?? null], ['Gail', null], 'and a send\'s own answer is its sender\'s, as before');
+        // The answer's send says who sent it (`by`), as sends[] will for that
+        // asker: a guest's own under her name, the owner's own under his.
+        eq([own.body?.send?.by, typed.body?.send?.by, phoned.body?.send?.by],
+          [{ kind: 'person', name: 'Gail', you: true }, { kind: 'person', name: 'Chris', you: true }, { kind: 'person', name: 'Chris', you: true }],
+          'the answer to POST /api/floor/meeting/send carries by on its send: the guest\'s own by her name, the owner\'s at the keyboard by the name the board has for him, and his phone\'s by its own');
+        // Each copy says who wrote it (`by`): the three room messages, taken
+        // by each agent's host and filed as the turn its transcript records.
+        // A copy at the sender's own agent is unsigned and one at the other
+        // operator's is signed, and both name the one writer, to every asker.
+        {
+          for (const [host, agent, session, hp] of [['h-own', 'odev', 's-odev', null], ['op_g~mac', 'gdev', 's-gdev', guest()]]) {
+            for (const w of (await work(host, hp)).filter((x) => x.kind === 'chat' && x.agent === agent && !x.payload?.notice)) await filed(agent, host, session, w.payload.text, hp);
+          }
+          const copies = async (hp) => {
+            const t = (await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: hp ? hdr(hp) : {} }))).body;
+            return (t?.sends ?? []).map((x) => [x.text, ...['odev', 'gdev'].map((a) => whose(t.rows.find((r) => r.send === x.id && r.agent === a)?.by))]);
+          };
+          const read = []; for (const a of askers) read.push(await copies(a));
+          const each = (who) => [['gail room', who[0], who[0]], ['owner room', who[1], who[1]], ['owner phone', who[1], who[1]]];
+          eq(read, askers.map((_, i) => each([gailIs[i], chrisIs[i]])), 'on /api/floor/meeting/turns each copy of a room message says who wrote it, the same at both operators\' agents: Gail\'s is hers to Gail and to a second Gail, the owner\'s is his at the keyboard, on his phone and to a guest of his name, and to everyone else each is the other, by name');
+          // The send itself says it too (sends[].by), with no words of its
+          // own, and agrees with its copies for every asker. `from` beside
+          // it is what it was (toOwner, toGuest above).
+          const sent = async (hp) => ((await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: hp ? hdr(hp) : {} }))).body?.sends ?? []).map((x) => [x.text, whose(x.by), Object.keys(x.by ?? {}).join()]);
+          const sread = []; for (const a of askers) sread.push(await sent(a));
+          eq(sread, askers.map((_, i) => [['gail room', gailIs[i], 'kind,name,you'], ['owner room', chrisIs[i], 'kind,name,you'], ['owner phone', chrisIs[i], 'kind,name,you']]),
+            'and each send in sends[] says who sent it, as its copies do: Gail\'s by her kept name; the owner\'s typed at the keyboard, which keeps no name, by the name the board has for him, his own at the keyboard and on his phone and to a guest of his name, the owner\'s to every other guest; the one from his phone by its kept name');
+          eq([await froms(guest()), await froms()], [toGuest, toOwner], 'with `from` on each send still what it was, to a guest and to the owner');
+          // What each person typed, inside `by` on each copy: the room
+          // message's words, at the sender's own agent and at the other's.
+          const typedIn = (await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: hdr(guest()) }))).body;
+          eq((typedIn?.sends ?? []).map((x) => ['odev', 'gdev'].map((a) => typedIn.rows.find((r) => r.send === x.id && r.agent === a)?.by?.words ?? null)), [['gail room', 'gail room'], ['owner room', 'owner room'], ['owner phone', 'owner phone']], 'and each copy carries the words that were typed in by.words, with no "From" line, at both agents');
+          const previews = []; for (const a of askers) previews.push(whose((await (await fetch(`${B}/api/floor`, { headers: a ? hdr(a) : {} })).json()).meetings?.find((m) => m.id === rid)?.preview?.by));
+          eq(previews, chrisIs, 'and the meeting\'s preview on /api/floor, the owner\'s last message, says it for each asker too');
+        }
         await work('h-own'); await work('op_g~mac', guest());
         await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: rid, final: true }) });
         await work('h-own'); await work('op_g~mac', guest());
@@ -1627,6 +1672,86 @@ try {
       eq(await last(), chrisOwn, 'and at the keyboard, by the name his app\'s hello gave');
       eq(await last(guest()), [['Chris', fromChris, 'From Chris:\n\nfor you\n\n`o.png`', ['o.png']]], 'Gail reads it with his line and his file named');
       eq(await last(guest({ op: 'op_g2', name: 'Chris' })), chrisOwn, 'and a guest with the owner\'s name reads it as their own');
+      // And on a desk's own routes: one turn, filed as its host files it,
+      // read by each asker on /api/floor/turns and as the desk's last turn on
+      // /api/floor. Each reads its own answer: one asker's `you` is never
+      // served to the next.
+      {
+        const rowsFor = async (agent, a) => (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=${agent}&limit=50`, { headers: a ? hdr(a) : {} })).json()).rows;
+        const deskFor = async (agent, a) => (await (await fetch(`${B}/api/floor`, { headers: a ? hdr(a) : {} })).json()).channels.find((c) => c.channel === 'open-floor')?.desks.find((d) => d.agent === agent);
+        // Filed as the agent's own computer files it: the guest's host for the guest's agent.
+        const fileAt = (agent, text) => { const [host, session, hp] = agent === 'gdev' ? ['op_g~mac', 's-gdev', guest()] : ['h-own', 's-odev', null]; return filed(agent, host, session, text, hp); };
+        const readBy = async (agent, text, say = (t) => whose(t?.by)) => {
+          await fileAt(agent, text);
+          const id = (await rowsFor(agent)).at(-1).id;
+          const out = { turns: [], last: [] };
+          for (const a of askers) {
+            out.turns.push(say((await rowsFor(agent, a)).find((r) => r.id === id)));
+            const t = (await deskFor(agent, a))?.last_turn;
+            out.last.push(t?.id === id ? say(t) : 'not the last turn');
+          }
+          return out;
+        };
+        const both = (x) => ({ turns: x, last: x });
+        // The bell another operator pressed, as the board words it for the agent (bellFromText).
+        const bellFrom = (name) => `nudge — from ${name}, who rang your bell on the board: poll your board messages and list your open tasks, then act on what is yours.`;
+        eq(await readBy('odev', 'typed at the owner\'s agent'), both(chrisIs), 'a line with no sender at the owner\'s agent is the owner\'s, by the name his app\'s hello gave: his own at the keyboard and on his phone, and to a guest of his name (one person on a second computer); Chris\'s to Gail, to Pat and to a second Gail');
+        eq(await readBy('odev', 'From Gail:\n\nto the owner\'s agent'), both(gailIs), 'a guest\'s message there is Gail\'s: her own to her, and to a second Gail, by the name; Gail\'s to the owner and to everyone else');
+        eq(await readBy('gdev', 'typed at the guest\'s agent'), both(gailIs), 'a line with no sender at the guest\'s agent is that guest\'s, never the owner\'s: Gail\'s own to her, Gail\'s to the owner at the keyboard and on his phone');
+        eq(await readBy('gdev', 'From Chris:\n\nto the guest\'s agent'), both(chrisIs), 'the owner\'s message there is his: his own to him, Chris\'s to Gail');
+        eq(await readBy('gdev', 'nudge'), both(gailIs), 'a bell pressed by the agent\'s own operator is that operator\'s');
+        eq(await readBy('gdev', bellFrom('Chris')), both(chrisIs), 'and one the owner pressed there is the owner\'s');
+        eq(await readBy('odev', 'Attached by the operator:\n- /u/3/own.png'), both(chrisIs), 'files alone, with no sender, are the agent\'s operator\'s');
+        eq(await readBy('gdev', 'From Chris:\n\nAttached by Chris:\n- /u/3/o2.png'), both(chrisIs), 'and another operator\'s files alone are theirs');
+        // `by` is beside `from` and never fills it in (QA's finding 1 on
+        // 0.20.9). Every shipped phone reads a turn with no `from` as its
+        // agent's own operator's and draws one that has it under that name,
+        // so a `from` put on a line typed with none draws the owner's own
+        // words on his phone as somebody else's. To every asker alike.
+        {
+          const sender = (t) => (t ? ('from' in t ? t.from : 'no from') : 'no row');
+          const none = both(askers.map(() => 'no from'));
+          eq(await readBy('odev', 'typed at the owner\'s agent, once more', sender), none, 'a line with no sender at the owner\'s agent is served with no from, to all six askers, in its turns and as the desk\'s last turn');
+          eq(await readBy('gdev', 'typed at the guest\'s agent, once more', sender), none, 'and so is one at the guest\'s agent');
+          eq(await readBy('odev', 'Attached by the operator:\n- /u/3/own3.png', sender), none, 'and files alone');
+          eq(await readBy('gdev', 'nudge', sender), none, 'and a bell the agent\'s own operator pressed');
+          eq(await readBy('odev', 'From Gail:\n\nsigned, once more', sender), both(askers.map(() => 'Gail')), 'a signed line keeps the name it was typed with, to its writer too');
+        }
+        // And each listener of a stream reads its own answer (QA's finding
+        // 2): a stream is one asker's connection, so a turn it carries says
+        // `you` for who holds that connection. Six at once on one desk.
+        {
+          const listen = async (agent, a) => {
+            const ctl = new AbortController();
+            const r = await fetch(`${B}/api/floor/stream?channel=open-floor&agent=${agent}`, { headers: a ? hdr(a) : {}, signal: ctl.signal });
+            const l = { status: r.status, turns: [], close: () => ctl.abort() };
+            (async () => {
+              const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+              try {
+                for (;;) {
+                  const { value, done } = await rd.read(); if (done) break;
+                  buf += dec.decode(value, { stream: true });
+                  for (let i; (i = buf.indexOf('\n\n')) >= 0;) { const d = buf.slice(0, i).split('\n').find((x) => x.startsWith('data: ')); buf = buf.slice(i + 2); const ev = d ? JSON.parse(d.slice(6)) : null; if (ev?.type === 'turn' && ev.turn) l.turns.push(ev.turn); }
+                }
+              } catch { /* closed */ }
+            })();
+            return l;
+          };
+          const streamed = async (agent, text, mark) => {
+            const ls = [];
+            for (const a of askers) ls.push(await listen(agent, a));
+            await fileAt(agent, text);
+            const got = (l) => l.turns.find((t) => String(t.text ?? '').includes(mark));
+            for (let i = 0; i < 100 && !ls.every(got); i++) await sleep(50);
+            const out = ls.map((l) => (l.status === 200 ? (got(l) ? whose(got(l).by) : 'no turn came') : `status ${l.status}`));
+            for (const l of ls) l.close();
+            return out;
+          };
+          eq(await streamed('gdev', 'typed at the guest\'s agent, live', 'agent, live'), gailIs, 'on /api/floor/stream a line with no sender at the guest\'s agent reaches six listeners as each one\'s own answer: Gail\'s own to her and to a second Gail, Gail\'s to the owner at the keyboard and on his phone');
+          eq(await streamed('odev', 'typed at the owner\'s agent, live', 'agent, live'), chrisIs, 'and one at the owner\'s agent: his own at the keyboard, on his phone and to a guest of his name, Chris\'s to Gail and to Pat');
+          eq(await streamed('gdev', 'From Chris:\n\nto the guest\'s agent, live', 'agent, live'), chrisIs, 'and a signed one by its name');
+        }
+      }
     }
   }
 

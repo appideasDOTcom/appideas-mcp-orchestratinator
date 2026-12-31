@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 216 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 267 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -27,6 +27,11 @@ seeded are in the header of `board.mjs`.
   take must name the folder as listed). Set `TMPDIR` to
   `getconf DARWIN_USER_TEMP_DIR` in an agent shell first.
 - Ports in use say so and stop; pass `--port`.
+- **The phone's live tier runs against it.** At a release core brings the
+  board up fresh (`board.sh up`, about 10 s), gives the phone's developer the
+  hop's address and the key, and the phone repo's `npm run test:live` runs
+  through the hop (0.20.9: 16 of 16 in under two minutes). `board.sh down`
+  when it says it is done: the gate's page checks need both ports.
 
 The contract it serves is `board.mobile` on the appideas-mcp-orchestratinator
 channel. A route or field the contract lists is checked on this board before
@@ -49,7 +54,7 @@ moves with the board. A field removed or renamed reads red here.
 believed.** In 0.18.4 mobile-dev read the code and said a room left open
 across an id rename would still send. Running the calls on this board
 showed the board refused them `not_in_meeting`, and its Remove answered ok
-and removed nobody. The section "renamed ids" (216 rows in all) now holds
+and removed nobody. The section "renamed ids" (267 rows in all) now holds
 `renamed[]`'s shape and every old id a phone may hold: a query, a chat, and
 a meeting named by its id alone (`to`, the lead, Remove). Renaming here is
 the board view's own route through the hop
@@ -377,7 +382,8 @@ seeded this way, 2026-12-01):
 
 `from` and `text` for a message and a nudge, typed at an agent's desk and
 sent in a room, by an owner and two guests, as each sender's own phone reads
-them; on this tree or on released versions. Real servers, no Claude Code, a
+them, and since 0.20.9 `by` (who wrote it, OR-162: the sender's own copy is
+`you: true` under the sender's name); on this tree or on released versions. Real servers, no Claude Code, a
 few seconds for four versions side by side:
 
 ```bash
@@ -393,6 +399,29 @@ the rule read from code was right and the phone still drew it wrong
 in a copy both ways: the sender's own copy keeping its line, and a nudge
 losing its `from`. A guest's second nudge of one agent inside two minutes is
 refused (`nudge_quiet`), so a script gives each path its own agent.
+
+**`by` on every route a phone reads** (OR-162, contract v28) is held by
+`check.sh`: a desk's last turn, a meeting's turns and its preview, a
+conversation, the stream, the bell's turn, Autopilot's, the host's line for
+an ended Claude Code, and every turn the board holds by the "system lines"
+section, each of the kind its role and marks say (`byFits`, which also
+holds a person's message to `by.words` with no "From" line and no files'
+list in it, a bell, the row's own agent's line and the board's to none, and the
+row's own agent to `{kind: 'agent'}` with no id and no floor: its ids on
+every row made a page of turns 23% larger, and the mutant that puts them
+back is in the list). And a room's `sends[]`, the `send` in a send's own
+answer, a second session's rows, and turns asked for by old ids after a
+rename. Its mutants are
+`mutants-or-162-by.contract.json`, each red on a row that names it beside
+a green control. This board has no floor wake, no error turn, no guest and
+no send_file, so those mutants are in `test:floor`'s and `test:service`'s
+list instead (`mutate-in-a-copy/mutants-or-162-by.suite.json`):
+
+```bash
+export TMPDIR=<a scratch folder of your own>
+.claude/skills/mobile-scratch-board/run-contract-mutants.sh \
+  .claude/skills/mobile-scratch-board/mutants-or-162-by.contract.json <a free port>
+```
 
 A row in a suite that polls an agent's mail to prove "it was never handed
 that" passes `since: 99999999` (the board then reads from its own record of
