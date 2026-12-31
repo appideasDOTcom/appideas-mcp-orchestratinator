@@ -919,6 +919,10 @@ environment, since the command line does not name it:
 DB_PATH is `./data/floor-<pid>.db` from days before is another session's
 suite; leave it and pick other ports.
 
+**A new check is added to `ALL` in `run-release-pages.sh` and to one list of
+`run-release-pages-three.sh` the day it is written** (0.20.8: `check-meeting-add`
+was in neither, and the gate ran without it).
+
 **The release's page checks are one command**: `run-release-pages.sh`
 (all nine, or the ones named), in a copy outside the repo, one at a time,
 a verdict line each. At PR #57's release run, 185b4a5: eight PASS (backdrop

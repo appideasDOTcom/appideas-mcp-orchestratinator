@@ -10,7 +10,7 @@
 //
 // Only the checks that start their own board from a folder: reading, rebuilt,
 // rebuilt-begun, rebuilt-windows, update. The others want a board and a seed
-// that a run-check-*.sh starts, and have not been tried here.
+// that a run-check-<name>.sh starts: check-pages.mjs, beside this file.
 //
 // --against  runs the other version in turn with this one, each with its own
 //            copy of the check, so a slow minute falls on both.

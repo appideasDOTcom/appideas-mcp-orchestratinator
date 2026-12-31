@@ -718,6 +718,46 @@ merges were read back. What did that:
   would meet.** A rare one is left out in one line (costmo's ruling, under
   "When costmo hands you an epic").
 
+## What 0.20.8 added (2026-12-30, the epic OR-207, eleven cards, five agents, one day)
+
+- **"The end, in this order" is read again at the gate, from this file.**
+  After a context reset the Lead worked from its own summary's list, called
+  the round ready, and had skipped step 4's version mixes and saved-files and
+  the real Claude Code probes. costmo's "is anything not saved?" found it.
+  A summary's list is not the checklist.
+- **A new page check goes into `run-release-pages.sh` and
+  `run-release-pages-three.sh` the day it is written.** `check-meeting-add`
+  was not in either, so the gate ran 59 checks without the round's own new
+  one. Ask each lane that hands in a check: "is it in the release list?"
+- **A reader's kept walk is run under load before the gate, not after
+  "ready".** service-developer-2's walk, five side by side, showed a race in
+  Add a desk… that no suite and no single walk had (1 run in 4). The fix was
+  one condition, but it moved the commit, the pin and four user-path checks.
+- **The author answers "why is this condition here"** before anyone changes
+  it. mobile-dev knew in one message that `&& !d.hosted` had no reason, and
+  sent the patch, the row and the mutant.
+- **Two proofs of a race**: the row that is red without the fix, and the
+  walk with the stall forced (the reader held room B's floor reads 7 s): 2
+  of 2 wrong before, 0 of 3 after.
+- **`ps` for `ngrok` at "ready" and at the close.** The dev service's tunnel
+  had been up for 29 days and nearly doubled costmo's ngrok bill. It is the
+  service lane's, up only for a walk (`walk.sh tunnel on` / `off` in the
+  service repo). `appideas.ngrok.dev` is costmo's own: never touched.
+- **`send_file`'s words go in `note`.** Passed as `body` they are dropped
+  with no error, and the file arrives alone.
+- **Jira's tools here cannot attach a file.** A card's "picture for costmo"
+  is kept in `docs/.private/<round>-shots/` and its path put in the comment.
+- **The results for the PRs are a file**, `docs/.private/<epic>-pr-results.md`:
+  costmo opens every PR, so the Lead cannot put them there.
+- **Several lanes waiting for the slot get one message with the order.**
+- **A card's comment names a commit that may not be the last.** When a fix
+  lands after it, add a comment with the new sha and what ran on it; do not
+  edit the old one.
+- **OR-15's shape, for the next "cure it in the tunnel" card**: measure
+  whether the far side loses the answer before building a cure on the near
+  side. The desktop measured 45 of 200 lost, tried the tunnel, still lost 28
+  to 45, and only then was it core's two routes.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

@@ -1019,8 +1019,21 @@ A red is run again alone, and its cause read, before it is reported.
 
 - An uncommitted core diff is checked from a scratch clone at its base:
   `check-core-lanes.mjs <base> --patch <diff> --no-probe` (6.5 min), then the
-  `run-check-*.sh` pages in Git Bash, four side by side with a PORT and a CDP
-  each (2.5 min, check-meeting the longest). Run `check-addons-win-adapt.mjs`
-  from another copy: it refuses the tree it lives in.
+  pages, `check-pages.mjs <base> <name>,<name> --patch <diff>`: every check
+  with a `run-check-<name>.sh`, four side by side (2.5 min, check-meeting the
+  longest). It makes its own tree; by hand, `check-addons-win-adapt.mjs` is run
+  from another copy, since it refuses the tree it lives in.
+- Read which seed a check runs on before saying what its green covers.
+  check-meeting-shared runs on `seed-select.mjs` and sends no file;
+  check-attach-meeting is the one that sends files through `seed-meeting.mjs`,
+  and of the four run on that seed the one that was red (2 rows) while its
+  import of `host/uploads.js` was refused.
+- A round's late diff: `check-core.mjs <base> --only floor --keep --patch <diff>`
+  in the background (6.5 min) with the page checks beside it: neither upset the
+  other, twice. A file can arrive without the words sent with it: ask
+  the Lead what to run, and start nothing until told.
+- **Chrome on Windows saves nothing into a folder named with a `/` in it**, and
+  says nothing. A path a check hands to Chrome is made with `join`: five save
+  rows of check-addons were red here for `${tmpdir()}/…`, and the product was right.
 - `windows/upload-refusal.mjs`: how a refused upload ends, on a raw socket.
   Node's http client gave two false readings of it (its first lines).
