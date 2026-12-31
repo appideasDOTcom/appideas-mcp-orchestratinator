@@ -815,11 +815,15 @@ merges were read back. What did that:
   every lane's notes, and the dialog was not needed. `room.mjs pushed
   <folders>` reads every repo's head, GitHub's and what is uncommitted in one
   call; the Lead typed that loop by hand all morning.
-- **The Lead's own notes go into core before the desktop's last pin.** Two
-  notes files written after the pin moved core's head, and the pin had to
-  follow it: a re-pin without a rebuild, a pin check, and one more commit of
-  his in each repo. Write the record and this skill's section when the last
-  lane reports, then name the commit for the pin once.
+- **The desktop's pin does not follow a notes commit before QA** (costmo,
+  2026-12-31: "I think the pin, save skills, re-pin cycle is not necessary
+  immediately before QA … we lose a lot of time on a 're-pin' that's going
+  to need to be re-done at least once more"). The Lead had it re-pinned for
+  two notes files, a commit of his in each repo, and was about to ask again.
+  A pin on an earlier commit with the same product code is right until the
+  commit that ships: check `git diff <pin> <head> -- src host plugin scripts
+  package.json package-lock.json` is empty, say so, and re-pin once, at the
+  end of QA's round.
 - **A log line's stamp is made by the command that writes it**:
   `echo "- $(date '+%-I:%M %p'): …" >> <plan>`. Reading `date` first and
   typing the time into the next command was still wrong by one to nine
