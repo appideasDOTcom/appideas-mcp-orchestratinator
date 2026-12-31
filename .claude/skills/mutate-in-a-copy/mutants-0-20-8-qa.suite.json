@@ -1,0 +1,9 @@
+[
+  ["QA #113 Low 1: a file from a host refused on its declared length has its connection closed under it", "service", "src/floor.js", "      uploads.runOut(req);\n      settle(transfer,", "      res.set('connection', 'close');\n      settle(transfer,"],
+  ["QA #113 Low 1: a file from a host cut off at the cap has its connection closed under it", "service", "src/floor.js", "      if (r.status === 413) uploads.runOut(req);\n      settle(transfer,", "      if (r.status === 413) res.set('connection', 'close');\n      settle(transfer,"],
+  ["QA #113 Low 1: the agent is not told the size when its host's file is refused on its declared length", "service", "src/floor.js", "      settle(transfer, { sent: false, code: 'file', error: `The file is larger than ${Math.round(uploads.maxBytes / 1048576)} MB, the most one send can carry.` });\n      return res.status(413)", "      settle(transfer, { sent: false, code: 'file', error: 'too large' });\n      return res.status(413)"],
+  ["QA #113 Low 1: the agent is not told the size when its host's file is cut off at the cap", "service", "src/floor.js", "error: r.code === 'too_large' ? `The file is larger than", "error: r.code !== 'too_large' ? `The file is larger than"],
+  ["QA #113 Low 2: a sender that never stops is let run for an hour", "service", "src/uploads.js", "export const RUN_OUT_MS = 10_000;", "export const RUN_OUT_MS = 3_600_000;"],
+  ["QA #113 Low 2: a refused sender is ended after three seconds", "service", "src/uploads.js", "export const RUN_OUT_MS = 10_000;", "export const RUN_OUT_MS = 3_000;"],
+  ["QA #113 Low 2: a refused sender is never ended", "service", "src/uploads.js", "    const stop = setTimeout(() => req.destroy(), RUN_OUT_MS);", "    const stop = setTimeout(() => {}, RUN_OUT_MS);"]
+]

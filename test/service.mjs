@@ -1963,6 +1963,63 @@ try {
     eq(wrongHost.status, 404, 'bytes for an open transfer from a host the board did not ask are refused');
     await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: item4.payload.transfer, path: item4.payload.path, cwd: dir });
     eq([(await live).sent, (await live).name], [true, 'report.txt'], 'and the asked host still completes it with the real file');
+    // The board's own refusal of a file over the size (QA, PR #113 Low 1;
+    // OR-15). A host checks the size before it sends, so this is a host
+    // that did not, or a file that grew. Both ways it is found: on the
+    // declared length, and at the cap while it streams. The sender reads
+    // 413 with its connection not closed under what it is still writing,
+    // and the agent that asked is told why in words.
+    const tooBig = (transfer, headers) => new Promise((done) => {
+      let lost = null, answered = null, stopped = false;
+      const chunk = Buffer.alloc(1 << 20);
+      const stop = (v) => { if (stopped) return; stopped = true; req.destroy(); done(v); };
+      const req = httpRequest(`${B}/api/host/file?host_id=h-own&transfer=${transfer}&name=big.bin`, { method: 'POST', headers: { 'x-orchestratinator-key': KEY, 'content-type': 'application/octet-stream', ...headers } }, (res) => {
+        let b = '';
+        res.on('data', (c) => { b += c; });
+        answered = { status: res.statusCode, connection: res.headers.connection ?? null };
+        setTimeout(() => stop({ ...answered, code: (() => { try { return JSON.parse(b).code; } catch { return null; } })(), lost }), 600);
+      });
+      req.on('error', (e) => { lost ??= e.code ?? 'error'; if (!answered) stop({ status: 'no answer', lost }); });
+      req.on('close', () => { lost ??= 'closed'; });
+      const pump = () => { while (!stopped && !req.destroyed && req.write(chunk)); if (!stopped && !req.destroyed) req.once('drain', pump); };
+      pump();
+      setTimeout(() => stop({ status: 'no answer in 60 s', lost }), 60000).unref();
+    });
+    const CAP_MB = 100;
+    for (const [headers, how, n] of [[{ 'content-length': String(CAP_MB * 1048576 * 1000) }, 'on its declared length', 8], [{}, 'at the cap while it streams', 9]]) {
+      const big = call({ to: 'ofile', path: 'report.txt' }, n);
+      let it = null;
+      for (let i = 0; i < 40 && !it; i++) { it = (await work('h-own')).find((w) => w.kind === 'send_file'); if (!it) await sleep(100); }
+      eq(await tooBig(it.payload.transfer, headers), { status: 413, connection: 'keep-alive', code: 'too_large', lost: null },
+        `a file over the size from the asked host, found ${how}: 413, and its connection is not closed under what it is still sending`);
+      const told = await big;
+      eq([told.sent, told.code, told.error], [false, 'file', `The file is larger than ${CAP_MB} MB, the most one send can carry.`], 'and the agent that asked is told the size one send carries');
+      eq((await work('h-own')).filter((w) => w.kind === 'chat' && w.agent === 'ofile').length, 0, 'and nothing reaches the receiver');
+    }
+    // And a sender that never stops is ended (QA, PR #113 Low 2): what is
+    // left of a refused body runs out for ten seconds (RUN_OUT_MS in
+    // src/uploads.js) and no longer. Nothing read that before: an hour in
+    // its place left every suite green. Here and not in test/floor.mjs,
+    // whose board ends any request at 8 s (ORCH_REQUEST_MS). The number is
+    // written out, so a changed constant cannot move the row with it. The
+    // sender writes the whole time: a silent one is ended sooner, by Node's
+    // own keep-alive.
+    const RUN_OUT = 10000;
+    const ended = await new Promise((done) => {
+      let t0 = null, timer = null, said = false;
+      const say = (v) => { if (said) return; said = true; clearInterval(timer); req.destroy(); done(v); };
+      const req = httpRequest(`${B}/api/floor/upload?name=endless.bin`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/octet-stream', 'content-length': String(CAP_MB * 1048576 * 1000) } }, (res) => {
+        res.resume();
+        if (res.statusCode !== 413) return say(`answered ${res.statusCode}`);
+        t0 = Date.now();
+        setTimeout(() => say('still open'), RUN_OUT + 8000).unref();
+      });
+      const gone = () => say(t0 == null ? 'no answer' : Date.now() - t0);
+      req.on('error', gone);
+      req.on('close', gone);
+      timer = setInterval(() => { if (!req.destroyed) req.write(Buffer.alloc(65536)); }, 20);
+    });
+    assert(typeof ended === 'number' && ended >= RUN_OUT - 1500 && ended <= RUN_OUT + 8000, 'a sender that never stops is ended when the run-out is over, about ten seconds after its 413', JSON.stringify(ended));
     // To an agent that has left (QA's 0.19.11 list): its name is still on
     // the floor's record, and nothing is asked of the sender's host.
     const said = await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ channel: 'open-floor', agent: 'ofile', type: 'unbound' }] }) });
