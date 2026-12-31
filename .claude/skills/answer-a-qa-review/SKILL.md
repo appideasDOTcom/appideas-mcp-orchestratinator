@@ -269,6 +269,22 @@ QA asked for two findings to be sized, then for a held patch, and costmo's
   repos/<repo>/pulls/comments/<id> -F body=@file`, or `issues/comments/<id>`
   for a PR comment.
 
+## A finding that says "no row holds this" (0.20.8, 2026-12-30)
+
+Two such findings went from asked to pushed in about 35 minutes, test-only,
+so the desktop's pin and the full chain stood.
+
+- **Say in the first line whether `src/`, `host/` or `plugin/` is touched.**
+  It decides whether the desktop re-pins and rebuilds.
+- **Pick the suite by its board's own timings** before writing the row
+  (`docs/agents/testing.md`, "A row about a wait").
+- **What another app sends is that app's lane to answer.** Asked which
+  senders skip the size check, core read the phone's code and said its file
+  goes with no declared length. mobile-dev corrected it: the size missing is
+  the picker's, and React Native most likely still declares one on the wire.
+  The two shapes take different branches on the board. Say what core's code
+  does, and send the rest to the lane that owns it.
+
 ## What the channel gets
 
 Announce ports before every run and release them after; QA stays off your

@@ -761,3 +761,16 @@ operator's live floor.
 - **QA's ports on this Mac**: 6724 is the app's own board; QA used 8979-9002,
   9600-9659, 9700-9799 and 9860-9910. `run-suites.sh` starts at 9700, so in a
   QA round give it `--from 9500`.
+
+## A row about a wait: which board it runs on, and whose number (0.20.8)
+
+- **`test/floor.mjs`'s board is not a real board's timing.** It ends every
+  request at 8 s (`ORCH_REQUEST_MS`), caps an upload at 4 KB, and shortens
+  several waits (the `env` of its `startServer`). A row there for anything
+  longer reads the suite's cut and not the rule: the ten-second run-out of a
+  refused upload was first written there and could not have been read.
+  `test/service.mjs` starts its boards with the real values, and is the only
+  suite that opens a real `send_file` transfer.
+- **Write the expected time out in the row.** A row that imports the
+  constant it checks moves with it, and an hour in place of ten seconds
+  stays green. Prove it with a mutant each way, longer and shorter.
