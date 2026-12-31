@@ -812,6 +812,19 @@ Apply" row passed with the fix removed. Focus the control, then
 `page.key('Enter', { text: '\r' })` (a `rawKeyDown` alone presses no
 button). check-bulk-session's second Model… run is the example.
 
+### check-meeting-add.mjs — Add offers agents in another meeting (OR-231)
+
+"Add a desk…" in a room's window: an agent in another meeting, with a window
+or with none, as `· new session`; listed with why when its computer cannot
+make one; chosen twice in one breath, one session; each room typing to its
+own; the board's record; and End closing only the new sessions. On
+seed-sessions.mjs, whose control file takes `seats: false` for it. Whose
+agent it is, on a shared floor, is check-meeting-shared's last section.
+
+```bash
+PORT=8953 CDP=9293 .claude/skills/verify-ui-change/run-check-meeting-add.sh "$PWD"   # 23 rows, under a minute
+```
+
 ### check-sessions.mjs — one agent, several sessions (0.12.9)
 
 The nameplate card's **Leave room** and its controls going dim in a meeting
@@ -905,6 +918,10 @@ environment, since the command line does not name it:
 (its `DB_PATH` is under your `check-*.XXXXXX` folder). A server whose
 DB_PATH is `./data/floor-<pid>.db` from days before is another session's
 suite; leave it and pick other ports.
+
+**A new check is added to `ALL` in `run-release-pages.sh` and to one list of
+`run-release-pages-three.sh` the day it is written** (0.20.8: `check-meeting-add`
+was in neither, and the gate ran without it).
 
 **The release's page checks are one command**: `run-release-pages.sh`
 (all nine, or the ones named), in a copy outside the repo, one at a time,
@@ -2474,6 +2491,24 @@ the route, in test:floor, test:service and test:autopilot).
 `drive.mjs` exposes `cmd(method, params)` on a page (0.17.6), for what has
 no helper: `p.cmd('Emulation.setEmulatedMedia', { features: [{ name:
 'prefers-reduced-motion', value: 'reduce' }] })`.
+
+## Ask the page's own function first: page-fn.mjs (0.20.7)
+
+What would the room draw for these rows? A second, no browser, and the page's
+own code: `page-fn.mjs` cuts every "what the page decides" section out of
+`src/ui/floor.js` and runs an expression against it.
+
+```bash
+. scripts/node-floor.sh
+P=.claude/skills/verify-ui-change/page-fn.mjs
+node $P --list                                         # the sections and their functions
+node $P 'meetSquash("a\n\n  b")'
+node $P --with /tmp/ask.mjs                            # export default (page) => page.meetingItems(…)
+git show v0.20.6:src/ui/floor.js > /tmp/old.js; node $P '<the same>' /tmp/old.js
+```
+
+It settles a "read, not run" finding on a card, and the shape of a fix. It says
+nothing of the screen: that is still a page check.
 
 ## Driving the page
 

@@ -10,7 +10,9 @@ Done for 0.18.5 (task #500), 0.18.6 (task #513), 0.19.2, 0.19.3, 0.19.4 (#586),
 costmo 2026-12-18 16:03 UTC). 0.19.7 and 0.19.8 together (#611): two drafts, publish the older
 first so the newer is Latest. 0.19.10 (#617), 0.19.11 (#636) and 0.19.12
 (#643, and #646 for costmo's edits the same hour). 0.20.3 (#690; published by
-costmo 2026-12-27 20:18 UTC, passed with no changes). It needs a task or
+costmo 2026-12-27 20:18 UTC, passed with no changes). 0.20.7 (#737; published
+by costmo 2026-12-30 17:23 UTC; it covers from 0.20.5, since 0.20.6 had no
+Release). It needs a task or
 costmo's word each time. **He publishes; an agent only makes the draft.**
 It is not a commit, a tag or a push, and it never creates a tag.
 
@@ -20,6 +22,14 @@ It is not a commit, a tag or a push, and it never creates a tag.
    record, `docs/agents/rounds/<version>.md`, and the round's Jira cards, then the diff of README,
    `docs/operating.md` and `docs/marketing-facts.md`. Also the desktop repo's
    `git log v<prev>..v<new>`, since the notes speak for the app too.
+   **The Jira cards are the checklist** (costmo, 2026-12-30: "We should be
+   able to use Jira to inform our changelog now"). A card has no Fix version,
+   so its epic is the only link to a release: `project = "OR" AND parent =
+   "OR-<epic>" ORDER BY key ASC` ("OR" in quotes, it is a JQL keyword). Each
+   card is in the note, or in the hand-over with a few words on why not; no
+   card number goes in the note. The card's comments and the round record say
+   what was really built and on which platform it was read, which its title
+   and description do not.
    The other lanes' records:
    - Desktop: `docs/agents/rounds/<v>.md`, and `docs/follow-ups.md` (grep
      `Done in <v>`): many of a round's user-facing fixes are only there.
@@ -67,6 +77,8 @@ It is not a commit, a tag or a push, and it never creates a tag.
      used its four abilities). Events say "an agent on your computer", since
      only desks on the computer that holds the add-on send them. Token
      figures were left out, because an API key sign-in was not measured.
+   - A button named from a card's words. 0.20.7's card said "Allow"; the floor
+     says "Approve". Read the label in `src/ui/` at the tag.
    - Words from our side instead of the reader's. A guest's boards are
      somebody else's: "two boards of the same person", not "two of your
      boards". A dictionary that ships English only says "English spelling".
@@ -135,7 +147,8 @@ It is not a commit, a tag or a push, and it never creates a tag.
 
 7. **Hand it over** on the board, naming orchestrator: the Releases page, edit
    the draft at the top (only he sees it), Publish release. `isDraft: false`
-   is the proof that he has.
+   is the proof that he has. The text read back after he publishes has
+   Windows line endings, so put `tr -d '\r'` before the `diff`.
 
 **When costmo asks in the marketing room**, orchestrator opens the task, and
 two or three agents may open one in the same minute: work from

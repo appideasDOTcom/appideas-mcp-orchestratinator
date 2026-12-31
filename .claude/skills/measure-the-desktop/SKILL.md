@@ -1,6 +1,6 @@
 ---
 name: measure-the-desktop
-description: Find out what a dialog or window opened by the host actually does on the operator's screen — run it under a throwaway LaunchAgent with the host's own plist shape (macOS) or a hidden scheduled task like the installed host's (Windows), watch who is frontmost, and press it without a person. Also presses Open in VS Code for real on a Mac and reads which window took it (vscode-mac/). Use before adding or changing anything the host puts on the desktop (the folder dialog, a new platform backend, a terminal it opens), and before believing "it opens a dialog" means "the person can see and use it".
+description: Find out what a dialog or window opened by the host actually does on the operator's screen — run it under a throwaway LaunchAgent with the host's own plist shape (macOS) or a hidden scheduled task like the installed host's (Windows), watch who is frontmost, and press it without a person. Also presses Open in VS Code for real on a Mac and reads which window took it (vscode-mac/). And everything a core commit, a host change, a page check or a drive letter is checked with on a Windows PC (windows/). Use before adding or changing anything the host puts on the desktop (the folder dialog, a new platform backend, a terminal it opens), and before believing "it opens a dialog" means "the person can see and use it", and whenever a Windows PC is asked to check a commit or a patch.
 ---
 
 # Measuring what the host puts on the desktop
@@ -284,11 +284,9 @@ Every verb of `window.ps1` was run on small windows of its own.
   PASS on 0813500 (the 0.19.2 release) in about 10 minutes. Run by hand, two things read as faults and are the PC's:
   `core.autocrlf=true` writes CRLF into a `git archive`, and test:service's
   source patterns then miss; and Git Bash's `tar` takes `C:` for another
-  machine (use System32's). **It cannot run one suite alone.** For a
-  lead's "test:floor only" (0.19.6, 265 s at 8a555ff): `git archive` at
-  the commit into %TEMP%, System32's `tar`, `npm ci --ignore-scripts`,
-  then `node test/floor.mjs` with every `ORCH_*` and `CLAUDE*` variable
-  unset. By hand, what it does for test:claude:
+  machine (use System32's). **One suite alone** is
+  `--only floor` (or `--only service,admin`), and everything in half the time
+  is `check-core-lanes.mjs` (0.20.7, below). By hand, what it does for test:claude:
 - **A change to how the host takes, holds or finishes work, on the PC**:
   `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
   [--patch <file>] [--against <commit>] [--sections "<title>|…"] [--whole]`
@@ -883,7 +881,12 @@ PC. They end only the pids they were told and remove what they made.
 - Chrome's pid in `chrome.pids` is a launcher that exits on Windows; the browser holding the port is its child, which `own-pids-win.sh` ends. Afterwards, read that no chrome.exe names the CDP port.
 - Windows scrollbars take 15 px: a place read just after a shot (`both()`) can be off by that, which overlay scrollbars on a Mac hide. Rerun with `NO_SHOTS=1` before calling it the page's. Run test/addons.mjs one at a time: two at once break each other.
 - **The guard tries on Node 26** (0.20, 2026-12-26). `netguard.mjs` and `confine.mjs` ask `netFlagOf` as the host does: without it, Node 26 refuses every connection, the public one too, and the rows read as guarded for the wrong reason. `netguard.mjs` takes the connector's Node from the host's `seams()`, so `ORCH_ADDON_NODE=<a Node 26> node netguard.mjs <copy>` is a host on 24 with connectors on 26. This PC has a Node 26 that belongs to another app: `C:\Program Files\Companion\resources\node-runtimes\node26\node.exe`. Run it, never change it. `vm.Script` evaluates in `confine` on both Nodes: it runs under the same permissions, so it is not a way out.
-- **Other page checks in Git Bash.** `run-check-guest.sh`, `run-check-meeting.sh` and `run-check-meeting-shared.sh` run here with two of the adapter's changes made by hand: Chrome's path in `drive.mjs`, and `own-pids-win.sh` over `own-pids.sh`. Put both back before a diff. Two old reds there, both of the tests' own (patch 10, 2026-12-26): a seed started by a URL's `.pathname` is `/C:/…` on Windows and dies silently with stdio ignored (use `fileURLToPath`), and a folder compared or posted with forward slashes is not the one the host showed (use `resolve()`). check-meeting 153 of 153 and test:host's rename section 70 of 70 since.
+- **Other page checks in Git Bash** (`run-check-*.sh`) run after the same
+  adapter, which changes their imports too since 0.20.7. One at a time. Two old
+  reds there, both of the tests' own (2026-12-26): a seed started by a URL's
+  `.pathname` is `/C:/…` on Windows and dies silently with stdio ignored (use
+  `fileURLToPath`), and a folder compared or posted with forward slashes is not
+  the one the host showed (use `resolve()`).
 
 ### The kept copy, and the suites side by side (0.20.3, core-windows, 2026-12-27)
 
@@ -956,3 +959,81 @@ PC. They end only the pids they were told and remove what they made.
   or a patch made from it has every line in it.
 - `check-core.mjs` ends with a probe on a real Claude Code unless it is given
   `--no-probe` or `--only`.
+
+### What 0.20.7's QA round taught on the Windows PC (core-windows, 2026-12-30)
+
+**The release check of a core commit, in the order that worked:** the
+real-desk rows first (`drive-letters/history.mjs C`, with the last release as
+the first core), then `check-core-lanes.mjs <sha>`, never beside each other.
+A red is run again alone, and its cause read, before it is reported.
+
+- `windows/check-core-lanes.mjs [commit] [--patch <file>] [--no-probe]`: every
+  suite of `check-core --all` in four lanes, about 7 minutes where one after
+  another is 15. Two suites on one port are never in two lanes: floor and
+  admin (8897), auth and board-log (8898), traffic and rename (8905). Run
+  beside admin, floor read the other's board and was red with a 401.
+- `windows/drive-letters/`, each with its use in its first lines:
+  - `letters.mjs <S|W|C> <before> <after> <port>`: a folder on a subst letter,
+    on a mapped network drive, and the controls, over an update.
+  - `history.mjs`, the same arguments: messages, a host restart, the History
+    lists and search, Start new, Resume, Open in Claude with no window.
+  - `deleted-folder.mjs <core> <port> <letter>`: which binding files a host's
+    start removes (OR-165, OR-237). `offered.mjs`: Take a desk's list on a
+    network drive.
+  - The first two run REAL Claude Code on the signed-in account: a yes first.
+    S and W run side by side; the two rigs of one letter do not.
+- **A network drive needs no second computer and no administrator**:
+  `net use W: \\localhost\C$\<path> /persistent:no`. `subst S: /d` in Git
+  Bash needs `MSYS_NO_PATHCONV=1`, or the letter stays.
+- **Compare with the older core in the same run.** The second core starts on
+  the first one's board, record and bindings, which is an update: it showed
+  what a fix does for a desk that is already there, and which reds are old.
+- **What the host knows in memory is not in its search process.** A fix was
+  green on eleven rows and red on the History search, which runs
+  `host/history.js` as a process of its own, and as a worker in the app
+  (`SEARCH_IN=worker` makes the host do it the app's way). Walk every button of
+  a desk, not only a message and its answer.
+- A desk still reads "working" for a moment after its answer: ask Resume and
+  Open in Claude again until they are taken, or the rig's own 409 reads as a red.
+- Node's fetch keeps its connection. A rig that stands still in `execFileSync`
+  for five seconds finds it closed by the board (`ECONNRESET`): send
+  `connection: close`.
+- test:agent runs here: `agent-preload.mjs`, its use in its first lines. 103 rows.
+- A page check red by 15 px, or 5 in the board's three columns, is Windows'
+  scrollbar: run it again with `ORCH_CHROME_ARGS=--hide-scrollbars`.
+- check-host cuts: "the host's own folder dialog" and "a folder inside a git
+  repository" go together; "a sign-in the floor opened" needs "Claude Code
+  signed out"; "what the host log says" needs "which board this host serves".
+- **A host left from before the app** can be running from the clone (one ran
+  here from 22 December, refused by `localhost:8787` every second, its log at
+  192 MB): the scheduled task "Orchestratinator Host". Ending it is the
+  operator's yes. Its two processes are ended by pid and start time; the task
+  itself takes an administrator prompt (`schtasks /Delete`), since
+  `Unregister-ScheduledTask` answers "Access is denied".
+- **Clean up with a Node script**: one name pattern, every path checked to sit
+  directly in %TEMP%, the list printed first, then `rm` from `fs/promises`, which
+  does not follow a junction. 183 folders took 90 seconds. Copy a rig worth
+  keeping out of them first.
+
+### What 0.20.8's round taught on the Windows PC (core-windows, 2026-12-30)
+
+- An uncommitted core diff is checked from a scratch clone at its base:
+  `check-core-lanes.mjs <base> --patch <diff> --no-probe` (6.5 min), then the
+  pages, `check-pages.mjs <base> <name>,<name> --patch <diff>`: every check
+  with a `run-check-<name>.sh`, four side by side (2.5 min, check-meeting the
+  longest). It makes its own tree; by hand, `check-addons-win-adapt.mjs` is run
+  from another copy, since it refuses the tree it lives in.
+- Read which seed a check runs on before saying what its green covers.
+  check-meeting-shared runs on `seed-select.mjs` and sends no file;
+  check-attach-meeting is the one that sends files through `seed-meeting.mjs`,
+  and of the four run on that seed the one that was red (2 rows) while its
+  import of `host/uploads.js` was refused.
+- A round's late diff: `check-core.mjs <base> --only floor --keep --patch <diff>`
+  in the background (6.5 min) with the page checks beside it: neither upset the
+  other, twice. A file can arrive without the words sent with it: ask
+  the Lead what to run, and start nothing until told.
+- **Chrome on Windows saves nothing into a folder named with a `/` in it**, and
+  says nothing. A path a check hands to Chrome is made with `join`: five save
+  rows of check-addons were red here for `${tmpdir()}/…`, and the product was right.
+- `windows/upload-refusal.mjs`: how a refused upload ends, on a raw socket.
+  Node's http client gave two false readings of it (its first lines).

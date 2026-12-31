@@ -1,0 +1,18 @@
+[
+  ["OR-231.4: several chosen are named on the Nudge button", "floor", "src/ui/floor.js", "const several = !everyone && desks.length > 1;", "const several = false;"],
+  ["OR-231.4: the Nudge number is what waits, not who is nudged", "floor", "src/ui/floor.js", "(plan.send.length ? ` ${plan.send.length}` : '')", "(n ? ` ${n}` : '')"],
+  ["OR-231.4: the Nudge number counts those with something waiting, nudgeable or not", "floor", "src/ui/floor.js", "(plan.send.length ? ` ${plan.send.length}` : '')", "(waiting.length ? ` ${waiting.length}` : '')"],
+  ["OR-231.4: the line under the box says who the chips choose", "floor", "src/ui/floor.js", "    if (!named.to || named.to.length >= room) return note;", "    if (!named.to) return note || (to.length ? 'Everyone in the room hears this.' : '');"],
+  ["OR-231.4: one hidden is a number too", "floor", "src/ui/floor.js", "return !out.length ? '' : out.length === 1 ? ", "return !out.length ? '' : false ? "],
+  ["OR-231.4: several hidden are named under the box", "floor", "src/ui/floor.js", ": `${out.length} replies hidden`;", ": `Replies from ${out.map(nameOf).join(', ')} are hidden above.`;"],
+  ["OR-231.4: a hidden desk that will not hear the message is spoken of", "floor", "src/ui/floor.js", "const out = (to ?? []).filter((a) => hidden?.has(a));", "const out = [...(hidden ?? [])];"],
+  ["OR-231.4: one named at the start is a number too", "floor", "src/ui/floor.js", "const only = named.to.length === 1 ? ", "const only = false ? "],
+  ["OR-231.4: several named at the start are written out under the box", "floor", "src/ui/floor.js", ": `Only ${named.to.length} hear this`;", ": `Only ${named.to.map(nameOf).join(', ')} hear this`;"],
+  ["OR-231.4: names at the start with one hidden say only the first half", "floor", "src/ui/floor.js", "return note ? `${only}. ${note}` : only;", "return only;"],
+  ["OR-231.4: a name nobody has is not said", "floor", "src/ui/floor.js", "if (named.unknown.length) return `Nobody here is called @${named.unknown.join(', @')}`;", ""],
+  ["OR-231.4: several chosen are written out in the message box", "floor", "src/ui/floor.js", ": `Message ${to.length} agents…`;", ": `Message ${to.map(nameOf).join(', ')}…`;"],
+  ["OR-231.4: everyone is the old long placeholder", "floor", "src/ui/floor.js", "everyone ? 'Message everyone…'", "everyone ? 'Message everyone in the room… (start with @name for some)'"],
+  ["OR-231.4: the box's hover says nothing of @name", "floor", "src/ui/floor.js", "for a new line.\\nStart with @name for some.';", "for a new line.';"],
+  ["OR-230: the badges are drawn unread first", "floor", "src/ui/floor.js", "const MEET_PILL_ORDER = ['claimed', 'tasks', 'unread'];", "const MEET_PILL_ORDER = ['unread', 'tasks', 'claimed'];"],
+  ["OR-231.4: names that come to the whole room are \"only\" them", "floor", "src/ui/floor.js", "    if (!named.to || named.to.length >= room) return note;", "    if (!named.to) return note;"]
+]

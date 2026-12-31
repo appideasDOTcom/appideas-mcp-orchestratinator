@@ -1,0 +1,16 @@
+[
+ [
+  "OR-15: the upload route closes the connection under a file refused on its declared length",
+  "floor",
+  "src/floor.js",
+  "      uploads.runOut(req);\n      return res.status(413).json({ error: `larger than",
+  "      res.set('connection', 'close');\n      return res.status(413).json({ error: `larger than"
+ ],
+ [
+  "OR-15: the request itself is handed to pipeline, which destroys it at the cap (the board then stops on the unhandled error, so the rows after the streaming one go red too)",
+  "floor",
+  "src/uploads.js",
+  "await pipeline(inlet, counter, createWriteStream(part));",
+  "await pipeline(req, counter, createWriteStream(part));"
+ ]
+]

@@ -5593,6 +5593,29 @@ try {
       setTimeout(() => { req.destroy(); done({ status: 'no answer in 4 s', code: null }); }, 4000);
     });
     eq(declared, { status: 413, code: 'too_large' }, 'and refused on that length while its body is still coming, before a byte past the cap could be counted');
+    // OR-15: the refusal is not followed by the board closing the connection
+    // under a sender that is still writing. Closed at once, the sender's
+    // next write resets the connection and the 413 can be lost with it (the
+    // desktop app's tunnel read 502 for 45 of 200). So: the 413 does not say
+    // `connection: close`, and the sender can go on writing for a while
+    // after it with the connection still there. Both ways a file is found
+    // too large: on its declared length, and at the cap while it streams.
+    const stillSending = (headers) => new Promise((done) => {
+      let lost = null, answered = null, timer = null;
+      const req = http.request(`${HOST}/api/floor/upload?name=still.bin`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...headers } }, (res) => {
+        res.resume();
+        answered = { status: res.statusCode, connection: res.headers.connection ?? null };
+        setTimeout(() => { clearInterval(timer); const out = { ...answered, lost }; req.destroy(); done(out); }, 600);
+      });
+      req.on('error', (e) => { lost ??= e.code ?? 'error'; if (!answered) { clearInterval(timer); done({ status: 'no answer', connection: null, lost }); } });
+      req.on('close', () => { lost ??= 'closed'; });
+      timer = setInterval(() => { if (!req.destroyed) req.write(Buffer.alloc(UPLOAD_CAP / 2)); }, 20);
+      setTimeout(() => { if (!answered) { clearInterval(timer); req.destroy(); done({ status: 'no answer in 6 s', connection: null, lost }); } }, 6000).unref();
+    });
+    eq(await stillSending({ 'content-length': String(UPLOAD_CAP * 1000) }), { status: 413, connection: 'keep-alive', lost: null },
+      'a file refused on its declared length: the sender reads 413 and its connection is not closed under what it is still sending');
+    eq(await stillSending({}), { status: 413, connection: 'keep-alive', lost: null },
+      'and one cut off at the cap while it streams: 413 too, and its connection is not closed under it either');
     const before = staged();
     const chunks = new ReadableStream({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(new Uint8Array(UPLOAD_CAP / 2)); c.close(); } });
     r = await fetch(`${HOST}/api/floor/upload?name=big.bin`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: chunks, duplex: 'half' })
@@ -6757,7 +6780,7 @@ try {
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
       cut('  /* ---------- attachments: what the page decides ---------- */', '  /* ---------- attachments: the drawing ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
-      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingReopenRefusal, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
+      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingHint, meetingPlaceholder, MEET_PILL_ORDER, MEET_BOX_HELP, meetingResumePlan, meetingReopenRefusal, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
       'export { reopenStands };',
     ].join('\n'));
     let pg;
@@ -6907,8 +6930,33 @@ try {
       'shown again, the desk\'s turns are back in line where they were said');
     eq(pg.meetingShown([{ key: 'send:9', kind: 'send', send: { entries: [] } }], new Set(['bo'])).length, 1, 'a message that went to nobody is not hidden by anyone');
     eq([pg.meetingHiddenNote(['bo', 'cy'], new Set(['cy']), (a) => a.toUpperCase()), pg.meetingHiddenNote(['bo', 'cy'], new Set(['bo', 'cy', 'dee']), (a) => a), pg.meetingHiddenNote(['bo'], new Set(['cy']), (a) => a), pg.meetingHiddenNote(['bo'], new Set(), (a) => a)],
-      ['Replies from CY are hidden above.', 'Replies from bo, cy are hidden above.', '', ''],
-      'the line under the box names a hidden desk only when it will hear the message');
+      ['CY\'s replies hidden', '2 replies hidden', '', ''],
+      'OR-231: the line under the box names one hidden desk that will hear the message, counts two or more, and says nothing of one that will not hear it');
+    {
+      // Jira OR-231, part 4: the three tables, word for word (costmo, 2026-12-29).
+      const P = (a) => ({ bo: 'Bo', cy: 'Cy', dee: 'Dee' })[a] ?? a;
+      const none = { to: null, text: '', unknown: [] };
+      const at = (...to) => ({ to, text: 'x', unknown: [] });
+      const H = (...a) => new Set(a);
+      eq([pg.meetingHint(none, ['bo', 'cy', 'dee'], H(), P), pg.meetingHint(none, ['bo', 'cy'], H(), P), pg.meetingHint(none, ['bo'], H('cy'), P)], ['', '', ''],
+        'OR-231: with everyone or some chosen and nobody who will hear it hidden, the line under the box is empty');
+      eq([pg.meetingHint(none, ['bo', 'cy', 'dee'], H('bo'), P), pg.meetingHint(none, ['bo', 'cy', 'dee'], H('bo', 'dee'), P)], ['Bo\'s replies hidden', '2 replies hidden'],
+        'OR-231: one who will hear it hidden is named, several are a number');
+      eq([pg.meetingHint(at('bo'), ['bo', 'cy', 'dee'], H(), P), pg.meetingHint(at('bo', 'cy'), ['dee'], H('dee'), P)], ['Only Bo hears this', 'Only 2 hear this'],
+        'OR-231: names at the start of the box, none of them hidden: one is named, two are a number, and the chips\' hidden desk is not spoken of');
+      eq([pg.meetingHint(at('bo', 'cy'), ['bo', 'cy', 'dee'], H('bo'), P), pg.meetingHint(at('bo'), ['cy'], H('bo'), P), pg.meetingHint(at('bo', 'cy', 'dee'), [], H('bo', 'dee'), P)],
+        ['Only 2 hear this. Bo\'s replies hidden', 'Only Bo hears this. Bo\'s replies hidden', 'Only 3 hear this. 2 replies hidden'],
+        'OR-231: names at the start, some of them hidden: the two joined');
+      eq([pg.meetingHint({ to: ['bo'], text: 'hi', unknown: ['zed'] }, ['bo', 'cy'], H('bo'), P), pg.meetingHint({ to: null, text: '', unknown: ['zed', 'yan'] }, ['bo'], H(), P)],
+        ['Nobody here is called @zed', 'Nobody here is called @zed, @yan'], 'OR-231: a name nobody has is said, and nothing else beside it');
+      eq(pg.meetingHint(none, [], H('bo'), P), '', 'OR-231: with nobody chosen the line is empty');
+      eq([pg.meetingHint(at('bo', 'cy', 'dee'), ['bo'], H(), P, 3), pg.meetingHint(at('bo', 'cy', 'dee'), ['bo'], H('cy'), P, 3), pg.meetingHint(at('bo', 'cy'), ['bo'], H(), P, 3)],
+        ['', 'Cy\'s replies hidden', 'Only 2 hear this'], 'OR-231: names that come to the whole room (@everyone) are not "only" anybody: nothing is said but a hidden reply; fewer than the room still are');
+      eq([pg.meetingPlaceholder(['bo', 'cy', 'dee'], true, P), pg.meetingPlaceholder(['bo'], false, P), pg.meetingPlaceholder(['bo', 'cy', 'dee'], false, P), pg.meetingPlaceholder([], false, P)],
+        ['Message everyone…', 'Message Bo…', 'Message 3 agents…', 'Choose who hears this…'], 'OR-231: the message box says everyone, one by name, several as a number, or to choose');
+      eq(pg.MEET_BOX_HELP, 'Enter sends, Shift+Enter for a new line.\nStart with @name for some.', 'OR-231: the help that left the screen is the box\'s hover');
+      eq(pg.MEET_PILL_ORDER, ['claimed', 'tasks', 'unread'], 'OR-230: a participant\'s badges are drawn claimed, tasks, unread, so unread is the one next to the bell');
+    }
 
     const H = (extra = {}) => ({ host: 'box', window: 'bo', live: true, held: 'floor', session_id: 'S1', ...extra });
     const chans = (deskList, others = []) => [{ channel: 'lab', desks: deskList }, ...others];
@@ -6957,7 +7005,17 @@ try {
     eq([nc.text, nc.waiting, nc.disabled], ['Nudge Bo', false, true], 'narrowed to one desk with nothing waiting: its name, and nothing to call for');
     eq(nc.count, '', 'and no count to keep');
     nc = pg.meetingNudgeChip([U('bo', 2), U('cy', 0)], false);
-    eq([nc.text, nc.agents], ['Nudge Bo, Cy (2)', ['bo']], 'narrowed to some, the names with the same count, and still only the one with something waiting');
+    eq([nc.text, nc.label, nc.count, nc.agents, nc.disabled], ['Nudge 1', 'Nudge', ' 1', ['bo'], false], 'OR-231: narrowed to several, one number, the agents the press will nudge and not what waits for them, and still only the one with something waiting');
+    assert(/^Bo: 2 unread messages$/m.test(nc.title) && !/Cy/.test(nc.title.split('\n')[0]), 'OR-231: whose is on its hover, by name', nc.title);
+    nc = pg.meetingNudgeChip([U('bo', 2), U('cy', 1, undefined, 3), U('dee', 0)], false);
+    eq([nc.text, nc.agents], ['Nudge 2', ['bo', 'cy']], 'OR-231: two of three chosen have something waiting: "Nudge 2", whatever the count of messages and tasks');
+    nc = pg.meetingNudgeChip([U('bo', 0), U('cy', 0)], false);
+    eq([nc.text, nc.count, nc.disabled, nc.waiting], ['Nudge', '', true, false], 'OR-231: several chosen and nothing waiting for any: "Nudge", no number, dimmed');
+    nc = pg.meetingNudgeChip([U('ed', 4, { ok: false, reason: 'held by your editor' }), U('cy', 0)], false);
+    eq([nc.text, nc.disabled], ['Nudge', true], 'OR-231: several chosen and none that can be nudged: "Nudge", dimmed');
+    assert(/Can't nudge Ed: held by your editor/.test(nc.title) && /^Ed: 4 unread messages$/m.test(nc.title), 'OR-231: and its hover keeps the name, what waits, and why', nc.title);
+    nc = pg.meetingNudgeChip([U('ed', 4, { ok: false, reason: 'held by your editor' }), U('bo', 1), U('cy', 0)], false);
+    eq([nc.text, nc.agents], ['Nudge 1', ['ed', 'bo']], 'OR-231: the number is who can be nudged, not who has something waiting; the one that cannot is still refused in the room');
     nc = pg.meetingNudgeChip([U('bo', 3)], true);
     eq(nc.text, 'Nudge Bo (3)', 'a room of one names its desk');
     nc = pg.meetingNudgeChip([U('ed', 4, { ok: false, reason: 'held by your editor' })], false);
@@ -8570,7 +8628,7 @@ try {
       cut('  /* ---------- bulk selection: what the page decides ---------- */', '  /* ---------- bulk selection: the drawing ---------- */'),
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
-      'export { moveBlockedWords, leaveBlockedWords, cardRefusal, plateName, plateRole, plateState, clampLine, meetingQuery, meetingOf, meetingChip, seatAgain, agentDesks, meetingResumePlan, deskFate, boundTo };',
+      'export { moveBlockedWords, leaveBlockedWords, cardRefusal, plateName, plateRole, plateState, clampLine, meetingQuery, meetingOf, meetingChip, meetingAddable, inOtherMeeting, seatAgain, seatRefusal, agentDesks, meetingResumePlan, deskFate, boundTo };',
     ].join('\n'));
     let pg;
     try { pg = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
@@ -8634,6 +8692,40 @@ try {
     assert(/cannot be given a second session: its host \(seatbox\) is offline\./.test(chip.title), 'with the reason');
     chip = pg.meetingChip([D('bo'), D('cy')], new Set(['lab|cy']), 'lab');
     eq([chip.disabled, chip.agents, chip.twins], [true, ['bo'], []], 'and with nothing said about it, a desk out in a window is left out as before');
+
+    // Add in a room's window (OR-231, costmo 2026-12-29): the free desks, and
+    // a new session of each agent that is in another meeting. The rooms here:
+    // 7 is this one; 8 has a window in this browser; 9 has none.
+    {
+      const twin = (of, n, extra = {}) => D(`${of}-${n}`, { persona: of[0].toUpperCase() + of.slice(1), twin: { of, n, meeting: true }, ...extra });
+      const list = [{ id: 7, channel: 'lab', agents: ['bo'] }, { id: 9, channel: 'lab', agents: ['ed', 'fay-2'] }, { id: 10, channel: 'attic', agents: ['gil'] }];
+      const said = new Map([['lab|cy', { meeting: '8' }], ['lab|dee', { meeting: null }]]);
+      const where = (d) => pg.inOtherMeeting(said.get(`lab|${d.agent}`), list, 'lab', d.agent, 7);
+      const add = (desks, { room = ['bo'], hosts = hostsCan, mine = () => true, drawn = desks } = {}) => pg.meetingAddable(drawn, new Set(room), new Set(said.keys()), 'lab',
+        { elsewhere: where, refusal: (d) => pg.seatRefusal(d, hosts), mine, desks }).map((x) => [x.agent, x.again, x.why]);
+      eq(['bo', 'cy', 'dee', 'ed', 'gil'].map((a) => where(D(a))), [false, true, false, true, false],
+        'in another meeting: by its window\'s word, or by the board\'s list for one with no window; not this room, a window of its own, or another floor\'s');
+      eq(where(D('dee')), pg.inOtherMeeting({ meeting: null }, [{ id: 9, channel: 'lab', agents: ['dee'] }], 'lab', 'dee', 7), 'a window\'s own word stands over the list');
+      eq(add([D('bo'), D('gil')]), [['gil', false, null]], 'Add offers a free desk as itself');
+      eq(add([D('bo'), D('cy'), D('ed')]), [['cy', true, null], ['ed', true, null]], 'and a new session of an agent in another meeting, with a window or without one');
+      eq(add([D('bo'), D('dee')]), [], 'a desk out in a window of its own is not offered');
+      eq(add([D('bo'), D('cy'), twin('cy', 2)], { room: ['bo', 'cy-2'] }), [], 'an agent is not offered when a second session of it is in this room');
+      eq(add([D('gil'), twin('gil', 2)], { room: ['gil-2'] }), [], 'nor when its first desk is the free one');
+      eq(add([D('cy'), twin('cy', 2)], { room: ['bo', 'cy'] }), [], 'nor while a session of it is being made for this room');
+      eq(add([twin('fay', 2), D('fay')]), [['fay', false, null]], 'an agent is offered once: its first desk, free, before a new session');
+      said.set('lab|fay', { meeting: '8' });
+      eq(add([twin('fay', 2), D('fay')]), [['fay', true, null]], 'and once as a new session, asked of its first desk, when two sessions are in two meetings');
+      eq(add([twin('fay', 2), D('fay')], { drawn: [twin('fay', 2)] }), [['fay', true, null]], 'of its first desk though only the second is drawn');
+      eq(add([D('cy'), D('cy-2')]), [['cy', true, null], ['cy-2', false, null]], 'by the board\'s link and never by spelling: an agent whose own name is cy-2 is another agent');
+      eq(add([D('cy'), twin('cy', 2, { hosted: null })]), [['cy', true, null]], 'a session another room asked for a moment ago is not a free desk');
+      eq(add([D('cy'), twin('cy', 2)]), [['cy', true, null]], 'nor once its computer runs it, before that room lists it');
+      const off = { hosted: { host: 'seatbox', window: 'cy', live: false } };
+      eq(add([D('cy', off)]), [['cy', true, 'computer offline']], 'listed with why when its computer is offline');
+      eq(add([D('cy')], { hosts: [{ name: 'seatbox', seats: false }] }), [['cy', true, 'computer needs an update']], 'or runs a build that cannot make one');
+      eq(add([D('cy', { hosted: null })]), [['cy', true, 'no computer']], 'or no computer runs it');
+      eq(add([D('cy'), D('gil')], { mine: () => false }), [['gil', false, null]], 'another person\'s agent in another meeting is not offered; their free desk is, as before');
+    }
+
     eq(pg.meetingOf(pg.meetingQuery({ channel: 'lab', agents: ['bo'], twins: ['cy', 'bo', 'cy'] })), { id: null, channel: 'lab', agents: ['bo'], twins: ['cy'], resume: false },
       'the new room\'s address names the desks to make a second session of, each once, and none that joins as itself');
     eq(pg.meetingOf(pg.meetingQuery({ channel: 'lab', agents: [], twins: ['cy', 'dee'] }))?.twins, ['cy', 'dee'], 'a room of second sessions alone is still a room');

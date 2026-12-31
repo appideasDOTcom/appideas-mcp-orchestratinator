@@ -1,0 +1,6 @@
+[
+  ["OR-231.4: several chosen are named on the Nudge button", "src/ui/floor.js", "const several = !everyone && desks.length > 1;", "const several = false;"],
+  ["OR-231.4: a cut line under the box has no hover", "src/ui/floor.js", "const hintTitle = hint && hintEl.scrollHeight > hintEl.clientHeight + 1 ? hint : '';", "const hintTitle = '';"],
+  ["OR-231.4: the line under the box is as tall as its words", "src/ui/styles.css", " max-height: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }", " }"],
+  ["OR-231.4: the line under the box keeps no room of its own beside a long name on the Nudge button", "src/ui/styles.css", "body.meeting .p-actions .p-hint { flex: 1 1 0; min-width: 106px;", "body.meeting .p-actions .p-hint { flex: 1 1 0; min-width: 0;"]
+]

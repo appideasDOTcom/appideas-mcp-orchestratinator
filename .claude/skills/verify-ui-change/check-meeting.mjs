@@ -112,6 +112,44 @@ const roomId = Number(new URLSearchParams(await m.evalJs('location.search')).get
 ok(await m.evalJs(`getComputedStyle(document.querySelector('.topbar')).display === 'none' && getComputedStyle(document.querySelector('#floor-rooms')).display === 'none'`),
   'no top bar and no rooms in it');
 ok(!/old answer|old question/.test(await text(m, '#p-turns')), 'the transcript starts now: nothing a desk said before it joined');
+// Jira OR-231, part 1 (costmo's screenshots, 2026-12-29): End meeting on two lines at 750px, and at 470px the lead's
+// button over the title. A long team name and a lead with a long name are put on the header as the page draws them
+// (the name's words and the lead's face; a real lead would type its notices into the desks this check counts), read
+// at three widths, and put back.
+{
+  const TEAM = 'APPideas Orchestratinator Release Team';
+  const teamTitle = await m.evalJs(`document.querySelector('.m-head .p-id > :nth-child(2)')?.title ?? null`);
+  ok(teamTitle === 'lab' && await text(m, '.m-head .p-id > :nth-child(2)') === 'lab', 'the header names the room\'s team, and carries the name whole as its hover', String(teamTitle));
+  const head = () => m.evalJs(`JSON.stringify((() => {
+    const h = document.querySelector('.m-head'); const hr = h.getBoundingClientRect();
+    const it = [['title', '.p-id .p-persona-read'], ['team', '.p-id > :nth-child(2)'], ['lead', '.m-leadslot'], ['add', '.m-add'], ['end', '[data-act="m-end"]']].map(([n, q]) => { const e = h.querySelector(q); const r = e.getBoundingClientRect(); return { n, l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, cut: e.scrollWidth > e.clientWidth + 1 }; });
+    const over = []; for (let i = 0; i < it.length; i++) for (let j = i + 1; j < it.length; j++) if (it[i].r > it[j].l + 0.5 && it[j].r > it[i].l + 0.5 && it[i].b > it[j].t + 0.5 && it[j].b > it[i].t + 0.5) over.push(it[i].n + '/' + it[j].n);
+    const end = h.querySelector('[data-act="m-end"]'); const one = document.createElement('button'); one.className = 'btn'; one.textContent = 'End'; one.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap'; h.appendChild(one); const oneH = one.getBoundingClientRect().height; one.remove();
+    const name = h.querySelector('.m-lead-name');
+    return { w: innerWidth, h: Math.round(hr.height), over, out: it.filter((x) => x.l < hr.left - 0.5 || x.r > hr.right + 0.5).map((x) => x.n), endH: end.getBoundingClientRect().height, oneH, endCut: end.scrollWidth > end.clientWidth + 1,
+      team: Math.round(it[1].w), teamCut: it[1].cut, add: Math.round(it[3].w), lead: Math.round(it[2].w), leadCut: !!name && name.scrollWidth > name.clientWidth + 1, title: Math.round(it[0].w), titleCut: it[0].cut };
+  })())`).then(JSON.parse);
+  const kept = await m.evalJs(`(() => { const f = document.querySelector('.m-leadslot .m-lead-face'); const k = JSON.stringify([f.className, f.innerHTML]);
+    f.className = 'm-lead-face on'; f.innerHTML = '<svg class="m-lead-flag" viewBox="0 0 16 16"></svg><span class="m-lead-name">Orchestratinator Desktop Dev</span>';
+    document.querySelector('.m-head .p-id > :nth-child(2)').textContent = ${JSON.stringify(TEAM)}; return k; })()`);
+  const at = {};
+  for (const w of [1200, 760, 440]) { await m.resize(w, 980); await sleep(150); at[w] = await head(); }
+  const wide = at[1200];
+  for (const w of [440, 760, 1200]) {
+    ok(at[w].endH <= at[w].oneH + 0.5 && !at[w].endCut, `at ${w}px End meeting is one line high, and whole`, JSON.stringify(at[w]));
+    ok(!at[w].over.length && !at[w].out.length && at[w].h === wide.h && !at[w].titleCut, `at ${w}px nothing in the header overlaps or leaves it, and it is one row, the height it is at 1200px`, JSON.stringify(at[w]));
+  }
+  ok(!wide.teamCut && at[760].teamCut && at[760].team > 0 && at[760].add === wide.add && at[760].lead === wide.lead,
+    'what gives way first is the team\'s name, cut with "…": at 760px it is cut, and Add a desk and the lead are as wide as at 1200px', JSON.stringify([wide, at[760]]));
+  ok(at[440].add < wide.add && at[440].lead < wide.lead && at[440].leadCut && at[440].title === wide.title,
+    'at 440px Add a desk has narrowed and the lead\'s name is cut further, with "Meeting room" still whole', JSON.stringify([wide, at[440]]));
+  ok(at[440].team >= 30 && at[440].teamCut, 'and the team\'s name is still there to hover, cut with "…", not gone', JSON.stringify(at[440]));
+  await m.evalJs(`(() => { const [c, h] = ${kept}; const f = document.querySelector('.m-leadslot .m-lead-face'); f.className = c; f.innerHTML = h; document.querySelector('.m-head .p-id > :nth-child(2)').textContent = 'lab'; return 1; })()`);
+  await m.resize(760, 980);
+  await sleep(150);
+}
+ok(await m.evalJs(`document.querySelector('#p-text').title`) === 'Enter sends, Shift+Enter for a new line.\nStart with @name for some.' && await m.evalJs(`document.querySelector('#p-text').placeholder`) === 'Message everyone…',
+  'the message box reads "Message everyone…", and how to send and how to narrow are its hover (OR-231)', JSON.stringify([await m.evalJs(`document.querySelector('#p-text').placeholder`), await m.evalJs(`document.querySelector('#p-text').title`)]));
 // Since 2026-11-19 each desk is sent the room's notice as it enters
 // (roomNoticeText); that is the only thing opening may type.
 const opened = workSince(w0);
@@ -189,6 +227,19 @@ ok(JSON.stringify(tops) === JSON.stringify([['rgb(217, 164, 65)', 'rgb(217, 164,
   "each participant's box and To chip carry its hair across the top; one with none set carries the default", JSON.stringify(tops));
 const nudgeLabel = () => m.evalJs(`document.querySelector('[data-act="m-nudge-all"]').textContent`);
 ok(await nudgeLabel() === 'Nudge all (3)', 'the Nudge button says a nudge is needed, and how much is waiting', await nudgeLabel());
+// Jira OR-231, part 4: one agent may be named, two or more are a number. The chips are the page's own, and send nothing.
+const boxSays = () => m.evalJs(`document.querySelector('#p-text').placeholder`);
+{
+  await m.click('.m-to [data-act="m-to"][data-agent="bo"]');
+  ok(await nudgeLabel() === 'Nudge Bo (2)' && await boxSays() === 'Message Bo…' && await text(m, '.p-hint') === '', 'narrowed to Bo: "Nudge Bo (2)" and "Message Bo…", and nothing under the box', JSON.stringify([await nudgeLabel(), await boxSays(), await text(m, '.p-hint')]));
+  await m.click('.m-to [data-act="m-to"][data-agent="cy"]');
+  const b = await m.evalJs(`JSON.stringify((() => { const n = document.querySelector('[data-act="m-nudge-all"]'); return { text: n.textContent, disabled: n.disabled, title: n.title }; })())`).then(JSON.parse);
+  ok(b.text === 'Nudge 2' && !b.disabled && await boxSays() === 'Message 2 agents…' && await text(m, '.p-hint') === '',
+    'narrowed to Bo and Cy, both with mail: "Nudge 2", the agents a press will nudge and not the three messages, "Message 2 agents…", and nothing under the box', JSON.stringify([b.text, b.disabled, await boxSays(), await text(m, '.p-hint')]));
+  ok(/^Bo: 2 unread messages$/m.test(b.title) && /^Cy: 1 unread message$/m.test(b.title), 'and its hover names each and what waits for it', b.title);
+  await m.click('.m-to [data-act="m-to-all"]');
+  ok(await nudgeLabel() === 'Nudge all (3)' && await boxSays() === 'Message everyone…', 'everyone again: "Nudge all (3)", the count of what waits, as it was', JSON.stringify([await nudgeLabel(), await boxSays()]));
+}
 w0 = work().length;
 await m.click('.m-part[data-for-agent="cy"] [data-act="m-nudge"]');
 await sleep(1500);
@@ -241,13 +292,17 @@ ok(await lit() === '["bo","cy","dee"]' && await allOn(), 'the room starts with e
 ok(await tip('cy') === 'Only Cy hears your messages', 'and a name says on hover that a click makes it the only one', await tip('cy'));
 await chipClick('cy');
 ok(await lit() === '["cy"]' && !(await allOn()), 'with everyone lit, a click on Cy leaves Cy alone lit — not everyone but Cy', await lit());
-ok(/Only Cy hears what you send, until you choose again/.test(await text(m, '.p-hint')), 'and the hint under the box says so', await text(m, '.p-hint'));
+ok(await text(m, '.p-hint') === '' && await boxSays() === 'Message Cy…', 'the box says "Message Cy…", and the line under it says nothing: the chips show who hears it', JSON.stringify([await boxSays(), await text(m, '.p-hint')]));
 ok(await tip('cy') === 'Everyone hears your messages' && await tip('dee') === 'Dee hears your messages too', 'the lit name now offers everyone, the others offer to join', `${await tip('cy')} | ${await tip('dee')}`);
 await chipClick('cy');
 ok(await lit() === '["bo","cy","dee"]' && await allOn(), 'a click on the only lit name gives everyone back', await lit());
 await chipClick('cy');
 await chipClick('dee');
 ok(await lit() === '["cy","dee"]', 'with one lit, a click on another adds it', await lit());
+{
+  const b = await m.evalJs(`JSON.stringify((() => { const n = document.querySelector('[data-act="m-nudge-all"]'); return { text: n.textContent, disabled: n.disabled }; })())`).then(JSON.parse);
+  ok(b.text === 'Nudge' && b.disabled && await boxSays() === 'Message 2 agents…' && await text(m, '.p-hint') === '', 'several chosen and nothing waiting for them: "Nudge", dimmed, with no name on it or under the box', JSON.stringify([b, await boxSays(), await text(m, '.p-hint')]));
+}
 ok(await tip('dee') === 'Leave Dee out of your messages', 'and with some lit a lit name offers to step out', await tip('dee'));
 await chipClick('dee');
 ok(await lit() === '["cy"]', 'with some lit and not all, a click on a lit name takes it out', await lit());
@@ -258,7 +313,7 @@ ok(await lit() === '["bo","cy","dee"]' && await allOn(), 'and adding the last on
 console.log('\nnarrowed to one desk, and it stays narrowed after a send');
 await chipClick('bo');
 ok(await lit() === '["bo"]', 'one click on Bo, with everyone lit, narrows to Bo', await lit());
-ok(/Only Bo hears what you send, until you choose again/.test(await text(m, '.p-hint')), 'the hint says who hears it, and that it stays', await text(m, '.p-hint'));
+ok(await boxSays() === 'Message Bo…' && await text(m, '.p-hint') === '', 'the box says who hears it, and nothing is under it', JSON.stringify([await boxSays(), await text(m, '.p-hint')]));
 w0 = work().length;
 await say(m, 'just for bo');
 await m.waitFor(`[...document.querySelectorAll('#p-turns .t-body')].some((n) => n.textContent === 'bo heard: just for bo')`, { timeout: 8000 }).catch(() => {});
@@ -268,7 +323,7 @@ await sleep(1500);
 ok(JSON.stringify(workSince(w0).filter((x) => x.kind === 'chat').map((x) => x.agent)) === '["bo"]', 'and only Bo\'s host was handed it');
 // costmo, 2026-11-14: a send keeps the choice. It used to go back to everyone.
 ok(await lit() === '["bo"]' && !(await allOn()), 'after the send, Bo is still the only name lit — the choice is not put back to everyone', await lit());
-ok(/Only Bo hears what you send/.test(await text(m, '.p-hint')), 'and the hint still says so, with the box empty', await text(m, '.p-hint'));
+ok(await boxSays() === 'Message Bo…' && await text(m, '.p-hint') === '', 'and the box still says so, empty', JSON.stringify([await boxSays(), await text(m, '.p-hint')]));
 w0 = work().length;
 await say(m, 'bo again');
 await m.waitFor(`[...document.querySelectorAll('#p-turns .t-body')].some((n) => n.textContent === 'bo heard: bo again')`, { timeout: 8000 }).catch(() => {});
@@ -294,7 +349,11 @@ await m.waitFor(`(() => { const n = [...document.querySelectorAll('#p-turns .m-m
 ok((await msgNode(m, 'line up'))?.delivs.every((d) => /delivered$/.test(d)), 'and each is delivered when its turn comes');
 writeFileSync(CTL, '{}');
 await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@bo hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
-ok(await text(m, '.p-hint') === 'Only Bo hears this one; the @names are not sent.', 'names at the start of the box narrow it, and the hint says so', await text(m, '.p-hint'));
+ok(await text(m, '.p-hint') === 'Only Bo hears this', 'names at the start of the box narrow it, and the line under it says so', await text(m, '.p-hint'));
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@cy @dee hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+ok(await text(m, '.p-hint') === 'Only 2 hear this', 'two names are a number', await text(m, '.p-hint'));
+await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@zed hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+ok(await text(m, '.p-hint') === 'Nobody here is called @zed', 'and a name nobody has is said', await text(m, '.p-hint'));
 w0 = work().length;
 await say(m, '@cy, @Dee  just you two');
 await m.waitFor(`(() => { const n = [...document.querySelectorAll('#p-turns .m-msg')].find((x) => x.querySelector('.t-body')?.textContent === 'just you two'); return n && n.querySelectorAll('.m-deliv.ok').length === 2; })()`, { timeout: 8000 }).catch(() => {});
@@ -367,6 +426,11 @@ const all0 = await rows();
 // line shows only as its contents being taller than the box.
 const nudgeH = () => m.evalJs(`document.querySelector('[data-act="m-nudge-all"]').scrollHeight`);
 const nudgeH0 = await nudgeH();
+// Jira OR-231: the line under the box comes and goes, and no button in its row may move for it.
+const rowPlacedJs = `JSON.stringify((() => { const row = document.querySelector('.p-actions'); return [row.getBoundingClientRect().height, ...[...row.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.act ?? b.dataset.auto, r.x, r.y, r.width, r.height].join(); })]; })())`;
+const rowPlaced = () => m.evalJs(rowPlacedJs);
+const rowEmpty = await rowPlaced();
+ok(await text(m, '.p-hint') === '', 'the fixture: with everyone chosen and nobody hidden the line under the box is empty', await text(m, '.p-hint'));
 const cyOnly = all0.find((r) => r.body === 'only cy, by name');
 const both = all0.find((r) => r.body === 'just you two');
 ok(!!cyOnly && !!both && all0.some((r) => r.by === 'cy') && all0.some((r) => r.by === 'dee') && all0.some((r) => r.by === 'bo'),
@@ -377,6 +441,31 @@ for (const a of ['bo', 'dee', 'ed']) await m.press(`.m-part[data-for-agent="${a}
 let box = await boxOf('cy');
 ok(box.off && box.shown === 'no' && box.word === 'hidden' && /^Click to show Cy's part of the conversation too/.test(box.title) && JSON.stringify(await offBoxes()) === '["cy"]',
   'real clicks on Bo (a solo), then Dee and Ed (each added) leave Cy\'s box alone hidden, in a word and on hover', JSON.stringify(box));
+// Jira OR-231, part 3: a hidden agent's box read as a shown one at a glance, its shirt and hair at full strength.
+// They are at about 35% of their colour, the tag is in the text colour and semi-bold, and what still works is not
+// dimmed. Read in both themes; a hidden box that has mail or needs you keeps the fade, and one that needs you its amber.
+for (const scheme of ['light', 'dark']) {
+  await m.scheme(scheme);
+  const look = JSON.parse(await m.evalJs(`(() => {
+    const alpha = (c) => { const a = /[\\/,]\\s*([\\d.]+)\\)$/.exec(c); return a && (c.startsWith('rgba') || c.includes('/')) ? Number(a[1]) : 1; };
+    const edges = (n) => { const cs = getComputedStyle(n); return [alpha(cs.borderLeftColor), alpha(cs.borderTopColor)]; };
+    const probe = (v) => { const p = document.createElement('span'); p.style.color = 'var(' + v + ')'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+    const bg = (v) => { const p = document.createElement('span'); p.style.background = 'var(' + v + ')'; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; };
+    const cy = document.querySelector('.m-part[data-for-agent="cy"]'); const dee = document.querySelector('.m-part[data-for-agent="dee"]');
+    const tag = getComputedStyle(cy.querySelector('.m-off-word')); const size = () => { const r = cy.getBoundingClientRect(); return [r.width, r.height].join(); };
+    const out = { off: edges(cy), on: edges(dee), tag: [tag.color, tag.fontWeight, tag.fontSize, tag.top, tag.left], text: probe('--text'),
+      buttons: [...cy.querySelectorAll('button')].map((b) => [b.dataset.act, getComputedStyle(b).opacity, getComputedStyle(dee.querySelector('[data-act="' + b.dataset.act + '"]')).opacity].join()).filter((x) => x.split(',')[1] !== x.split(',')[2]), size: size() };
+    cy.classList.add('has-unread'); out.mail = edges(cy); cy.classList.remove('has-unread');
+    const was = cy.className; cy.className = was.replace(/s-[a-z-]+/, 's-needs-you'); out.needs = edges(cy); out.needsBg = [getComputedStyle(cy).backgroundColor, bg('--wait-bg')]; out.needsSize = size(); cy.className = was;
+    return JSON.stringify(out);
+  })()`));
+  const faded = (e) => e.every((a) => a > 0.3 && a < 0.4);
+  ok(faded(look.off) && look.on.join() === '1,1', `${scheme}: hidden Cy's shirt and hair edges are at about 35% of their colour, shown Dee's at full strength`, JSON.stringify(look));
+  ok(look.tag[0] === look.text && look.tag[1] === '600' && look.tag.slice(2).join() === '9px,-9px,6px', `${scheme}: its HIDDEN tag is in the text colour, semi-bold, at the size and place it had`, JSON.stringify([look.tag, look.text]));
+  ok(!look.buttons.length, `${scheme}: its bell, Stop and ✕ are each as strong as shown Dee's`, JSON.stringify(look.buttons));
+  ok(faded(look.mail) && faded(look.needs) && look.needsBg[0] === look.needsBg[1] && look.needsSize === look.size, `${scheme}: with mail or needing you it keeps the fade, and one that needs you keeps its amber, in a box the same size`, JSON.stringify(look));
+}
+await m.scheme(null);
 await m.shot(`${shots}/meeting-hidden.png`, null, { scale: 1 });
 let now = await rows();
 ok(!now.some((r) => r.by === 'cy'), 'nothing Cy said is in the transcript', keys(now));
@@ -390,7 +479,25 @@ ok(all0.filter(cyAlone).length >= 2 && all0.filter(cyAlone).some((r) => r.key ==
 const want0 = all0.filter((r) => r.by !== 'cy' && !cyAlone(r));
 ok(keys(now) === keys(want0), 'every message to Cy alone is gone, and everything else is where it was, in the same order',
   `missing ${JSON.stringify(want0.filter((r) => !now.some((x) => x.key === r.key)))} · extra ${JSON.stringify(now.filter((r) => !want0.some((x) => x.key === r.key)))} · ${keys(now)}`);
-ok(/Replies from Cy are hidden above\.$/.test(await text(m, '.p-hint')), 'the hint under the box says Cy will hear the next message with its replies hidden', await text(m, '.p-hint'));
+ok(await text(m, '.p-hint') === 'Cy\'s replies hidden', 'the line under the box says Cy will hear the next message with its replies hidden', await text(m, '.p-hint'));
+ok(await rowPlaced() === rowEmpty, 'and the line arriving has moved no button in its row, nor made the row taller', `${rowEmpty} → ${await rowPlaced()}`);
+{
+  await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = '@cy @dee hi'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  ok(await text(m, '.p-hint') === 'Only 2 hear this. Cy\'s replies hidden', 'names at the start with one of them hidden: the two joined', await text(m, '.p-hint'));
+  // The longest it can be: every name the live board's longest, in a window 440px wide.
+  await m.resize(440, 980);
+  await sleep(150);
+  // Written and read in one step, before the page draws its own line again.
+  const long = await m.evalJs(`(() => { const h = document.querySelector('.p-hint'); const was = h.textContent;
+    h.textContent = ''; const empty = ${rowPlacedJs};
+    h.textContent = "Only Orchestratinator Desktop Dev hears this. Orchestratinator Desktop Dev's replies hidden"; const full = ${rowPlacedJs};
+    const r = h.getBoundingClientRect(); const out = { same: empty === full, empty, full, h: r.height, lh: parseFloat(getComputedStyle(h).lineHeight), w: r.width, cut: h.scrollHeight > h.clientHeight + 1 };
+    h.textContent = was; return JSON.stringify(out); })()`).then(JSON.parse);
+  ok(long.same && long.h <= 2 * long.lh + 0.5 && long.w > 60 && long.cut, 'at 440px its longest line, with the board\'s longest name twice, is cut at two lines and moves no button either', JSON.stringify(long));
+  await m.resize(760, 980);
+  await m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await m.waitFor(`document.querySelector('.p-hint').textContent === "Cy's replies hidden"`, { timeout: 4000 }).catch(() => {});
+}
 ok(await nudgeH() === nudgeH0, 'and the longer hint does not squeeze the Nudge button onto a second line', `${nudgeH0}px → ${await nudgeH()}px`);
 await hostEv([{ type: 'turn', channel: 'lab', agent: 'cy', session_id: 'sess-cy', role: 'assistant', text: 'cy, said while hidden', at: new Date().toISOString(), uuid: 'hid-1' }]);
 await hostEv([{ type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sess-bo', role: 'assistant', text: 'bo, said meanwhile', at: new Date().toISOString(), uuid: 'hid-2' }]);
@@ -407,6 +514,7 @@ now = await rows();
 box = await boxOf('dee');
 ok(box.off && box.focused && !now.some((r) => r.by === 'dee' || r.by === 'cy') && now.some((r) => r.by === 'bo'), 'with Bo, Dee and Ed shown, a click on Dee\'s box hides Dee (a toggle), leaving Bo\'s', JSON.stringify(box));
 ok(!now.some((r) => r.key === both.key) && now.some((r) => r.body === 'hello room'), 'the message to Cy and Dee goes once both are hidden; the one Bo also heard stays');
+ok(await text(m, '.p-hint') === '2 replies hidden', 'two who will hear it hidden are a number under the box, not their names', await text(m, '.p-hint'));
 await m.key('Enter');
 await sleep(200);
 now = await rows();
@@ -451,6 +559,42 @@ ok(movedBy.wide <= 170, 'and a short name\'s box is no wider than 170px with thr
 ok(!movedBy.cut.length, 'each of the three read whole: 128 messages, 12 tasks, 2 claimed', JSON.stringify(movedBy.cut));
 const spill = JSON.parse(await m.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part')].filter((p) => { const r = p.getBoundingClientRect(); return [...p.querySelectorAll('button, .m-state')].some((n) => { const b = n.getBoundingClientRect(); return b.right > r.right || b.bottom > r.bottom; }); }).map((p) => p.dataset.forAgent))`));
 ok(!spill.length, 'and everything in each box is inside it', JSON.stringify(spill));
+// Jira OR-230 (costmo's screenshots, 2026-12-29): the bell and the stop sign stood in the middle of the box, after the
+// room kept for three badges, lined up with nothing and at a distance from the right edge that went with the name's
+// length. They stand against the right edge now, Stop under the ✕, and unread is the badge next to the bell.
+{
+  const edge = JSON.parse(await m.evalJs(`(() => {
+    const box = document.querySelector('.m-part[data-for-agent="bo"]'); const own = box.innerHTML;
+    const pill = (c, t) => '<button type="button" class="m-pill m-pill-' + c + '">' + t + '</button>';
+    const sets = [[], ['unread'], ['tasks', 'unread'], ['claimed', 'tasks', 'unread']]; const mark = { unread: '✉ 3', tasks: '☰ 1', claimed: '☑ 1' };
+    const out = [];
+    for (const name of ['Bo', 'Orchestratinator Desktop Dev']) for (const set of sets) {
+      box.innerHTML = own; box.querySelector('.m-row-name b').textContent = name;
+      box.querySelectorAll('.m-pill').forEach((x) => x.remove()); box.querySelector('.m-row-badges').insertAdjacentHTML('afterbegin', set.map((c) => pill(c, mark[c])).join(''));
+      const r = box.getBoundingClientRect(); const of = (q) => box.querySelector(q)?.getBoundingClientRect();
+      const d = (q) => Math.round((r.right - of(q).right) * 10) / 10;
+      out.push({ name, n: set.length, bell: d('.m-bell'), stop: d('.m-stop'), x: d('.m-remove'), gap: set.length === 1 ? Math.round((of('.m-bell').left - of('.m-pill-unread').right) * 10) / 10 : null, w: Math.round(r.width) });
+    }
+    box.innerHTML = own;
+    return JSON.stringify(out);
+  })()`));
+  const same = (k) => new Set(edge.map((e) => e[k])).size === 1;
+  ok(same('bell') && same('stop') && edge.length === 8, 'with no badge, one, two and three, on a short name and a long one, the bell and the stop sign are each the same distance from their box\'s right edge', JSON.stringify(edge));
+  ok(edge.every((e) => e.stop === e.x), 'and Stop\'s right edge is the ✕\'s right edge above it', JSON.stringify(edge.map((e) => [e.stop, e.x])));
+  ok(edge.filter((e) => e.n === 1).length === 2 && edge.filter((e) => e.n === 1).every((e) => e.gap === 3), 'a lone unread badge is next to the bell, at the row\'s 3px gap', JSON.stringify(edge.filter((e) => e.n === 1)));
+  // And as the page itself draws all three (the seed's board, by its control file): in the order they are seen, which is the order Tab takes.
+  writeFileSync(CTL, JSON.stringify({ board: { bo: { mail: 1, open: 1, claimed: 1 } } }));
+  await m.waitFor(`document.querySelectorAll('.m-part[data-for-agent="bo"] .m-pill').length === 3`, { timeout: 12000 }).catch(() => {});
+  const drawn = JSON.parse(await m.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part[data-for-agent="bo"] .m-row-badges button')].map((b) => [b.dataset.kind || b.dataset.which || b.dataset.act, Math.round(b.getBoundingClientRect().left)]))`));
+  ok(drawn.map((x) => x[0]).join() === 'claimed,assigned,unread,m-nudge,stop' && drawn.every((x, i) => !i || x[1] > drawn[i - 1][1]),
+    'Bo with a claimed task, an unclaimed one and mail: the page draws claimed, tasks, unread, bell, Stop from the left, and its buttons are in that order for Tab', JSON.stringify(drawn));
+  writeFileSync(CTL, '{}');
+  await m.click('.m-part[data-for-agent="bo"] [data-act="m-pill"][data-which="unread"]');
+  await m.waitFor(`document.querySelector('#dlg')?.open && !!document.querySelector('#dlg [data-do="advance"]')`, { timeout: 6000 }).catch(() => {});
+  await m.click('#dlg [data-do="advance"]');
+  await m.waitFor(`!document.querySelector('.m-part[data-for-agent="bo"] .m-pill')`, { timeout: 12000 }).catch(() => {});
+  ok(JSON.stringify(await pills('bo')) === '[]', 'the fixture: Bo\'s board is empty again', JSON.stringify(await pills('bo')));
+}
 await m.press('.m-part[data-for-agent="cy"] .m-row-name b');
 now = await rows();
 const was = all0.map((r) => r.key);
@@ -459,7 +603,7 @@ ok(!(await boxOf('cy')).off && !(await offBoxes()).length && JSON.stringify(back
 const iBo = now.findIndex((r) => r.body === 'bo, said meanwhile');
 const iCy = now.findIndex((r) => r.body === 'cy, said while hidden');
 ok(iCy >= 0 && iBo === iCy + 1 && iCy >= all0.length, 'and what Cy said while hidden is there now, in line: after everything before it and ahead of what Bo said next', `cy ${iCy}, bo ${iBo} of ${now.length}`);
-ok(!/hidden above/.test(await text(m, '.p-hint')), 'with nobody hidden the hint says nothing about it', await text(m, '.p-hint'));
+ok(await text(m, '.p-hint') === '' && await rowPlaced() === rowEmpty, 'with nobody hidden the line under the box is empty again, and the row is as it was before it came', `${await text(m, '.p-hint')} | ${rowEmpty} → ${await rowPlaced()}`);
 // Jira OR-194, by a real pointer (desktop-dev, 2026-12-27): the first press of a double one on a name put "hidden" in every
 // other box, they widened, and the second fell on the neighbour's ✕, which took it out of the room.
 const spot = async (sel) => JSON.parse(await m.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }); })()`));
@@ -522,6 +666,12 @@ const { fileURLToPath } = await import('node:url');
 const seedForm = fileURLToPath(new URL('./seed-form.mjs', import.meta.url));
 const formSeed = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form'], { stdio: 'ignore' });
 const formSeed2 = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form2', '--agent', 'typist2'], { stdio: 'ignore' });
+// A run that stops before the two kill() lines below (a throw, or the
+// runner ending it) left both seeders polling a board that was gone
+// (OR-207's helper, 2026-12-30). kill() on one already ended does nothing.
+const endSeeds = () => { formSeed.kill(); formSeed2.kill(); };
+process.once('exit', endSeeds);
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { endSeeds(); process.exit(1); });
 for (const a of ['typist', 'typist2']) {
   await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === '${a}')`, { timeout: 12000 }).catch(() => {});
   await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = '${a}'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
@@ -620,8 +770,8 @@ await chipClick('bo');
 ok(await lit() === '["bo"]' && !(await allOn()), 'narrowed to Bo, with Ed still in the room', await lit());
 await m.click('.m-part[data-for-agent="ed"] [data-act="m-remove"]');
 await m.waitFor(`document.querySelectorAll('.m-part').length === 1`, { timeout: 5000 }).catch(() => {});
-ok(await lit() === '["bo"]' && await allOn() && /Everyone in the room hears this/.test(await text(m, '.p-hint')),
-  'Ed removed, Bo is the whole room, and the room says everyone hears', `${await lit()} | ${await text(m, '.p-hint')}`);
+ok(await lit() === '["bo"]' && await allOn() && await boxSays() === 'Message everyone…' && await text(m, '.p-hint') === '',
+  'Ed removed, Bo is the whole room, and the room says everyone hears', `${await lit()} | ${await boxSays()} | ${await text(m, '.p-hint')}`);
 await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {});
 await lockFree(m, 'ed');
 await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);

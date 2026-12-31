@@ -1491,6 +1491,18 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .p-actions { display: flex; align-items: center; gap: 8px; --p-ctl-h: 28px; }
 .p-actions .btn { height: var(--p-ctl-h); }
 .p-hint { font-size: 10.5px; flex: 1 1 auto; line-height: 1.35; }
+/* A room's line comes and goes (Jira OR-231: it speaks only when it says what
+   the window does not show), so it takes the room the buttons leave and never
+   its own: at its words' width it pushed the Nudge button narrower as it came.
+   Two lines at most, which is the buttons' height (2 × 14px), so the row is
+   no taller with it; a longer one is cut and read whole on its hover. It
+   keeps 106px whatever the buttons want, which is "Nobody here is called
+   @zed" on two lines: with no floor, one long name on the Nudge button left
+   the line 28px at 440px, and the reason a message would not send was a
+   few letters (service-developer-2's read, 2026-12-30). The long name gives
+   way instead (.m-nudge-who is cut), and since the room is kept with the
+   line empty too, nothing moves when it speaks. */
+body.meeting .p-actions .p-hint { flex: 1 1 0; min-width: 106px; line-height: 14px; max-height: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 /* The stop sign, in the row it belongs to rather than on every desk.
    Hollow, because at this size a filled octagon is a red dot and the eight
@@ -2232,6 +2244,23 @@ body.popout .deskpanel.pop-wide:has(> .p-deskslot) {
 body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-head .m-leadslot { margin-left: auto; }
 .m-add { font-size: 12px; max-width: 220px; }
+/* The header is one row at any width, and End meeting is whole on one line
+   (Jira OR-231; costmo's screenshots, 2026-12-29: the button on two lines at
+   750px, and the lead's button over the title at 470px). What gives way, in
+   this order: the team's name is cut with "…" (whole on its hover), then
+   Add a desk narrows, then the lead's name is cut. A flex row shrinks its
+   items together, so the order is in the weights: each is a thousand times
+   the next, and one has reached its floor before the next has lost a pixel.
+   The title is a grid so that its floor is "Meeting room" whole and the
+   team's name is the column that gives way. It keeps 32px: at nothing (the
+   first cut, at 480px and under) there was no "…" and nothing to hover for
+   the whole name, which three readers took for the name being gone. */
+.m-head .p-id { display: grid; grid-template-columns: auto minmax(32px, auto); flex: 0 1000000 auto; min-width: min-content; }
+.m-head .p-id .p-persona-read { white-space: nowrap; }
+.m-head .m-team { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-head .m-addslot { display: inline-flex; flex: 0 1000 auto; min-width: 84px; }
+.m-head .m-add { flex: 0 1 auto; min-width: 0; }
+.m-head [data-act="m-end"] { flex: none; white-space: nowrap; }
 .m-parts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex: none; }
 .m-empty { font-size: 12px; }
 .m-part {
@@ -2251,8 +2280,10 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 /* The lead control (0.17.15, site-designer's §3): a drawn face, the select
    over it at no opacity, so the platform's own list still opens. No lead is
    a square the height of End meeting (.btn: 12px type, 4px padding, 1px
-   border); a lead is the flag and the name. */
-.m-head .m-leadslot { position: relative; display: inline-flex; }
+   border); a lead is the flag and the name. The slot is what the header's
+   row narrows (the last to give way, above), and the face narrows with it. */
+.m-head .m-leadslot { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 28px; }
+.m-head .m-leadslot .m-lead-face { min-width: 0; }
 .m-lead-face { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: calc(1lh + 10px); aspect-ratio: 1; padding: 0; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--muted); }
 .m-lead-face.on { aspect-ratio: auto; padding: 0 8px; max-width: 160px; color: var(--accent); border-color: var(--accent); }
 .m-lead-face.off { opacity: .45; }
@@ -2267,7 +2298,8 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .lw-lead .m-leadGlyph { width: 11px; height: 11px; }
 /* The box is a control: a click outside its buttons hides or shows this
    desk's part of the transcript. Hidden reads as off without dimming its
-   badges, bell or stop sign, which all still work. */
+   badges, bell or stop sign, which all still work. Its two colour edges are
+   faded further down, after every rule that sets them. */
 .m-part[data-act="m-show"] { cursor: pointer; user-select: none; }
 .m-part[data-act="m-show"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .m-part.m-off { border-style: dashed; border-left-style: solid; border-top-style: solid; }
@@ -2278,7 +2310,7 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
    widened every other box as one was pressed, and the second press of a
    double one fell on the neighbour's ✕. */
 .m-part { position: relative; }
-.m-part .m-off-word { position: absolute; top: -9px; left: 6px; font-size: 9px; line-height: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; pointer-events: none; }
+.m-part .m-off-word { position: absolute; top: -9px; left: 6px; font-size: 9px; line-height: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text); font-weight: 600; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; pointer-events: none; }
 .m-part.s-working .m-state { color: var(--busy); }
 .m-part.s-needs-you { border-color: color-mix(in srgb, var(--wait) 55%, var(--border)); border-left-color: var(--m-c); background: var(--wait-bg); }
 .m-part.s-needs-you .m-state { color: var(--wait); font-weight: 600; }
@@ -2391,18 +2423,26 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
    meeting. So the widest state words stand unseen under the one shown, and
    each badge has a place of its own, there or not, before the bell and the
    stop sign. Small ones: at a badge's own size a room of four took two rows
-   where one had done, and a name of five letters is wider than all five. */
+   where one had done, and a name of five letters is wider than all five.
+   The five stand against the box's right edge (Jira OR-230): from the left,
+   the bell stood after 98px of kept room, in the middle of a long name's box
+   and lined up with nothing. Stop is last, under the ✕; unread is the badge
+   next to the bell, so one badge alone has no gap beside it. renderMeeting
+   draws the buttons in this order, so Tab follows what is seen. The row is
+   said for each: a grid puts an item whose column is left of the one before
+   it on a new row, so one row must not depend on the order they are drawn. */
 .m-row { display: flex; align-items: center; gap: 6px; }
 .m-row-name .m-remove { margin-left: auto; }
 .m-part .m-state { display: inline-grid; white-space: nowrap; }
 .m-part .m-state::before, .m-part .m-state::after { height: 0; overflow: hidden; visibility: hidden; }
 .m-part .m-state::before { content: 'reopening…'; grid-area: 2 / 1; font-weight: 400; }
 .m-part .m-state::after { content: 'needs you'; grid-area: 3 / 1; font-weight: 600; }
-.m-row-badges { display: grid; grid-template-columns: 33px 28px 28px auto auto; justify-content: start; gap: 3px; min-height: 22px; }
+.m-row-badges { display: grid; grid-template-columns: 28px 28px 33px auto auto; justify-content: end; gap: 3px; min-height: 22px; }
+.m-row-badges > * { grid-row: 1; }
 .m-row-badges .m-pill { box-sizing: border-box; width: 28px; padding: 1px 0; font-size: 10px; word-spacing: -4px; text-align: center; white-space: nowrap; overflow: hidden; }
-.m-row-badges .m-pill-unread { grid-column: 1; width: 33px; }
+.m-row-badges .m-pill-claimed { grid-column: 1; }
 .m-row-badges .m-pill-tasks { grid-column: 2; }
-.m-row-badges .m-pill-claimed { grid-column: 3; }
+.m-row-badges .m-pill-unread { grid-column: 3; width: 33px; }
 .m-row-badges .m-bell { grid-column: 4; padding: 0 4px; }
 .m-row-badges .m-stop { grid-column: 5; padding: 0 4px; }
 /* Hair along the top of a participant's box and its To chip (costmo):
@@ -2410,6 +2450,13 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-part, .m-to .m-to-one { border-top: 3px solid var(--m-h, var(--border)); }
 /* The unread and needs-you outlines colour every side; the hair stays on top. */
 .m-part.has-unread, .m-part.s-needs-you { border-top-color: var(--m-h, var(--border)); }
+/* A hidden agent's shirt and hair at about a third of their colour (Jira
+   OR-231; costmo asked for "slightly", so no more than this and the word in
+   the tag): at full strength the box read as a shown one at a glance. Last,
+   because the unread and needs-you outlines above put the shirt and the hair
+   back at full strength and would win by coming later. The other edges, the
+   amber of one that needs you, and every button in the box are as they were. */
+.m-part.m-off { border-left-color: color-mix(in srgb, var(--m-c) 35%, transparent); border-top-color: color-mix(in srgb, var(--m-h, var(--border)) 35%, transparent); }
 
 /* Attachments (issue #31): files above the box before Send, each with its
    own remove, a thumbnail for an image and its extension for anything else,

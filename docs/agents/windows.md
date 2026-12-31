@@ -74,6 +74,10 @@ record.
   `test:host`,
   `test:seats`, `test:update` and `test:agent` are not in it, so its PASS
   says nothing about their rows.
+- **Page checks run there too, side by side and unseen** (0.20.8):
+  `node .claude\skills\measure-the-desktop\windows\check-pages.mjs <commit>
+  <name>[,<name>…] [--patch <file>]`, for every check with a
+  `run-check-<name>.sh`; `check-page.mjs` is for the five without one.
 - **`test:host` runs there since 0.19.4, through one command only**:
   `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
   [--patch <file>] [--against <commit>]` (core-windows, 2026-12-16). By

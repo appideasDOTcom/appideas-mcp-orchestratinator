@@ -1,0 +1,100 @@
+[
+ [
+  "Add: old rule: out anywhere is left out",
+  "floor",
+  "src/ui/floor.js",
+  "      if (met ? !mine(d) : outKeys.has(`${channel}|${d.agent}`)) continue;",
+  "      if (met || outKeys.has(`${channel}|${d.agent}`)) continue;"
+ ],
+ [
+  "Add: anybody's agent",
+  "floor",
+  "src/ui/floor.js",
+  "if (met ? !mine(d) : outKeys",
+  "if (met ? false : outKeys"
+ ],
+ [
+  "Add: own window offered",
+  "floor",
+  "src/ui/floor.js",
+  "if (met ? !mine(d) : outKeys.has(`${channel}|${d.agent}`)) continue;",
+  "if (met && !mine(d)) continue;"
+ ],
+ [
+  "Add: board list not read",
+  "floor",
+  "src/ui/floor.js",
+  "    return (meetings ?? []).some((x) => x.channel === channel && String(x.id) !== String(id) && (x.agents ?? []).includes(agent));",
+  "    return false;"
+ ],
+ [
+  "Add: this room counts",
+  "floor",
+  "src/ui/floor.js",
+  "x.channel === channel && String(x.id) !== String(id) && (x.agents",
+  "x.channel === channel && (x.agents"
+ ],
+ [
+  "Add: any floor counts",
+  "floor",
+  "src/ui/floor.js",
+  "(x) => x.channel === channel && String(x.id)",
+  "(x) => String(x.id)"
+ ],
+ [
+  "Add: window's word ignored",
+  "floor",
+  "src/ui/floor.js",
+  "    if (o) return !!o.meeting;\n",
+  "    if (o?.meeting) return true;\n"
+ ],
+ [
+  "Add: base by spelling",
+  "floor",
+  "src/ui/floor.js",
+  "const baseOf = (d) => d.twin?.of ?? d.agent;\n    const here",
+  "const baseOf = (d) => d.agent.replace(/-\\d+$/, '');\n    const here"
+ ],
+ [
+  "Add: no session here check",
+  "floor",
+  "src/ui/floor.js",
+  "    for (const d of desks ?? []) if (inRoom.has(d.agent)) here.add(baseOf(d));\n",
+  ""
+ ],
+ [
+  "Add: no grouping",
+  "floor",
+  "src/ui/floor.js",
+  "const baseOf = (d) => d.twin?.of ?? d.agent;\n    const here",
+  "const baseOf = (d) => d.agent;\n    const here"
+ ],
+ [
+  "Add: asked of the meeting's session",
+  "floor",
+  "src/ui/floor.js",
+  "first(desks) ?? met[0]",
+  "met[0]"
+ ],
+ [
+  "Add: making one is free",
+  "floor",
+  "src/ui/floor.js",
+  "      if (!met && d.twin?.meeting) continue;\n",
+  ""
+ ],
+ [
+  "Add: made and not listed yet is free",
+  "floor",
+  "src/ui/floor.js",
+  "if (!met && d.twin?.meeting) continue;",
+  "if (!met && d.twin?.meeting && !d.hosted) continue;"
+ ],
+ [
+  "Add: no reason",
+  "floor",
+  "src/ui/floor.js",
+  "const no = free.length ? null : refusal(d);",
+  "const no = null;"
+ ]
+]

@@ -25,6 +25,9 @@ tree.
   be rebuilt in a scratch dir: `git archive <base>`, `git init`, commit,
   `git apply` each layer, then `git tag v<last> HEAD` if `version-mixes.sh`
   runs there.
+- **Name the commit in every diff, never `HEAD`.** costmo commits when he
+  chooses: a patch cut with `git diff HEAD` came out nearly empty because HEAD
+  had taken the work a minute before (0.20.7).
 - **Fingerprints**: `shasum -a 256` of the diff file, and of every changed
   file (`git status --porcelain | awk '{print $2}' | while read f; do shasum
   -a 256 "$f"; done`). Name `-a 256`; plain shasum is SHA-1 (CLAUDE.md,
@@ -239,6 +242,22 @@ in minutes:
 - **The review threads are answered when the patch is handed over**, with
   the patch's sha256 in the thread, and left unresolved: QA resolves them
   on its re-measure (`gh api …/pulls/<n>/comments/<id>/replies -f body=…`).
+
+## One item's patch out of a tree that holds several (0.20.7)
+
+QA takes items one at a time, and two of them touch the same file. The tree is
+left as it is:
+
+```
+W=$(mktemp -d); git archive <base> | tar -x -C "$W"; cd "$W" && git init -q && git add -A && git -c user.name=x -c user.email=x@x commit -qm base
+cp <tree>/<file> <file>                                # each file this item changes, as the tree has it
+git apply -R --include='<shared file>' <other item's patch>    # take the other item's lines back out
+git diff > <this item>.patch
+```
+
+Then prove it both ways: it applies to the base alone, and with the others, in
+either order, it gives the tree's own bytes (`git write-tree`). Run the item's
+rows in "$W" too: a row that leans on the other item is red there.
 
 ## Reading someone else's patch without running it (core-pi, 0.19.9 and 0.19.10)
 

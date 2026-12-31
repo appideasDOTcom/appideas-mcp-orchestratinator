@@ -65,7 +65,7 @@
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -4382,7 +4382,7 @@ say({ type: 'ready', api: 1 });
   await addFile({ manifest: { manifest_version: 1, id: 'saver', name: 'Hours: all', version: '1.0.0', description: 'Saves a file.', author: { name: 'APPideas' }, view: { entry_point: 'view.html', scope: 'board' } }, view: SAVER });
   const w = await hooked({ base: `${base}/addon?id=saver` });
   await w.resize(900, 700);
-  const dir = mkdtempSync(`${tmpdir()}/check-addons-saved.`);
+  const dir = mkdtempSync(join(tmpdir(), 'check-addons-saved.')); // join: Chrome on Windows saves nothing into a path with a / in it
   const set = await w.cmd('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
   if (set.error) throw new Error(`the browser takes no downloads: ${set.error.message}`);
   await until(w, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the view is shown');
