@@ -812,7 +812,29 @@ merges were read back. What did that:
   the live tier; neither had run, and a list held two entries the round had
   made stale. Asked at the close, they cost 50 minutes after his last look.
 - **Read git before building a commit dialog.** He had already committed
-  every lane's notes, and the dialog was not needed.
+  every lane's notes, and the dialog was not needed. `room.mjs pushed
+  <folders>` reads every repo's head, GitHub's and what is uncommitted in one
+  call; the Lead typed that loop by hand all morning.
+- **The Lead's own notes go into core before the desktop's last pin.** Two
+  notes files written after the pin moved core's head, and the pin had to
+  follow it: a re-pin without a rebuild, a pin check, and one more commit of
+  his in each repo. Write the record and this skill's section when the last
+  lane reports, then name the commit for the pin once.
+- **A log line's stamp is made by the command that writes it**:
+  `echo "- $(date '+%-I:%M %p'): …" >> <plan>`. Reading `date` first and
+  typing the time into the next command was still wrong by one to nine
+  minutes, again and again in one morning, for the Lead and for a lane.
+- **A fix from his look goes back to him the same way, in one dialog.** The
+  tunnel, the test desktop on the same owner and the fixed build come back
+  on the Lead's word (about two minutes). Then one question holds every
+  step and an option for each end he can meet, "I see my own teams" among
+  them, since the phone may have been paired back to his computers. On his
+  answer the service and the desktop read their records before "end".
+- **A lane's standing mutant lists are asked about in the first hour.** The
+  phone's 401 had not run for five days; three had gone weak when the line
+  they guarded moved, and no check said so (a check that the mutant's text
+  is still there does not say its row still goes red). Two idle lanes traced
+  the three in twelve minutes, one from a copy by patch.
 
 ## The day it ships
 

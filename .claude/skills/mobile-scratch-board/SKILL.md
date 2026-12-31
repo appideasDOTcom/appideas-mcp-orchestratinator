@@ -27,6 +27,11 @@ seeded are in the header of `board.mjs`.
   take must name the folder as listed). Set `TMPDIR` to
   `getconf DARWIN_USER_TEMP_DIR` in an agent shell first.
 - Ports in use say so and stop; pass `--port`.
+- **The phone's live tier runs against it.** At a release core brings the
+  board up fresh (`board.sh up`, about 10 s), gives the phone's developer the
+  hop's address and the key, and the phone repo's `npm run test:live` runs
+  through the hop (0.20.9: 16 of 16 in under two minutes). `board.sh down`
+  when it says it is done: the gate's page checks need both ports.
 
 The contract it serves is `board.mobile` on the appideas-mcp-orchestratinator
 channel. A route or field the contract lists is checked on this board before

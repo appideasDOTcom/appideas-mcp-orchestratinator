@@ -146,6 +146,11 @@ not at the base commit: only the total goes up by one (0.19.12, 20 to 21).
 When a line one mutant removed has become two, the new entry removes both,
 or it tests less than it did (0.19.9, the rename list's "host's events").
 A list is written as JSON by a script, never by hand, then validated.
+**It says a mutant's text is still there, not that its row still goes red.**
+When the behaviour moves to another line and the old line stays, the mutant
+applies, breaks nothing, and reads as kept. The phone's lists held three of
+those for five days (0.20.9, `rounds/0.20.9.md`); only running a list shows
+one, as "applied, row green".
 
 **Run `validate-mutants.mjs` on every kept list after a round, not only
 the one you wrote.** QA found one kept row that no longer applied (PR #57
