@@ -1679,15 +1679,16 @@ try {
       {
         const rowsFor = async (agent, a) => (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=${agent}&limit=50`, { headers: a ? hdr(a) : {} })).json()).rows;
         const deskFor = async (agent, a) => (await (await fetch(`${B}/api/floor`, { headers: a ? hdr(a) : {} })).json()).channels.find((c) => c.channel === 'open-floor')?.desks.find((d) => d.agent === agent);
-        const readBy = async (agent, text) => {
-          const [host, session, hp] = agent === 'gdev' ? ['op_g~mac', 's-gdev', guest()] : ['h-own', 's-odev', null];
-          await filed(agent, host, session, text, hp);
+        // Filed as the agent's own computer files it: the guest's host for the guest's agent.
+        const fileAt = (agent, text) => { const [host, session, hp] = agent === 'gdev' ? ['op_g~mac', 's-gdev', guest()] : ['h-own', 's-odev', null]; return filed(agent, host, session, text, hp); };
+        const readBy = async (agent, text, say = (t) => whose(t?.by)) => {
+          await fileAt(agent, text);
           const id = (await rowsFor(agent)).at(-1).id;
           const out = { turns: [], last: [] };
           for (const a of askers) {
-            out.turns.push(whose((await rowsFor(agent, a)).find((r) => r.id === id)?.by));
+            out.turns.push(say((await rowsFor(agent, a)).find((r) => r.id === id)));
             const t = (await deskFor(agent, a))?.last_turn;
-            out.last.push(t?.id === id ? whose(t.by) : 'not the last turn');
+            out.last.push(t?.id === id ? say(t) : 'not the last turn');
           }
           return out;
         };
@@ -1702,6 +1703,54 @@ try {
         eq(await readBy('gdev', bellFrom('Chris')), both(chrisIs), 'and one the owner pressed there is the owner\'s');
         eq(await readBy('odev', 'Attached by the operator:\n- /u/3/own.png'), both(chrisIs), 'files alone, with no sender, are the agent\'s operator\'s');
         eq(await readBy('gdev', 'From Chris:\n\nAttached by Chris:\n- /u/3/o2.png'), both(chrisIs), 'and another operator\'s files alone are theirs');
+        // `by` is beside `from` and never fills it in (QA's finding 1 on
+        // 0.20.9). Every shipped phone reads a turn with no `from` as its
+        // agent's own operator's and draws one that has it under that name,
+        // so a `from` put on a line typed with none draws the owner's own
+        // words on his phone as somebody else's. To every asker alike.
+        {
+          const sender = (t) => (t ? ('from' in t ? t.from : 'no from') : 'no row');
+          const none = both(askers.map(() => 'no from'));
+          eq(await readBy('odev', 'typed at the owner\'s agent, once more', sender), none, 'a line with no sender at the owner\'s agent is served with no from, to all six askers, in its turns and as the desk\'s last turn');
+          eq(await readBy('gdev', 'typed at the guest\'s agent, once more', sender), none, 'and so is one at the guest\'s agent');
+          eq(await readBy('odev', 'Attached by the operator:\n- /u/3/own3.png', sender), none, 'and files alone');
+          eq(await readBy('gdev', 'nudge', sender), none, 'and a bell the agent\'s own operator pressed');
+          eq(await readBy('odev', 'From Gail:\n\nsigned, once more', sender), both(askers.map(() => 'Gail')), 'a signed line keeps the name it was typed with, to its writer too');
+        }
+        // And each listener of a stream reads its own answer (QA's finding
+        // 2): a stream is one asker's connection, so a turn it carries says
+        // `you` for who holds that connection. Six at once on one desk.
+        {
+          const listen = async (agent, a) => {
+            const ctl = new AbortController();
+            const r = await fetch(`${B}/api/floor/stream?channel=open-floor&agent=${agent}`, { headers: a ? hdr(a) : {}, signal: ctl.signal });
+            const l = { status: r.status, turns: [], close: () => ctl.abort() };
+            (async () => {
+              const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+              try {
+                for (;;) {
+                  const { value, done } = await rd.read(); if (done) break;
+                  buf += dec.decode(value, { stream: true });
+                  for (let i; (i = buf.indexOf('\n\n')) >= 0;) { const d = buf.slice(0, i).split('\n').find((x) => x.startsWith('data: ')); buf = buf.slice(i + 2); const ev = d ? JSON.parse(d.slice(6)) : null; if (ev?.type === 'turn' && ev.turn) l.turns.push(ev.turn); }
+                }
+              } catch { /* closed */ }
+            })();
+            return l;
+          };
+          const streamed = async (agent, text, mark) => {
+            const ls = [];
+            for (const a of askers) ls.push(await listen(agent, a));
+            await fileAt(agent, text);
+            const got = (l) => l.turns.find((t) => String(t.text ?? '').includes(mark));
+            for (let i = 0; i < 100 && !ls.every(got); i++) await sleep(50);
+            const out = ls.map((l) => (l.status === 200 ? (got(l) ? whose(got(l).by) : 'no turn came') : `status ${l.status}`));
+            for (const l of ls) l.close();
+            return out;
+          };
+          eq(await streamed('gdev', 'typed at the guest\'s agent, live', 'agent, live'), gailIs, 'on /api/floor/stream a line with no sender at the guest\'s agent reaches six listeners as each one\'s own answer: Gail\'s own to her and to a second Gail, Gail\'s to the owner at the keyboard and on his phone');
+          eq(await streamed('odev', 'typed at the owner\'s agent, live', 'agent, live'), chrisIs, 'and one at the owner\'s agent: his own at the keyboard, on his phone and to a guest of his name, Chris\'s to Gail and to Pat');
+          eq(await streamed('gdev', 'From Chris:\n\nto the guest\'s agent, live', 'agent, live'), chrisIs, 'and a signed one by its name');
+        }
       }
     }
   }

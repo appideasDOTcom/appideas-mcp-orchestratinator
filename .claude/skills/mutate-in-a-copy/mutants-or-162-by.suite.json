@@ -58,5 +58,7 @@
   ["a guest's agent is read as the owner's on a route's turns", "service", "src/floor.js", "operator: store.deskOperator?.(channel, agent) ?? null, owner: store.ownerName?.() ?? null, viewer: askerOf(req),", "operator: null, owner: store.ownerName?.() ?? null, viewer: askerOf(req),"],
   ["a guest's agent is read as the owner's on a desk's last turn", "service", "src/floor.js", "operator: t.role === 'user' ? store.deskOperator?.(channel, p.agent) ?? null : null, owner: ownerNamed", "operator: null, owner: ownerNamed"],
   ["the asker's relayed name is not read: only the owner's kept name", "service", "src/floor.js", "name: String(req?.relay?.name ?? store.ownerName?.() ?? '').trim() || null });", "name: String(store.ownerName?.() ?? '').trim() || null });"],
-  ["a meeting's turns are read for nobody", "service", "src/floor.js", "const ctx = turnCtx(req, room.channel, p.agent);", "const ctx = { ...turnCtx(req, room.channel, p.agent), viewer: null };"]
+  ["a meeting's turns are read for nobody", "service", "src/floor.js", "const ctx = turnCtx(req, room.channel, p.agent);", "const ctx = { ...turnCtx(req, room.channel, p.agent), viewer: null };"],
+  ["from is filled in from by on a line typed with no sender (QA, 0.20.9 finding 1)", "service", "src/floor.js", "return out && typeof out === 'object' ? { ...out, by: byOf(out, ctx) } : out;", "if (!out || typeof out !== 'object') return out; const b = byOf(out, ctx); return { ...out, by: b, ...(b.kind === 'person' && !('from' in out) ? { from: b.name } : {}) };"],
+  ["every stream listener is read as the owner at the keyboard (QA, 0.20.9 finding 2)", "service", "src/floor.js", "turn: fromOf(ev.turn, turnCtx(req, channel, agent))", "turn: fromOf(ev.turn, turnCtx({}, channel, agent))"]
 ]
