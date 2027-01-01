@@ -896,6 +896,25 @@ and a half hours.
   is written "not run" with the reason.
 - **The closing ask goes out while the page checks run**: five of six lanes
   had answered within five minutes.
+- **The version in every repository is read before costmo opens a PR**:
+  `package.json` in core and the desktop, `VERSION` in the service, the
+  phone's only when it ships. The service's still said 0.20.10 in a PR titled
+  0.20.11, and cost a push. It moves each round, code or not. The add-on
+  repositories have numbers of their own.
+- **costmo opens the PRs as soon as the work is pushed**, hours before
+  "ready". `gh pr list` in every repository of the round shows them, with
+  GitHub's checks; a new workflow is read there first.
+- **The results file is filled in as each run ends**, not at the close
+  (`docs/.private/<epics>-pr-results.md`), with "not run" and its reason.
+- **With auto-nudge on, no `room.mjs wait` is needed**: the board wakes the
+  Lead for each message, and the wait only said it a second time.
+- **A sitting of five sign-ins on two computers took 25 minutes** because each
+  was rehearsed up to the service's page, each question held the whole
+  address, and nothing was asked that a manifest or a log could answer. The
+  order is in `rounds/0.20.11.md`; the rig is the desktop repo's
+  `docs/plan/add-ons-sitting.md` and, on a PC, `win-sitting-kit.sh`.
+- **A question from costmo about something on the screen is answered first**:
+  "press Not Now", then why. Find the program by its path in `ps`.
 
 ## The day it ships
 

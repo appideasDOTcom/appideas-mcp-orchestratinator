@@ -824,7 +824,9 @@ own list, `../mobile-scratch-board/mutants-or-162-by.contract.json`.
 
 **`version-mixes.sh [v<previous>]`** runs the previous release's own test:host,
 test:seats and test:update with this tree's host on its board, then its host on
-this tree's board (about 20 minutes, a step of every release: **lead-a-round**).
+this tree's board (about 12 minutes a half, a step of every release:
+**lead-a-round**). `MIX=new-board` runs one half, enough when `host/` only
+moved its version (0.20.11).
 A red there is read against the old suite first: v0.18.6's test:host has a race
 of its own (CLAUDE.md, "Released as v0.19.2"). Against v0.19.8, the new-host
 half has one known red: "with no shell (Windows), the command runs as it is".
