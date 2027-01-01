@@ -1,9 +1,10 @@
----
-name: capture-a-burst
-description: Keep the evidence of a host→board failure burst before a deploy or a log rotation takes it — the capture that runs on this machine as a LaunchAgent, how to install and stop it, how to read what it saved, and how to prove it on a staged burst without touching the live board. Use for issue #5 step 3, before attributing any burst, and before changing the capture.
----
+# Capturing a burst (retired 2026-12-31)
 
-# Capturing a burst
+**Retired, and not to be put back.** It ran as a LaunchAgent from 2026-11-30
+watching a host log that did not exist on this Mac; costmo found it, and its
+word for such scripts is "entirely superfluous to begin with". Issue #5, which
+it was built for, was solved on 2026-11-03. Kept for its table of what each
+log says. The installer is deleted. The rest is as it was written.
 
 Issue #5 step 3 (tasks 257 and 258, 2026-11-03). A burst of host→board
 failures can only be explained by lining it up against the board's log and

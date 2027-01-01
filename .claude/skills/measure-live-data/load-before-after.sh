@@ -21,7 +21,7 @@ for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORC
 PREV="${1:?previous tag}"; DB="${2:?a copy of a board database}"; SECS="${3:-120}"; MODE="${4:-work}"
 case "$DB" in *"Application Support"*) echo "refusing: that is a live board's database; pass a copy"; exit 2;; esac
 for p in 9960 9961 9962; do curl -s -m 1 -o /dev/null "localhost:$p/"; [ $? -eq 7 ] || { echo "refusing: port $p is taken"; exit 2; }; done
-W="$(mktemp -d "${TMPDIR:-/tmp}/load-ba.XXXXXX")"; trap 'rm -rf "$W"' EXIT
+W="$(mktemp -d "${TMPDIR:-/tmp}/load-ba.XXXXXX")"; at_end() { end_chrome "$W/chrome.pids"; rm -rf "${W:?}"; }  # own-pids.sh runs it
 mkdir -p "$W/prev"; git -C "$REPO" archive "$PREV" | tar -x -C "$W/prev"; ln -s "$REPO/node_modules" "$W/prev/node_modules"
 echo "load $(/usr/sbin/sysctl -n vm.loadavg) · ${SECS} s each · $MODE · 3 windows and a phone"
 for side in "$PREV:$W/prev" "this tree:$REPO"; do

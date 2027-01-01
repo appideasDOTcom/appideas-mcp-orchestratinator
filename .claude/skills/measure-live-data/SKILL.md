@@ -149,7 +149,7 @@ reaches:
 | deploys | `docker images -a --format '{{.ID}} {{.CreatedAt}}'`: one build per `up --build` | as long as old images aren't pruned |
 | reboots | `last reboot` | since wtmp began |
 | VM under load | `/Library/Logs/DiagnosticReports/com.apple.Virtualization.VirtualMachine_*.cpu_resource.diag` | recent days |
-| Docker Desktop's logs | capture-a-burst's table | ~25 min (monitor.log) to ~10 h (backend) |
+| Docker Desktop's logs | the table in `docs/retired/capture-a-burst/README.md` | ~25 min (monitor.log) to ~10 h (backend) |
 | docker events | `docker events --since …` | **minutes only**, useless for history |
 | what ran | `what-ran.mjs` over every transcript | as long as transcripts are kept |
 

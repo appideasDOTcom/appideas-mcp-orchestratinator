@@ -155,7 +155,8 @@ said so — and every round cost him a switch between VS Code and the floor.
 beside it.
 
 ```bash
-nohup node .claude/skills/watch-the-window/answer-the-form.mjs "$SP/run.log" last &
+# with the harness's run_in_background and a timeout, never nohup or a bare &
+node .claude/skills/watch-the-window/answer-the-form.mjs "$SP/run.log" last
 # then raise the AskUserQuestion, and read $SP/run.log afterwards
 ```
 

@@ -95,7 +95,7 @@ OFF=0; [ "${1:-}" = --offset ] && { OFF="${2:?--offset <number>}"; shift 2; LIST
 # one Mac, made the copy anew under the other run's checks. ORCH_PAGES_COPY
 # still names one. The copy goes when the run ends; the logs are in $OUT.
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/${ORCH_PAGES_COPY:-orch-release-pages.$$}")" || exit 2
-trap 'rm -rf "$COPY"' EXIT
+at_end() { rm -rf "${COPY:?}"; }  # own-pids.sh runs it, after ending what this run started
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
 HEAD="$(cd "$REPO" && git rev-parse --short HEAD)$(cd "$REPO" && [ -n "$(git status --porcelain)" ] && echo ' + uncommitted')"
 echo "### release page checks · $HEAD · copy $COPY · logs $OUT"

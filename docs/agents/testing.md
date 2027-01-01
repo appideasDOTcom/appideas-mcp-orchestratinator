@@ -350,7 +350,7 @@ round, and 0.16.0's from its fourth bullet):
   ten suites unrun). A red that passes alone is not a full run yet. After
   the pages, run the skipped suites in the chain's order, each to its own
   log with load beside it, and report the gate's counts plus theirs:
-  `for s in capture floor …; do npm run test:$s > rest-$s.log 2>&1; done`.
+  `for s in floor …; do npm run test:$s > rest-$s.log 2>&1; done`.
 - **A release-page red in the round's own area is read before it is rerun**
   (0.16.0: check-buildings "the field stays, holding what was typed", red
   once and green 3 of 3 alone). Reading `renderBuildingsSection` found a

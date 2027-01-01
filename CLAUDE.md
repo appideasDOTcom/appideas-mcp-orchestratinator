@@ -251,6 +251,25 @@ Each one has a measured failure or a ruling behind it, in the note named.
 - A probe, kit or clean-up ends only processes it started, by pid (and
   start time), never by a match on a command line: one ended two of
   costmo's Chrome processes on the PC (`rounds/0.19.8.md`).
+- **Whatever you start, you stop, in the same piece of work** (costmo,
+  2026-12-31: "I've been catching a lot of scripts that were started, were
+  not needed, and kept running until I asked them to be stopped. That can't
+  keep happening"). That is every watcher, `tail -f`, `log stream`, server,
+  tunnel, simulator, container and LaunchAgent.
+  - **The default is not to start one.** His word for the one he had just
+    caught was "entirely superfluous to begin with". If one read of a log or
+    a status answers the question, do that. "In case something happens" is
+    not a reason.
+  - One that is needed has its end built in: a `timeout`, a `trap` that kills
+    its children, or the harness's `run_in_background`. Never `nohup`,
+    `disown` or a bare `&`. A script's clean-up runs when it is stopped
+    halfway too, not only on its last line (`verify-ui-change/own-pids.sh`).
+  - Nothing that outlives the session (a LaunchAgent, a `--restart`
+    container) without costmo's yes to that one thing.
+  - Before you report done or go idle, run this and stop what is yours:
+    `ps -xo ppid=,pid=,etime=,command= | awk '$1==1 && $4 !~ "^/(System|Applications|Library|usr/libexec|usr/sbin)/"'`,
+    then `launchctl list | command grep appideas` and `docker ps`. Another
+    agent's is named to that agent at once, not stepped round.
 - costmo's other projects load this Mac all day. Run anyway, quote the load
   beside a result, rerun a red alone, and never wait for quiet or widen a
   timeout. Read a red before calling it load (`testing.md`).

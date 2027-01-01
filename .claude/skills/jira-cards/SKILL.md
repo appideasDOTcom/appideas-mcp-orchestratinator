@@ -75,6 +75,10 @@ the board and both files change the same day.
   after measuring it; it goes to Done when the release holding it is live.
   The move to Needs QA is the only one a developer makes; in a round QA
   leads, QA writes everything else.
+- **A phone card is Done when it has passed QA and the update is submitted**
+  (costmo, 2026-12-31, through QA, 23139). A store's review holds no card and
+  no epic. Reading the stores back afterwards is its own Defer card, and a
+  rejection is a new card. The other apps are as above: Done when live.
 - **A card moves the moment its own step is done** (costmo, 2026-12-30: "We
   need to make sure we're keeping Jira up to date if we expect for it to be an
   effective way to communicate requirements and progress"). Never held for a
@@ -256,8 +260,31 @@ known".
 1. The scope is the epic's children, read by JQL (`parent = OR-<epic>`).
 2. Each card's "Done when" goes into the brief of the reader who checks it.
 3. Passed QA at QA's PASS.
-4. When production is read back: one comment with the proof, then Done.
+4. When production is read back: one comment with the proof, then Done. A
+   phone card: when the update is submitted ("Who moves a card").
 5. A JQL read-back of the round's keys: every one is where it should be.
+
+## An epic the Lead works through: what goes on a card, and when (0.20.10)
+
+costmo, 2026-12-31: "Please keep the Jira cards and statuses up to date as
+work progresses so that it can be followed easily". Each of these is one
+comment, written by the Lead the minute it is true:
+
+1. **The start**, with the move to In Progress: who has it, and anything on
+   the card that today's code says differently.
+2. **Each item of a card that has several** (OR-183 had four), as it ends.
+3. **Needs QA**: what changed, the branch and commit, what ran with its
+   result, and what was not tested.
+4. **The commit, when it came later.** costmo commits when he chooses, so a
+   card often reaches Needs QA first. Write "commit to follow", keep those
+   cards in the plan's table, and add the sha once GitHub has it. Before
+   "ready for QA", read the newest comment of every card for one.
+5. **A figure that was wrong** is corrected in a new comment that names the
+   old one. The old comment stays.
+
+An item that cannot be finished gets a comment with the reason and its card
+goes back to To Do. A new finding is a Backlog card under the epic it belongs
+to, with the reason it was not fixed in the round.
 
 ## The read-back
 

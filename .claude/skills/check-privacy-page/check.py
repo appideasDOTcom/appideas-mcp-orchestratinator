@@ -10,7 +10,7 @@ baseline.json: what was read when the page was last checked. Read-only.
   check.py --page FILE  a saved or staging copy of the page instead of the live one
   --service DIR  --phone DIR  --core DIR   other checkouts
 """
-import argparse, hashlib, html, json, re, subprocess, sys
+import argparse, fnmatch, hashlib, html, json, re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +36,21 @@ def files(root, *globs):
     for f in found:
         h.update(f.relative_to(root).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
     return h.hexdigest()
+
+
+def read_at(root, globs, want):
+    """The newest commit whose files hash to the baseline, so a changed row says what to diff from. None if none does."""
+    git = lambda *x: subprocess.run(['git', '-C', str(root), *x], capture_output=True)
+    dirs = sorted({g.rsplit('/', 1)[0] if '*' in g else g for g in globs})
+    for c in git('log', '--format=%h', '--', *dirs).stdout.decode().split():
+        names = git('ls-tree', '-r', '--name-only', c, '--', *dirs).stdout.decode().splitlines()
+        h = hashlib.sha256()
+        # fnmatch's * crosses a slash and a glob's does not, so the depth is compared too.
+        for f in sorted(Path(n) for n in names if any(fnmatch.fnmatch(n, g) and n.count('/') == g.count('/') for g in globs)):
+            h.update(f.as_posix().encode() + b'\0' + git('show', f'{c}:{f.as_posix()}').stdout + b'\0')
+        if h.hexdigest() == want:
+            return f'git -C {root} diff {c} HEAD -- {" ".join(dirs)}'
+    return None
 
 
 def phone_packages():
@@ -70,28 +85,28 @@ def push_item():
 # name, the page's own words it backs, how it is read, what to ask when it changed
 ROWS = [
     ('service: what the database holds', 'It keeps:',
-     lambda: files(service, 'internal/store/migrations/*.sql'),
+     (service, ['internal/store/migrations/*.sql']),
      'a new table or column about a person goes in "It keeps", and in the service repo\'s docs/privacy-facts.md and docs/DELETE-A-PERSON.md'),
     ('service: abuse limits, emailed codes', 'up to 48 hours',
-     lambda: files(service, 'internal/store/links.go'),
+     (service, ['internal/store/links.go']),
      'MailSendsKept is still 48 h, and subjectOf still hashes'),
     ('service: removing a phone', 'deletes its notification token',
-     lambda: files(service, 'internal/store/devices.go', 'internal/store/push.go'),
+     (service, ['internal/store/devices.go', 'internal/store/push.go']),
      'RemoveDevice still deletes the row and revokes the key at once'),
     ('service: what a notification says', 'A phone notification can name your computer',
-     lambda: files(service, 'internal/push/words.go'),
+     (service, ['internal/push/words.go']),
      'who, team, tool, computer and "in a meeting" only; no agent text'),
     ('service: the website account', 'If you accept and don\'t already have an appideas.com account',
-     lambda: files(service, 'internal/accounts/accounts.go'),
+     (service, ['internal/accounts/accounts.go']),
      'what the website sends at sign-in, and that an account is made on accepting, not on inviting'),
     ('service: who sends the email', 'SendGrid',
-     lambda: files(service, 'internal/mail/mail.go'),
+     (service, ['internal/mail/mail.go']),
      'the provider, and that open and click tracking are still off'),
     ('phone: its libraries', 'we don\'t collect analytics or crash reports',
      phone_packages,
      'a new library: does it, or a native part it pulls in, send anything out? Read its android/build.gradle and podspec, not only its name (ML Kit came inside expo-camera)'),
     ('phone: disconnecting', 'disconnect it in the phone app while it\'s online',
-     lambda: files(phone, 'src/controllers/sessionStore.ts'),
+     (phone, ['src/controllers/sessionStore.ts']),
      'offline, the phone forgets its key and the service is not told'),
     ('board: what a notification is made from', 'It doesn\'t include what an agent wrote',
      push_item,
@@ -120,7 +135,7 @@ base = json.loads(store.read_text()) if store.exists() else {}
 now, bad = {}, 0
 for name, words, read, ask in ROWS:
     try:
-        now[name] = read()
+        now[name] = files(read[0], *read[1]) if isinstance(read, tuple) else read()
     except (OSError, ValueError, KeyError) as e:
         print(f'CANNOT READ  {name}\n             {e}')
         bad += 1
@@ -133,6 +148,8 @@ for name, words, read, ask in ROWS:
         continue
     bad += 1
     print(f'READ IT      {name}\n             the page says: {words}\n             check: {ask}')
+    if isinstance(read, tuple):
+        print(f'             read: {read_at(*read, base.get(name)) or "no commit has the files last read; diff from the last release tag"}')
     if isinstance(now[name], list) and isinstance(base.get(name), list):
         print(f'             new: {[x for x in now[name] if x not in base[name]]}  gone: {[x for x in base[name] if x not in now[name]]}')
 

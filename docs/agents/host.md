@@ -44,7 +44,8 @@ poll is nearly always mid-wait, so it reads slow on *any* hold, and only
 another route reading slow names a culprit. Requests that arrive during a
 hold read fast. Those lines and Docker Desktop's logs are gone within hours
 (a deploy recreates the container; `monitor.log` keeps about 25 minutes),
-so **capture-a-burst** saves them while a burst is still happening. The
+so read them while the burst is happening. (A watcher that saved them,
+capture-a-burst, was retired on 2026-12-31: `docs/retired/capture-a-burst/`.) The
 two lines are the server half and reach the live board only with a rebuild.
 What issue #5 turned out to be, once caught: the board shares Docker
 Desktop's VM with everything else in Docker, and at 4 GiB a site e2e matrix
@@ -55,8 +56,8 @@ itself is small, measured 2026-11-17 with `docker stats`: 130 MiB, of about
 matrices' (Syncinator Pro calls it the floor for its own), not the board's.
 With only the board and light services in Docker, 4 GB is about ten times
 what is used; with a matrix running in the same VM, 4 GB is the setting
-that failed. A capture
-summary's `OOM kills in the VM` line is that reading.
+that failed. An `Out of memory: Killed process` line in Docker Desktop's
+`vm/init.log` is that reading.
 
 **The server is the other half, and it goes stale independently.** The
 **deploy-both-halves** skill is the procedure — its `status.sh` reads both

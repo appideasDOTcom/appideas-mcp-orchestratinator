@@ -386,7 +386,8 @@ renderer started at the drop (a recreated window), and `/api/state`'s
 `started_at` (a board restart).
 
 The watch is a script: `room-watch.sh <room id> <out>` (beside this file),
-run detached. The gaps are the differences between successive `live_at`
+run with the harness's `run_in_background` (it ends itself after ten
+minutes). The gaps are the differences between successive `live_at`
 values. Room 55 on his 0.17.6 app, 2026-12-04 16:05–16:15Z: 21 touches,
 every gap 30 s, no end (0.17.5's had been up to 251 s). Whether the window
 was covered the whole time was not known.
@@ -709,11 +710,10 @@ log.
 step 3 writes `event loop held <N>ms` and `slow <METHOD> <path> <N>ms
 <status>` (`docker logs -t appideas-orchestratinator | grep -E 'event loop
 held|slow '`). Those lines, and Docker Desktop's logs for the same minutes,
-are gone within hours, so do not go looking for them after the fact. The
-**capture-a-burst** skill saves them while the burst is under way into
-`~/.orchestratinator/captures/<first failure>/`, along with probes that tell
-the board, the forwarder, the VM and the host apart. Its SKILL.md has the
-table for reading one.
+are gone within hours, so read them while the burst is under way, once, and
+do not go looking for them after the fact. How to tell the board, the
+forwarder, the VM and the host apart is the table in
+`docs/retired/capture-a-burst/README.md` (the watcher it describes is retired).
 
 ## A window that cannot read its own folder (EPERM)
 

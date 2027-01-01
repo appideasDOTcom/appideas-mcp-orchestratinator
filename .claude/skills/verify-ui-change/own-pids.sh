@@ -30,3 +30,22 @@ end_pids() {
   done < "$1"
   return 0
 }
+
+# However the run ends (finished, failed, Ctrl-C, a task stopped halfway), what
+# it started ends with it. The runners' own kills are on their last lines, and
+# one stopped before them left its server, its seeder and its Chrome running
+# (measured 2026-12-31, the day costmo said he kept finding such leftovers).
+# `jobs -p` is this shell's own children. A runner with more to do at its end
+# (a copy to delete) defines at_end; one with an EXIT trap of its own set
+# before this is sourced keeps that.
+end_started() {
+  local rc=$? kids
+  trap - EXIT
+  kids="$(jobs -p)"
+  [ -n "$kids" ] && { kill -CONT $kids; kill $kids; } 2>/dev/null
+  if [ -n "${S:-}" ]; then end_pids "$S/server.pids" src/server.js; end_chrome "$S/chrome.pids"; fi
+  [ -n "${ORCH_CDP_PIDFILE:-}" ] && end_chrome "$ORCH_CDP_PIDFILE"
+  if [ "$(type -t at_end)" = function ]; then at_end; fi
+  exit "$rc"
+}
+if [ -z "$(trap -p EXIT)" ]; then trap end_started EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP; fi

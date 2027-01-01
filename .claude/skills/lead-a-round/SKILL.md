@@ -840,6 +840,47 @@ merges were read back. What did that:
   is still there does not say its row still goes red). Two idle lanes traced
   the three in twelve minutes, one from a copy by patch.
 
+## What 0.20.10 added (2026-12-31, the epic OR-208, five cards, five agents, one evening)
+
+An epic of test tooling for one repo. All five cards were in Needs QA in five
+and a half hours.
+
+- **One repo's cards can still go to every lane.** The service and phone
+  agents built three of the desktop's cards as patches from a copy; the
+  desktop's agent applied and proved them, and kept the one card only it
+  could do.
+- **Ask for the hours before asking costmo whether a long run is worth it.**
+  The card said "many hours"; a sample of 27 entries said three, nearly all of
+  it the machine's. So it was run, with no question. It mended twelve weak
+  tests or entries and found no fault in the app.
+- **"Nothing is drawn on your screen" is checked against the suite before it
+  is promised.** The desktop's own suite has a row that puts a real bell in
+  the menu bar (`tray.spec.ts:70`), and it showed twice after costmo had been
+  told nothing would. A whole run is a run of that row too: name it in every
+  message that grants one.
+- **What past releases did with a version is read from git, not remembered.**
+  The Lead told the service to stay at its old number "as in 0.20.8"; that
+  round had moved it. `git log --oneline <tag>` in that repo is one command.
+- **The Mac mini is off limits while a store review is open** (its board is
+  the reviewer's), **and the desktop's upgrade rehearsals wait for it.** The
+  Lead moved them to this Mac on one lane's answer that nothing stood in the
+  way. A second reason was in that lane's own skill: the released app a
+  rehearsal starts shares costmo's own app's updater folder. His app was not
+  changed, by luck of timing. Before setting a ruling aside, open the note
+  that holds it and read every reason, not the one in the message.
+- **costmo commits during the evening, unasked**: three times here. Read each
+  repo's head before writing a sha on a card or building a dialog.
+- **A tool one lane writes for another lane's repo goes into that repo before
+  "ready".** The phone's agent kept the breakage-list runner and its lessons
+  in the phone repo, and the PC's side-by-side runner was on the PC only, so
+  the desktop's next agent would have found neither. Each lane had answered
+  "saved", and it was true. Ask two things: is it saved, and would the agent
+  who needs it next look there? Then open that repo's skill and read it.
+- **"<agent>, who led this meeting, ... is the operator's answer" is the
+  board's wording, not costmo's word.** It is put on any message from an agent
+  that led the room before. When you are the Lead, such a message is that
+  agent's own; costmo's answers come by your dialog (OR-275).
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when
@@ -1043,7 +1084,14 @@ review; the Lead's part was three things.
   It says what the released board does. `node scripts/contract.mjs diff <key>`
   first (it exits 1 when they differ), check the file is the tag's, `set`, then
   `diff` again, and send QA the version. Tell QA before the release that the
-  step exists.
+  step exists. **Run `node scripts/contract.mjs diff --all` at every release,
+  whatever the round changed**: at 0.20.9 the board still held 0.19.11's two
+  phone contracts and 0.20.0's `board.autopilot`, 0.20.7's edits never set.
+  For a file that differs it names the commit whose copy the board holds
+  ("the file as of 706fff7"): that board is only behind, and `set` is safe.
+  "NO commit's file" is somebody's own words on the board: read them first.
+  The version the board answers counts every set, so it runs ahead of the
+  "v28" in the file's own text: send QA both.
 - **QA's closing cards are read by the lane they are about** (**jira-cards**,
   "Reading a card about your own code"). Four of core's five had a wrong line.
 - The order that day: PASS, contract, "STOP" before costmo's own app updates,
@@ -1059,6 +1107,10 @@ review; the Lead's part was three things.
   as scripts and run once as saved, every leftover on a Jira card, your memory. Once the
   round is released its plan moves to `docs/retired/private/`. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
+- **Nothing a lane started is still running, on any computer.** Each lane runs
+  the check in CLAUDE.md ("Whatever you start, you stop") before it says
+  "idle", and the Lead runs it once after the last one. costmo was finding
+  these himself (2026-12-31).
 - **At the very end, `$TMPDIR` is read by prefix on every computer**
   (`docs/agents/testing.md`, "What the suites and page checks leave").
 - Tell the room to change no product file. costmo opens QA; send QA nothing.

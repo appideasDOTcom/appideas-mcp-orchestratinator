@@ -7,6 +7,7 @@
  *   node scripts/contract.mjs save --all              # every board.* contract on the channel
  *   node scripts/contract.mjs set <key>               # docs/contracts/<key>.json → board
  *   node scripts/contract.mjs diff <key>              # is the file what the board has?
+ *   node scripts/contract.mjs diff --all              # every docs/contracts/board.*.json
  *
  * Why it exists (2026-11-30, the phone's meeting contracts):
  * - A contract revised through the set_contract tool is retyped whole.
@@ -34,10 +35,18 @@
  * left in the tree (costmo, 2026-11-28: nothing of the service or where we
  * test is published until his go).
  *
+ * `diff` on a file that differs also says which commit's copy of the file
+ * the board holds, so a board that is only behind is told from one somebody
+ * set by hand. At 0.20.9 the board still held 0.19.11's two phone contracts:
+ * 0.20.7 had changed a file and nobody ran `set`, and it was found by
+ * copying files aside. Run `diff --all` at every release, whatever the
+ * round changed.
+ *
  * The file holds the value alone, pretty-printed. A string contract is
  * saved as a JSON string. `set` refuses a file that is not JSON.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -84,9 +93,22 @@ async function client() {
 const fileOf = (key) => join(DIR, `${key}.json`);
 const pretty = (v) => `${JSON.stringify(v, null, 2)}\n`;
 
+/** The newest commit whose copy of the key's file is `value`, as {sha, date}, or null. */
+function commitOf(key, value) {
+  const rel = `docs/contracts/${key}.json`;
+  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  let commits = [];
+  try { commits = git('log', '--format=%h %ad', '--date=short', '--', rel).trim().split('\n').filter(Boolean); } catch { return null; }
+  for (const line of commits) {
+    const [sha, date] = line.split(' ');
+    try { if (pretty(JSON.parse(git('show', `${sha}:${rel}`))) === pretty(value)) return { sha, date }; } catch { /* not in that commit, or not JSON there */ }
+  }
+  return null;
+}
+
 async function main() {
   if (!['save', 'set', 'diff'].includes(cmd) || !keys.length) {
-    console.error('usage: contract.mjs save <key>… | save --all | set <key> | diff <key>');
+    console.error('usage: contract.mjs save <key>… | save --all | set <key> | diff <key>… | diff --all');
     process.exit(2);
   }
   const c = await client();
@@ -108,11 +130,16 @@ async function main() {
         console.log(`${key}: v${got.entry.version} (${got.entry.updated_by}, ${got.entry.updated_at}) → docs/contracts/${key}.json`);
       }
     } else if (cmd === 'diff') {
-      for (const key of keys) {
+      const list = keys[0] === '--all' ? readdirSync(DIR).filter((f) => /^board\..*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort() : keys;
+      for (const key of list) {
         const got = await c.call('get_contract', { key });
         const mine = existsSync(fileOf(key)) ? readFileSync(fileOf(key), 'utf8') : null;
         const same = mine != null && got.entry && pretty(got.entry.value) === pretty(JSON.parse(mine));
-        console.log(`${key}: ${mine == null ? 'no file' : !got.entry ? 'not on the board' : same ? `same as the board's v${got.entry.version}` : `DIFFERS from the board's v${got.entry.version}`}`);
+        // Which file the board holds: behind is safe to set over, and what no
+        // commit has is somebody's own words, to be read before it is replaced.
+        const at = mine != null && got.entry && !same ? commitOf(key, got.entry.value) : null;
+        const whose = at ? `, set ${String(got.entry.updated_at).slice(0, 10)} by ${got.entry.updated_by}: the file as of ${at.sha} (${at.date})` : `, set ${String(got.entry?.updated_at).slice(0, 10)} by ${got.entry?.updated_by}: NO commit's file, read it before a set replaces it`;
+        console.log(`${key}: ${mine == null ? 'no file' : !got.entry ? 'not on the board' : same ? `same as the board's v${got.entry.version}` : `DIFFERS from the board's v${got.entry.version}${whose}`}`);
         if (!same) process.exitCode = 1;
       }
     } else {
