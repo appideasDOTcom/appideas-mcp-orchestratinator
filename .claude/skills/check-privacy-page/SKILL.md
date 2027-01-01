@@ -91,9 +91,12 @@ the replacement words to the lead in one message. Nothing else in the room
 is core's, so stay quiet on it.
 
 Also run, in `../orchestratinator-mobile`: `git diff <its last tag> HEAD --
-package.json package-lock.json ios/Podfile.lock app.json`. The rows hold
-library names, so a version bump that brings in something new shows only
-here. At 0.19.10 (2026-12-21) only the version line had changed. The
+package.json app.json modules plugins`. The rows hold library names, so a
+version bump or a native module of our own shows only here.
+**`package-lock.json`, `ios/` and `android/` are not tracked there**, so a
+diff of them is empty whatever changed (found at 0.20.9). Read the built
+files instead: `ios/Podfile.lock`, and the merged release manifest for its
+permissions and for any analytics name. The
 stores' own privacy answers are brand-qa-reviewer-2's to read
 (`tools/store_privacy.py`). Ask it rather than reading them yourself.
 
@@ -109,3 +112,18 @@ It took five minutes for expo-network:
   manifest. `getifaddrs` and `NWPathMonitor` are not on it.
 A permission the library only reads on the phone is not a Data safety or
 App Privacy answer.
+
+## Which commit the baseline was read at (0.20.9, 2026-12-31)
+
+Each `READ IT` row now ends with the `git diff` to run, from the newest
+commit whose files are the ones last read. Two readings it does not do:
+production may run older code than the checkout (`/v1/health` names the
+service's commit; `git diff --stat <it> <tag> -- '*.go' '*.sql'` is empty when
+it is the same), and the lead wants one line a row, TRUE or the untrue
+sentence with what is true now.
+
+Read at 0.20.9, all true, nothing proposed: a phone's added computers
+(`device_boards`), a person's last plan answer (`plan_told`, "plan details"),
+a team's display name in a notification, and the phone's own `quick-actions`
+module, which sends nothing and whose one kept line on Android is a boot
+count and a task number.

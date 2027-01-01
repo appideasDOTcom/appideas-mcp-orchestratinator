@@ -75,6 +75,10 @@ the board and both files change the same day.
   after measuring it; it goes to Done when the release holding it is live.
   The move to Needs QA is the only one a developer makes; in a round QA
   leads, QA writes everything else.
+- **A phone card is Done when it has passed QA and the update is submitted**
+  (costmo, 2026-12-31, through QA, 23139). A store's review holds no card and
+  no epic. Reading the stores back afterwards is its own Defer card, and a
+  rejection is a new card. The other apps are as above: Done when live.
 - **A card moves the moment its own step is done** (costmo, 2026-12-30: "We
   need to make sure we're keeping Jira up to date if we expect for it to be an
   effective way to communicate requirements and progress"). Never held for a
@@ -256,7 +260,8 @@ known".
 1. The scope is the epic's children, read by JQL (`parent = OR-<epic>`).
 2. Each card's "Done when" goes into the brief of the reader who checks it.
 3. Passed QA at QA's PASS.
-4. When production is read back: one comment with the proof, then Done.
+4. When production is read back: one comment with the proof, then Done. A
+   phone card: when the update is submitted ("Who moves a card").
 5. A JQL read-back of the round's keys: every one is where it should be.
 
 ## The read-back

@@ -1,9 +1,9 @@
 {
- "service: what the database holds": "b11fc7e8b17effb9d1e513a250377642f921273ddd47c15cb902a60f9aa50276",
- "service: abuse limits, emailed codes": "e7a1553dee1a78eb642ac4e31ea07e62b0e183561a71f691039832612aabd92f",
- "service: removing a phone": "bb60dbbcb7a78bb5964c31b18580e2968a150564533f7e668809b6f7b2d4ffd2",
- "service: what a notification says": "7a2bd9602d9906253d3271c55a4f05e460e17c6077e0eaf08fbb7394d45f0875",
- "service: the website account": "39f9a1ac49470849eac9803124c60c2e156739ab05c21c2e395240c946498f23",
+ "service: what the database holds": "88570eca526d5ebbfdf0c0f836ec95d9aa1a0b3a098bd54497feff9452a2f949",
+ "service: abuse limits, emailed codes": "6390add3285821c16b0e11ed9b129591782abe98d8999a510b2565dc0b7fa4e3",
+ "service: removing a phone": "b5b0c265fa6f5f478c9275d2c2c59eb18e1164d07fec7ac34f575b0d7102ad71",
+ "service: what a notification says": "cb7a3fa01ac0d62c3ae2f8ae054cfa2f4fd4fe5a5ae4cb9cd28ee7733b1229da",
+ "service: the website account": "b354e852cff34d143f403f5e8ee606bb08154136975b0c5a3dbdf93878cdba63",
  "service: who sends the email": "098007f07552d537377c4369d70c23fec4c6f1dec8dc2a771e86dd565b2ff8b4",
  "phone: its libraries": [
   "@expo/log-box",
@@ -37,9 +37,9 @@
   "react-native-worklets",
   "zustand"
  ],
- "phone: disconnecting": "0fff31ce4eab432380cbcd3c4880cd3fa4f5a3fc5129c334878aeccdd7c874c2",
+ "phone: disconnecting": "21ca0f941a97ffa0135a664ecdf1fa22aae2cee9d56c73ed02c528a7cead0bae",
  "board: what a notification is made from": [
-  "item: {key, kind, channel, building, meeting, agent, persona, tool?, what?, since, autopilot}. key: the Needs you key (needs[].key in board.mobile): a prompt's names its request, a nudge's names the newest unread message and task, so new mail is a new key. kind: question | permission | nudge. building: the building id or null. meeting: the meeting id the agent is in, or null. persona: the agent's display name or null. tool: a permission's tool name (e.g. Bash), and only that. what: a nudge's oldest waiting thing, message | task | null. since: ISO time the thing has stood since, or null. autopilot: true on a nudge for an agent on Autopilot.",
+  "item: {key, kind, channel, title, building, meeting, agent, persona, tool?, what?, since, autopilot}. key: the Needs you key (needs[].key in board.mobile): a prompt's names its request, a nudge's names the newest unread message and task, so new mail is a new key. kind: question | permission | nudge. title (0.19.12): the team's display name, or null when it has none (show channel then); a board before 0.19.12 sends no title; it is not in rev. building: the building id or null. meeting: the meeting id the agent is in, or null. persona: the agent's display name or null. tool: a permission's tool name (e.g. Bash), and only that. what: a nudge's oldest waiting thing, message | task | null. since: ISO time the thing has stood since, or null. autopilot: true on a nudge for an agent on Autopilot.",
   "no agent words: costmo, 2026-12-04, by dialog: \"Who, where and kind only\". No question text, command, tool input or message text is in the summary, ever. Words on a notification are the service's from these fields (site-designer's P3 in LAYOUTS v2.44)."
  ]
 }
