@@ -38,6 +38,7 @@ CMD="${1:-}"; S="${2:-}"
 [ -n "$CMD" ] && [ -n "$S" ] || { echo "usage: two-rooms-fixture.sh up|rows|down <scratch dir>" >&2; exit 2; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$REPO/.claude/skills/verify-ui-change/own-pids.sh" || exit 2
+trap - EXIT INT TERM HUP  # `up` leaves the rig up for the walk; `down` ends it, in the same piece of work
 case "$S" in "$REPO"|"$REPO"/*) echo "refusing: the scratch directory is inside the repo ($S)" >&2; exit 2;; esac
 PORT="${PORT:-8931}"; SOCK="${SOCK:-probems}"; CDP="${CDP:-9293}"; KEY="${KEY:-probe-ms}"
 BASE="http://localhost:$PORT"

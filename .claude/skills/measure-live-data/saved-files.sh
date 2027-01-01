@@ -26,6 +26,7 @@ const call = async (m, p, id) => (await fetch(`${B}/mcp`, { method: 'POST', head
 await call('notifications/initialized');
 for (let n = 2; ; n++) { const t = await call('tools/call', { name: 'send_message', arguments: { body: `line ${n}` } }, n); if (n === 2) console.log(/\\"sent\\": true/.test(t) ? 'talking' : t); await new Promise((o) => setTimeout(o, 2000)); }
 JS
+trap 'kill $(jobs -p) 2>/dev/null' EXIT; trap 'exit 130' INT TERM HUP  # also when it is stopped halfway
 (cd "$W/c" && PORT=$P DB_PATH="$W/c/data/x.db" ORCH_AUTH_TOKEN=k exec node src/server.js > "$W/server.log" 2>&1) & S=$!
 for _ in $(seq 1 40); do curl -s -m 1 -o /dev/null "localhost:$P/health" && break; sleep 0.25; done
 node "$W/talk.mjs" "http://localhost:$P" > "$W/talk.log" 2>&1 & T=$!; sleep 1

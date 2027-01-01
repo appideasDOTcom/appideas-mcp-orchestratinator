@@ -1066,6 +1066,10 @@ review; the Lead's part was three things.
   as scripts and run once as saved, every leftover on a Jira card, your memory. Once the
   round is released its plan moves to `docs/retired/private/`. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
+- **Nothing a lane started is still running, on any computer.** Each lane runs
+  the check in CLAUDE.md ("Whatever you start, you stop") before it says
+  "idle", and the Lead runs it once after the last one. costmo was finding
+  these himself (2026-12-31).
 - **At the very end, `$TMPDIR` is read by prefix on every computer**
   (`docs/agents/testing.md`, "What the suites and page checks leave").
 - Tell the room to change no product file. costmo opens QA; send QA nothing.

@@ -17,6 +17,7 @@ set -u
 C="$(cd "$1" && pwd)"; PORT="${PORT:-9980}"; CDP="${CDP:-9381}"; D="$(cd "$(dirname "$0")" && pwd)"
 L="${2:-$(mktemp -d "${TMPDIR:-/tmp}/check-addons-whole.XXXXXX")}"; mkdir -p "$L"; L="$(cd "$L" && pwd)"
 . "$D/../../../scripts/node-floor.sh" || exit 2
+. "$D/own-pids.sh" || exit 2
 A=board,save,reads,window
 B=screen,cards,setup,add,box,again,update,check,everyday,hosts,signin,feet,press,place
 HAS=$(grep -oE "PART\('[a-z-]+'\)" "$C/.claude/skills/verify-ui-change/check-addons.mjs" | sed "s/.*('//;s/').*//" | sort -u)

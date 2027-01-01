@@ -10,8 +10,10 @@
 # Chrome it started is ended by its pid. About twenty seconds. Announce PORT and CDP first.
 set -u
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+. "$(dirname "$0")/own-pids.sh" || exit 2
 C="$(cd "$1" && pwd)"; PORT="${PORT:-8937}"; CDP="${CDP:-9277}"
 S="$(mktemp -d "${TMPDIR:-/tmp}/check-send-key.XXXXXX")"
+export ORCH_CDP_PIDFILE="$S/chrome.pids"
 taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 if taken "$PORT" health; then echo "refusing: PORT $PORT is taken"; exit 2; fi
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
@@ -24,10 +26,7 @@ sleep 2
 ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-send-key.mjs \
   "http://localhost:$PORT" "$S" lab bo k h1 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill $SB $SRV 2>/dev/null; wait $SB $SRV 2>/dev/null
-# The Chrome this run started, by its pid: the one listening on CDP, which
-# was refused above if anything answered there first (CLAUDE.md: a clean-up
-# ends only what it started, never by a match on a command line).
-for p in $(lsof -nP -t -iTCP:"$CDP" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
+end_chrome "$S/chrome.pids"
 for _ in $(seq 1 40); do taken "$CDP" json/version || break; sleep 0.25; done
 grep -qE '^(PASS|FAIL) ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }
 echo "-- exit $rc · fixture logs in $S"

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 if (process.platform !== 'win32') { console.error('This is the Windows check; on a Mac run the suites themselves.'); process.exit(2); }
 const args = process.argv.slice(2), check = join(dirname(fileURLToPath(import.meta.url)), 'check-core.mjs');
-const LANES = [[], ['--only', 'floor,admin'], ['--only', 'service,autopilot'], ['--only', 'auth,board-log,markdown,plugin,capture']];
+const LANES = [[], ['--only', 'floor,admin'], ['--only', 'service,autopilot'], ['--only', 'auth,board-log,markdown,plugin']];
 // The port each suite takes when it is told none, read from the suites beside this file.
 const FIRST = ['traffic', 'smoke', 'rename', 'claude', 'addons', 'addon-signin', 'addon-host', 'addon-both'], TESTS = join(dirname(check), '..', '..', '..', '..', 'test'), taken = new Map();
 LANES.forEach((lane, i) => (lane[1]?.split(',') ?? FIRST).forEach((name) => {

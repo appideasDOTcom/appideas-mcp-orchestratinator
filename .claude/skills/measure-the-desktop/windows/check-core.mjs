@@ -101,7 +101,7 @@ if (flag('--all') || ONLY) {
   let svc = readFileSync(join(dir, 'test', 'service.mjs'), 'utf8');
   for (const [a, b] of swaps) { if (svc.includes(a)) svc = svc.replaceAll(a, () => b); else console.log(`      test:service no longer has: ${a}`); }
   writeFileSync(join(dir, 'test', 'service-win.mjs'), svc);
-  for (const s of ['floor', 'service', 'autopilot', 'admin', 'auth', 'board-log', 'markdown', 'plugin', 'capture']) if (test(`${s}.mjs`) && (flag('--all') || picked(s))) suite(s, [`test/${s === 'service' ? 'service-win' : s}.mjs`]);
+  for (const s of ['floor', 'service', 'autopilot', 'admin', 'auth', 'board-log', 'markdown', 'plugin']) if (test(`${s}.mjs`) && (flag('--all') || picked(s))) suite(s, [`test/${s === 'service' ? 'service-win' : s}.mjs`]);
 }
 
 const probe = join('.claude', 'skills', 'measure-a-real-window', 'meeting-resume-probe.mjs');

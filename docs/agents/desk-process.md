@@ -410,7 +410,7 @@ scripts above, a one-liner for a record order, signed out without signing
 anyone out), **diagnose-handoff** with reading a desk's process, and
 **watch-the-window** says what it no longer covers. Below those openings
 they still describe tmux, which holds for an interactive Claude Code only.
-Other skills mention tmux in passing (verify-ui-change, capture-a-burst,
+Other skills mention tmux in passing (verify-ui-change,
 measure-the-desktop, recover-a-lost-record).
 
 ## A message to a desk that is working
