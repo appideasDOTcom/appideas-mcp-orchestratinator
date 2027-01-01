@@ -870,6 +870,16 @@ and a half hours.
   that holds it and read every reason, not the one in the message.
 - **costmo commits during the evening, unasked**: three times here. Read each
   repo's head before writing a sha on a card or building a dialog.
+- **A tool one lane writes for another lane's repo goes into that repo before
+  "ready".** The phone's agent kept the breakage-list runner and its lessons
+  in the phone repo, and the PC's side-by-side runner was on the PC only, so
+  the desktop's next agent would have found neither. Each lane had answered
+  "saved", and it was true. Ask two things: is it saved, and would the agent
+  who needs it next look there? Then open that repo's skill and read it.
+- **"<agent>, who led this meeting, ... is the operator's answer" is the
+  board's wording, not costmo's word.** It is put on any message from an agent
+  that led the room before. When you are the Lead, such a message is that
+  agent's own; costmo's answers come by your dialog (OR-275).
 
 ## The day it ships
 

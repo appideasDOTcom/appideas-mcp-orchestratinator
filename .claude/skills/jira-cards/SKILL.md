@@ -264,6 +264,28 @@ known".
    phone card: when the update is submitted ("Who moves a card").
 5. A JQL read-back of the round's keys: every one is where it should be.
 
+## An epic the Lead works through: what goes on a card, and when (0.20.10)
+
+costmo, 2026-12-31: "Please keep the Jira cards and statuses up to date as
+work progresses so that it can be followed easily". Each of these is one
+comment, written by the Lead the minute it is true:
+
+1. **The start**, with the move to In Progress: who has it, and anything on
+   the card that today's code says differently.
+2. **Each item of a card that has several** (OR-183 had four), as it ends.
+3. **Needs QA**: what changed, the branch and commit, what ran with its
+   result, and what was not tested.
+4. **The commit, when it came later.** costmo commits when he chooses, so a
+   card often reaches Needs QA first. Write "commit to follow", keep those
+   cards in the plan's table, and add the sha once GitHub has it. Before
+   "ready for QA", read the newest comment of every card for one.
+5. **A figure that was wrong** is corrected in a new comment that names the
+   old one. The old comment stays.
+
+An item that cannot be finished gets a comment with the reason and its card
+goes back to To Do. A new finding is a Backlog card under the epic it belongs
+to, with the reason it was not fixed in the round.
+
 ## The read-back
 
 ```
