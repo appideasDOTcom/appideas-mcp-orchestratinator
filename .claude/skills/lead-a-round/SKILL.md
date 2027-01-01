@@ -840,6 +840,37 @@ merges were read back. What did that:
   is still there does not say its row still goes red). Two idle lanes traced
   the three in twelve minutes, one from a copy by patch.
 
+## What 0.20.10 added (2026-12-31, the epic OR-208, five cards, five agents, one evening)
+
+An epic of test tooling for one repo. All five cards were in Needs QA in five
+and a half hours.
+
+- **One repo's cards can still go to every lane.** The service and phone
+  agents built three of the desktop's cards as patches from a copy; the
+  desktop's agent applied and proved them, and kept the one card only it
+  could do.
+- **Ask for the hours before asking costmo whether a long run is worth it.**
+  The card said "many hours"; a sample of 27 entries said three, nearly all of
+  it the machine's. So it was run, with no question. It mended twelve weak
+  tests or entries and found no fault in the app.
+- **"Nothing is drawn on your screen" is checked against the suite before it
+  is promised.** The desktop's own suite has a row that puts a real bell in
+  the menu bar (`tray.spec.ts:70`), and it showed twice after costmo had been
+  told nothing would. A whole run is a run of that row too: name it in every
+  message that grants one.
+- **What past releases did with a version is read from git, not remembered.**
+  The Lead told the service to stay at its old number "as in 0.20.8"; that
+  round had moved it. `git log --oneline <tag>` in that repo is one command.
+- **The Mac mini is off limits while a store review is open** (its board is
+  the reviewer's), **and the desktop's upgrade rehearsals wait for it.** The
+  Lead moved them to this Mac on one lane's answer that nothing stood in the
+  way. A second reason was in that lane's own skill: the released app a
+  rehearsal starts shares costmo's own app's updater folder. His app was not
+  changed, by luck of timing. Before setting a ruling aside, open the note
+  that holds it and read every reason, not the one in the message.
+- **costmo commits during the evening, unasked**: three times here. Read each
+  repo's head before writing a sha on a card or building a dialog.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when
