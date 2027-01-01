@@ -1,0 +1,135 @@
+[
+ [
+  "OR-185: an add has no row",
+  "addons",
+  "src/addons.js",
+  "    if (!was) noteAct(by, 'add',",
+  "    if (!was) void (by, 'add',"
+ ],
+ [
+  "OR-185: who saved it is not carried to a late answer",
+  "addons",
+  "src/addons.js",
+  "(req.relay?.name ? `${req.relay.name} (remote)` : 'operator')",
+  "'operator'"
+ ],
+ [
+  "OR-185: a save logs what was sent",
+  "addons",
+  "src/addons.js",
+  "    noteSet(by, row.manifest, [...moved(row.manifest, body.settings, row.settings, put.plain)",
+  "    if (body.settings) noteAct(by, 'set', row.manifest, JSON.stringify(body.settings));\n    noteSet(by, row.manifest, [...moved(row.manifest, body.settings, row.settings, put.plain)"
+ ],
+ [
+  "OR-185: on and off logged as they were",
+  "addons",
+  "src/addons.js",
+  "body.on !== undefined && body.on !== row.on) noteAct",
+  "body.on !== undefined) noteAct"
+ ],
+ [
+  "OR-185: a setting sent as it was is logged",
+  "addons",
+  "src/addons.js",
+  "!manifest.user_config[k].sensitive && !isDeepStrictEqual(was[k], now[k])",
+  "!manifest.user_config[k].sensitive"
+ ],
+ [
+  "OR-185: a setting that became sensitive is logged as a plain one",
+  "addons",
+  "src/addons.js",
+  "!manifest.user_config[k].sensitive && !isDeepStrictEqual",
+  "!isDeepStrictEqual"
+ ],
+ [
+  "OR-185: a sensitive one is logged before it is kept",
+  "addons",
+  "src/addons.js",
+  "      const ev = await ask(hostId, 'secret', {",
+  "      if (by) noteSet(by, store.getAddon(id).manifest, keys);\n      const ev = await ask(hostId, 'secret', {"
+ ],
+ [
+  "OR-185: a sensitive one kept is not logged",
+  "addons",
+  "src/addons.js",
+  "          if (w.by) noteSet(w.by, row.manifest, saved);\n",
+  ""
+ ],
+ [
+  "OR-185: a first add logs its sensitive settings too",
+  "addons",
+  "src/addons.js",
+  " : [] }, was ? by : null);",
+  " : [] }, by);"
+ ],
+ [
+  "OR-185: the same floors in another order",
+  "addons",
+  "src/addons.js",
+  "where.floors.every((f) => had.includes(f))",
+  "where.floors.every((f, i) => had[i] === f)"
+ ],
+ [
+  "OR-185: every floor, twice",
+  "addons",
+  "src/addons.js",
+  "(where.all_floors || (had.length",
+  "(!where.all_floors && (had.length"
+ ],
+ [
+  "OR-185: floors by their ids",
+  "addons",
+  "src/addons.js",
+  "`\"${names.get(f) ?? f}\"`).join",
+  "`\"${f}\"`).join"
+ ],
+ [
+  "OR-185: the same version over itself has no row",
+  "addons",
+  "src/addons.js",
+  "    else {\n      // The same version over itself",
+  "    else if (was.manifest.version !== manifest.version) {\n      // The same version over itself"
+ ],
+ [
+  "OR-185: a sensitive setting emptied in an update",
+  "addons",
+  "src/addons.js",
+  "put.plain), ...put.forget.filter((k) => was.secret_keys.includes(k))]",
+  "put.plain)]"
+ ],
+ [
+  "OR-185: a sensitive setting emptied twice",
+  "addons",
+  "src/addons.js",
+  "...forget.filter((k) => row.secret_keys.includes(k))]",
+  "...forget]"
+ ],
+ [
+  "OR-185: a remove has no row",
+  "addons",
+  "src/addons.js",
+  "    noteAct(actorOf(req), 'remove', row.manifest,",
+  "    void (actorOf(req), 'remove', row.manifest,"
+ ],
+ [
+  "OR-185: a sync is logged",
+  "addons",
+  "src/addons.js",
+  "    const list = syncList(hostId);\n    synced.set(hostId, { boot: boot",
+  "    const list = syncList(hostId);\n    for (const r of list) noteAct('operator', 'on', { id: r.id }, 'told');\n    synced.set(hostId, { boot: boot"
+ ],
+ [
+  "OR-185: the rows are on a floor a guest reads",
+  "addons",
+  "src/addons.js",
+  "store.logAdmin(SERVER_CHANNEL, `addon.",
+  "store.logAdmin('alpha', `addon."
+ ],
+ [
+  "OR-185: another program over the id reads as an update",
+  "addons",
+  "src/addons.js",
+  "name !== manifest.name ? `replaced",
+  "false ? `replaced"
+ ]
+]

@@ -273,6 +273,9 @@ shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
 Python sees half a program and writes nothing, and zsh then runs the rest
 of the text as commands. Give the outer one a delimiter the text cannot
 contain (`<<'OUTER'`).
+One from 2027-01-01. **Glob qualifiers are off in an agent's shell**
+(`nobareglobqual`): `/tmp/*(N)` is "no matches found", which reads like an
+empty folder. Use `ls -lat` or `find -maxdepth 1`.
 One from 2026-12-15. **A shell variable named `path` is PATH in zsh**, so
 `while read repo path` empties it and every command after reads "command not
 found". Name it anything else.

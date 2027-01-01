@@ -249,9 +249,10 @@ costmo's to allow, each time. To try it (pull request 2, 2026-12-25):
 
 `guard-tries/run.mjs`, on the folder's real path (`/private/var…`, not `/var…`):
 some 80 tries (`index.js` and `swap.js`), on Node 24 and 26, to reach this computer from a confined connector. All are refused but
-two, which are named in `docs/agents/add-ons.md`. On Windows:
+two, which are named in `docs/agents/add-ons.md`. `guard-tries/sig.mjs <node> <core folder>` tries to end, stop
+or debug another program, 30 ways (macOS and Linux, 30 s; Kubuntu and macOS, 2027-01-01: none got through). On Windows:
 **measure-the-desktop**, "Add-ons on Windows". After any change to
-`host/addon-guard.js`, run both, and ask an agent who did not write it to break
+`host/addon-guard.js`, run them all, and ask an agent who did not write it to break
 it. Two agents found three ways in that our own rows had passed. **Read a fix as the attacker
 too**: one had a hole of the kind it closed.
 
