@@ -881,6 +881,22 @@ and a half hours.
   that led the room before. When you are the Lead, such a message is that
   agent's own; costmo's answers come by your dialog (OR-275).
 
+## What 0.20.11 added (2027-01-01, the epics OR-209 and OR-210, 22 cards, seven agents)
+
+- **Two epics in one round when their hands overlap**: one Windows agent, one
+  Linux machine and one sitting served eight cards of both.
+- **Each card that is a reading gets its "not possible here" list before the
+  sitting**, with the reason, so costmo is asked only for what can be seen.
+- **A yes typed in one window can land in another agent's too.** "You have my
+  OK to move the clone" reached desktop-dev as well, who did nothing and
+  asked. An OK also does not lift a window's own settings: the PC's session
+  denies `git merge`, and the clone stayed. Say so, and offer no way round.
+- **A build that waits for a computer nobody may use** (the mini, during a
+  store review) is given to another platform the same minute, and the first
+  is written "not run" with the reason.
+- **The closing ask goes out while the page checks run**: five of six lanes
+  had answered within five minutes.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

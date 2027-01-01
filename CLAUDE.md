@@ -52,7 +52,7 @@ what a session here cost.
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
 | a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md`; Add a desk, the header and the words at the bottom `rounds/0.20.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
-| add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; the work record, storage, save and events, `rounds/0.20.3.md`, and what was wrong in them `rounds/0.20.5.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
+| add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; the work record, storage, save and events, `rounds/0.20.3.md`, and what was wrong in them `rounds/0.20.5.md`; whether Remove ends the access, `rounds/0.20.11.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
 | archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |
 | the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md`; "Update available" `windows-and-settings.md` |
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
