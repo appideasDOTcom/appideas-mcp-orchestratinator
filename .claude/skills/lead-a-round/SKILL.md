@@ -930,6 +930,22 @@ and a half hours.
   ("Needs QA", "Passed QA")` lists the ones that were moved; the round's record
   against Backlog finds the ones that were not (**jira-cards**, "Is a Backlog
   card already fixed?").
+- **Core's own close, once QA says it is live** (0.20.11, a few minutes): the
+  "Released" lines in `rounds/<version>.md` with both main shas and what was
+  not run; `contract.mjs diff --all`; the round's memory and its MEMORY.md
+  line; then the scratch. When costmo says "updated",
+  `installed-app-check.sh` (**catch-up-the-desktop-app**) says in one read
+  whether the app and every agent under it started on the new version.
+- **The GitHub release note is not core's to start, whoever asks the room.**
+  costmo asks orchestrator on the marketing floor, who opens a task there for
+  the coordinator session on that floor (#773, #796). QA took it for core's at
+  0.20.11's close. Answer with that, and whether a draft exists
+  (`gh release list -L 3`).
+- **Whose folder in `$TMPDIR`**: core's are `release-gate.*` and
+  `gate-<version>.log`; `orch-cdp-*` are page checks', QA's too; `or<version>`,
+  `r<version>`, `orch-desktop-*` and `<version>/*-staged` are the desktop's.
+  Delete your own. To find an owner, search one project's newest transcripts:
+  a grep over all of `~/.claude/projects` was still running after two minutes.
 
 ## A phone store submission
 
