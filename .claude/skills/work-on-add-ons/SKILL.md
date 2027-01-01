@@ -150,6 +150,23 @@ Read every step a person takes back with the tool before it counts.
 twice: four settings became one Sign in, and four prompts for four plain calls
 became everyday tools. Get to that use early, with the smallest thing that works.
 
+## Signed-in readings, on real accounts
+
+Done once for all six on Linux and Windows (2027-01-01, `rounds/0.20.11.md`).
+What to reach for, all in `../orchestratinator-desktop`:
+
+| To | Use |
+|---|---|
+| plan costmo's part, and say what is not possible on these accounts | `docs/plan/add-ons-sitting.md`: steps, test items, "Left out, and why" |
+| sign in on a Linux machine from costmo's own browser | `docs/plan/linux-tools/kde-qemu/` (`tun.sh`, one port at a time) |
+| the same on a Windows PC, hidden or shown | `real-machine-proofs/win-sitting-kit.sh`, `windows-walk-kit-13.md` |
+| see whether a removed sign-in is dead at the service | `docs/plan/addon-tools/token-after-remove.mjs` (one Approve; only Notion has a token check, elsewhere it shows one call refused or not) |
+| hold a service's signed-in tool list to the manifest | each add-on's `test/check-names.mjs`; `npm run check:live` where the service names its tools in public (Canva, Notion, Jira, Sentry) |
+
+The test items in the four accounts stay (costmo, 2027-01-01: "They may
+stay"), so the next reading uses them. Trello's test board is made by the run
+and archived by it.
+
 ## Choose a service
 
 ```sh
@@ -249,9 +266,10 @@ costmo's to allow, each time. To try it (pull request 2, 2026-12-25):
 
 `guard-tries/run.mjs`, on the folder's real path (`/private/var…`, not `/var…`):
 some 80 tries (`index.js` and `swap.js`), on Node 24 and 26, to reach this computer from a confined connector. All are refused but
-two, which are named in `docs/agents/add-ons.md`. On Windows:
+two, which are named in `docs/agents/add-ons.md`. `guard-tries/sig.mjs <node> <core folder>` tries to end, stop
+or debug another program, 30 ways (macOS and Linux, 30 s; Kubuntu and macOS, 2027-01-01: none got through). On Windows:
 **measure-the-desktop**, "Add-ons on Windows". After any change to
-`host/addon-guard.js`, run both, and ask an agent who did not write it to break
+`host/addon-guard.js`, run them all, and ask an agent who did not write it to break
 it. Two agents found three ways in that our own rows had passed. **Read a fix as the attacker
 too**: one had a hole of the kind it closed.
 

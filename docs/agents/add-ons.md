@@ -86,6 +86,12 @@ asks the Node itself, once a path, and the launcher on a desk reads its own
 or it would be a failed connector's last words on the screen. The guard's
 tries read the same on 24.22.2 and 26.13.0 (2026-12-26).
 
+**What is done to an add-on is in the log, and no value is** (OR-185, `noteAct`
+in `src/addons.js`): added, updated, removed, on, off, its floors, a setting by
+its title. Each row is written beside its write, so a refused act has none, and
+a sensitive setting's comes when the computer says it kept it, in the name of
+whoever saved it. A sync is not an act.
+
 **The API is only added to.** Strangers build on the manifest and the message
 API, so both are versioned and neither is reshaped.
 

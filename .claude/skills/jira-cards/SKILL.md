@@ -304,6 +304,8 @@ he had marked DROP on 12-21 and the won't-do list).
 
 - `project = OR` is a JQL syntax error: the key is the word OR. Write
   `project = "OR"`.
+- `comment is not EMPTY` is not JQL. Ask for the `comment` field with
+  `view: "evidence"`: ten cards' comments come in one call.
 - A search's compact view returns no description, even when `fields` asks
   for it. Add `view: "evidence"`, in a search as in `getJiraIssue`.
 - `getJiraIssue`'s compact view returns neither `parent` nor `fixVersions`.

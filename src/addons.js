@@ -331,6 +331,32 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return answer;
   }
 
+  /* ───────────────────── the record of what was done ───────────────────── */
+
+  /** Who pressed, worded as the floor's own rows are (actorOf, src/floor.js). */
+  const actorOf = (req) => (req.relay?.name ? `${req.relay.name} (remote)` : 'operator');
+  /**
+   * A row in the log for an add, an update, a remove, on, off, a setting and
+   * the floors, written beside the write it tells of and never ahead of it. What a host
+   * is told in a sync is not an act and has none. A setting is named by its
+   * title and never with a value, sensitive or not: the log is in every
+   * backup (the values' own rule, `takes` above).
+   */
+  const noteAct = (actor, action, manifest, did) => store.logAdmin(SERVER_CHANNEL, `addon.${action}`, { actor, target: manifest.id, detail: did });
+  const noteSet = (actor, manifest, keys) => {
+    if (keys.length) noteAct(actor, 'set', manifest, `changed ${keys.map((k) => `"${manifest.user_config[k].title}"`).join(', ')} of "${manifest.name}"`);
+  };
+  /** The floors somebody chose, by the names the page draws, when they are not the ones it had: in any order, they are the same. */
+  const noteFloors = (actor, row, where) => {
+    const had = floorsNow(row);
+    if (where.all_floors === row.all_floors && (where.all_floors || (had.length === where.floors.length && where.floors.every((f) => had.includes(f))))) return;
+    const names = floorNames();
+    const at = where.all_floors ? 'all floors' : where.floors.map((f) => `"${names.get(f) ?? f}"`).join(', ') || 'no floors';
+    noteAct(actor, 'floors', row.manifest, `put "${row.manifest.name}" on ${at}`);
+  };
+  /** Of the settings a request named, the plain ones that are not now as they were. */
+  const moved = (manifest, given, was, now) => Object.keys(given ?? {}).filter((k) => !manifest.user_config[k].sensitive && !isDeepStrictEqual(was[k], now[k]));
+
   /* ───────────────────── rows, as they are read ───────────────────── */
 
   const hostRows = () => new Map(store.listHosts().map((h) => [h.host_id, h]));
@@ -697,7 +723,11 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       if (row && row.host_id === hostId) {
         // Only keys that were sent, and only settings this manifest marks sensitive.
         const saved = ev.set.map(nameOf).filter((k) => k && w.keys.includes(k) && row.manifest.user_config?.[k]?.sensitive && has(row.manifest.user_config, k));
-        if (saved.length) store.setAddon(row.id, { secret_keys: [...new Set([...row.secret_keys, ...saved])] });
+        if (saved.length) {
+          store.setAddon(row.id, { secret_keys: [...new Set([...row.secret_keys, ...saved])] });
+          // Here and not in the route: a value kept after the route stopped waiting was still changed.
+          if (w.by) noteSet(w.by, row.manifest, saved);
+        }
       }
     }
     // Files the host put in place for a route that has stopped waiting: no row
@@ -912,9 +942,10 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * answered for them, and is then told no rows.
    *
    * Used by an add and a set alike: a sensitive value has one way to a
-   * computer, and every rule about it is on that way.
+   * computer, and every rule about it is on that way. `by` is who is logged
+   * for the values; a first add names nobody, since its own row says it all.
    */
-  async function carry(hostId, id, { secrets, forget }) {
+  async function carry(hostId, id, { secrets, forget }, by = null) {
     if (forget.length) ask(hostId, 'forget', { id, keys: forget }, { wait: false });
     const keys = Object.keys(secrets);
     let unsaved = [];
@@ -922,7 +953,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       prune();
       const take = randomBytes(32).toString('hex');
       takes.set(take, { hostId, id, values: secrets, at: Date.now() });
-      const ev = await ask(hostId, 'secret', { id, keys, take }, { note: { id, keys } });
+      const ev = await ask(hostId, 'secret', { id, keys, take }, { note: { id, keys, by } });
       // Not taken back: the host may yet come for it inside the take's own
       // time, and its late answer is still kept (applyEvent).
       if (!ev) return { silent: true, unsaved: keys };
@@ -1104,13 +1135,24 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       settings: put.plain,
       secret_keys: kept,
     });
+    const by = actorOf(req);
+    if (!was) noteAct(by, 'add', manifest, `added "${manifest.name}" ${manifest.version}`);
+    else {
+      // The same version over itself has its row too: its files were put in
+      // place again, and the board never sees whether the connector's differ.
+      // One of another name is another program as far as a reader can tell.
+      const { name, version: from } = was.manifest;
+      noteAct(by, 'update', manifest, name !== manifest.name ? `replaced "${name}" ${from} with "${manifest.name}" ${manifest.version}`
+        : from === manifest.version ? `added "${name}" ${from} again` : `updated "${name}" from ${from} to ${manifest.version}`);
+      noteSet(by, manifest, [...moved(manifest, body.settings, was.settings, put.plain), ...put.forget.filter((k) => was.secret_keys.includes(k))]);
+    }
     workKept();
     keepGuests();
     // The row is made, and the rest is not a reason to refuse the add: a
     // sensitive value the computer never answered for is one it has not
     // said it kept, and a first check that does not come leaves the row
     // reading "checking".
-    const told = await carry(hostId, manifest.id, { secrets: put.secrets, forget: same ? was.secret_keys.filter((k) => !kept.includes(k) && !dropped.includes(k)) : [] });
+    const told = await carry(hostId, manifest.id, { secrets: put.secrets, forget: same ? was.secret_keys.filter((k) => !kept.includes(k) && !dropped.includes(k)) : [] }, was ? by : null);
     if (told.silent) sync(hostId);
     // Last, and with its rows told: the computer signs in to what it has
     // been told is added and on. Nothing that comes of it undoes the add.
@@ -1144,7 +1186,11 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       ...(body.settings !== undefined ? { settings: put.plain } : {}),
       ...(forget.length ? { secret_keys: row.secret_keys.filter((k) => !forget.includes(k)) } : {}),
     });
-    const told = can ? await carry(row.host_id, row.id, put) : { unsaved: [] };
+    const by = actorOf(req);
+    if (body.on !== undefined && body.on !== row.on) noteAct(by, body.on ? 'on' : 'off', row.manifest, `turned ${body.on ? 'on' : 'off'} "${row.manifest.name}"`);
+    if (where) noteFloors(by, row, where);
+    noteSet(by, row.manifest, [...moved(row.manifest, body.settings, row.settings, put.plain), ...forget.filter((k) => row.secret_keys.includes(k))]);
+    const told = can ? await carry(row.host_id, row.id, put, by) : { unsaved: [] };
     if (told.silent) return silent(res);
     return res.json(rowWith(row.id, told.unsaved));
   }));
@@ -1184,6 +1230,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const row = rowFor(req.body?.id, res);
     if (!row) return undefined;
     store.removeAddon(row.id);
+    noteAct(actorOf(req), 'remove', row.manifest, `removed "${row.manifest.name}" ${row.manifest.version}`);
     workKept();
     unsaid(row.id);
     keepGuests();

@@ -627,6 +627,8 @@ const shape = (v, at = '', out = new Set()) => {
   else if (v && typeof v === 'object') for (const [k, val] of Object.entries(v)) { out.add(`${at}.${k}`); shape(val, `${at}.${k}`, out); }
   return out;
 };
+/** The log's rows about add-ons, oldest first, as the table has them: [what, who, which, the words]. */
+const acts = () => { const db = new Database(DB, { readonly: true }); try { return db.prepare("SELECT action, actor, target, detail, channel FROM admin_events WHERE action LIKE 'addon.%' ORDER BY id").all().map((r) => [r.action, r.actor, r.target, r.detail, ...(r.channel === '(server)' ? [] : [r.channel])]); } finally { db.close(); } };
 const dbBytes = () => Buffer.concat(['', '-wal'].filter((e) => existsSync(DB + e)).map((e) => readFileSync(DB + e)));
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
@@ -699,6 +701,7 @@ try {
   eq((await H.register()).status, 200, 'a host that says it runs add-ons registers');
   await H.poll(); await H.register(); await H.poll();
   eq(H.ops(), [], 'and with no add-on added it is sent no `addon` work, at its first registration or its next');
+  eq(acts(), [], 'and the log holds no row of an add-on');
   const floor0 = (await get('/api/floor')).body;
   const state0 = (await get('/api/state')).body;
   const named = (b) => [...shape(b)].filter((k) => /addon/i.test(k));
@@ -1129,6 +1132,123 @@ try {
     H.on.secret = H.on.secret0;
     eq((await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } })).body.unsaved ?? null, null, '(and it is saved again)');
     assert(!dbBytes().includes(SECRET) && !log.includes(SECRET), 'still in neither the database nor the log');
+  }
+
+  console.log('\nthe log: what was done to an add-on, and who did it');
+  {
+    const LEDGER = { id: 'ledger', name: 'Ledger' };
+    const PLAIN = 'plain-3b9d.example.com';
+    let n = acts().length;
+    /** The rows since the last look. */
+    const since = () => { const all = acts(); const out = all.slice(n); n = all.length; return out; };
+    const op = (action, detail, who = 'operator') => [`addon.${action}`, who, 'ledger', detail];
+    const set = (body, headers) => post('/api/addons/set', { id: 'ledger', ...body }, headers);
+    const REMOTE = 'Chris (remote)';
+    const own = { add: H.on.add, secret: H.on.secret };
+    H.state.ledger = { code: 'ok' };
+
+    await sendZip(LEDGER);
+    H.on.add = () => ({ ok: false, error: 'addon_invalid', detail: 'x' });
+    const refused = await addZip(LEDGER, { floors: ['alpha'] });
+    H.on.add = async (p) => ({ ...await own.add(p), manifest: MAN({ ...LEDGER, description: 'Another.' }) });
+    const other = await addZip(LEDGER, { floors: ['alpha'] });
+    H.on.add = own.add;
+    eq([refused.status, other.status, since()], [409, 409, []], 'choosing a file, an add its computer refuses and one the board refuses after: no row');
+
+    const first = await addZip(LEDGER, { floors: ['alpha'], settings: { site: PLAIN, token: SECRET } });
+    eq([first.status, first.body.settings?.map((s) => s.set), since()], [200, [true, true, false], [op('add', 'added "Ledger" 1.0.0')]], 'added with its settings in the one press: one row, the name and the version');
+
+    await set({ on: true, floors: ['alpha'], settings: { site: PLAIN } });
+    eq(since(), [], 'a save of everything as it was: no row');
+    await set({ on: false }); await set({ on: false });
+    eq(since(), [op('off', 'turned off "Ledger"')], 'turned off, and off again: one row');
+    await set({ on: true }); await set({ on: true });
+    eq(since(), [op('on', 'turned on "Ledger"')], 'turned on, and on again: one row');
+
+    await set({ settings: { site: `2.${PLAIN}`, limit: 25 } });
+    eq(since(), [op('set', 'changed "Site", "Limit" of "Ledger"')], 'two plain settings changed in one save: one row, by the names on the screen');
+    await set({ settings: { site: `2.${PLAIN}`, limit: 26 } });
+    eq(since(), [op('set', 'changed "Limit" of "Ledger"')], 'one changed and one sent as it was: only the one is named');
+    await set({ settings: { limit: '' } }); await set({ settings: { limit: '' } });
+    eq(since(), [op('set', 'changed "Limit" of "Ledger"')], 'emptied, and emptied again: one row');
+    await set({ settings: { token: SECRET2 } });
+    eq(since(), [op('set', 'changed "Token" of "Ledger"')], 'a sensitive setting saved: its name');
+    H.on.secret = () => ({ ok: false, error: 'store' });
+    const dropped = await set({ settings: { token: SECRET } });
+    eq([dropped.body.unsaved, since()], [['token'], []], 'one its computer did not keep: no row, since nothing changed');
+    let late = null;
+    H.on.secret = (p) => { late = p; return null; };
+    const silent = await set({ settings: { token: SECRET } }, sign());
+    eq([code(silent), since()], [[504, 'addon_host_silent'], []], 'one its computer has not answered for: no row yet');
+    await H.send([{ type: 'addon', req: late?.req, op: 'secret', ...await own.secret(late ?? {}) }]);
+    eq(since(), [op('set', 'changed "Token" of "Ledger"', REMOTE)], 'and when it says it kept it after all: the row, in the name of whoever saved it');
+    H.on.secret = own.secret;
+    await set({ settings: { token: null } }); await set({ settings: { token: null } });
+    eq(since(), [op('set', 'changed "Token" of "Ledger"')], 'a sensitive one emptied, and emptied again: one row');
+
+    // (A title is given as a team is made; here it is written where that would leave it.)
+    const titled = (t) => { const db = new Database(DB); try { db.prepare("INSERT INTO channel_flags (channel, title) VALUES ('beta', ?) ON CONFLICT(channel) DO UPDATE SET title = excluded.title").run(t); } finally { db.close(); } };
+    titled('Beta Works');
+    await set({ floors: ['beta', 'alpha'] });
+    eq(since(), [op('floors', 'put "Ledger" on "Beta Works", "alpha"')], 'put on other floors: their names, as the page draws them');
+    titled(null);
+    await set({ floors: ['alpha', 'beta'] });
+    eq(since(), [], 'the same floors in another order: no row');
+    await set({ floors: 'all' }); await set({ floors: 'all' });
+    eq(since(), [op('floors', 'put "Ledger" on all floors')], 'on every floor, twice: one row');
+    await set({ floors: [] });
+    eq(since(), [op('floors', 'put "Ledger" on no floors')], 'and on none');
+
+    for (const body of [{ on: 'yes' }, { on: false, floors: ['nowhere'] }, { on: false, settings: { limit: 'ten' } }]) await set(body);
+    eq([code(await post('/api/addons/set', { id: 'ghost', on: false })), since()], [[404, 'addon_unknown'], []], 'a save that is refused changes nothing and has no row');
+    const syncs = H.ops('sync').length;
+    await H.register({ boot: 'studio-run-log' });
+    await waitFor(() => H.ops('sync').length > syncs);
+    await post('/api/addons/check', { id: 'ledger' });
+    await H.send([{ type: 'addon-state', id: 'ledger', state: { code: 'checking' } }]);
+    eq([H.ops('sync').length > syncs, since()], [true, []], 'a computer told its rows afresh, a check and a state it says: no row');
+    await H.register();
+
+    const up2 = await addZip({ ...LEDGER, version: '1.1.0' }, { settings: { site: PLAIN, token: SECRET } }, 'ledger');
+    eq([up2.status, since()], [200, [op('update', 'updated "Ledger" from 1.0.0 to 1.1.0'), op('set', 'changed "Site" of "Ledger"'), op('set', 'changed "Token" of "Ledger"')]], 'a newer version over it, with two settings changed: from which to which, and the settings');
+    await addZip({ ...LEDGER, version: '1.1.0' }, { settings: { site: PLAIN, token: null } }, 'ledger');
+    eq(since(), [op('update', 'added "Ledger" 1.1.0 again'), op('set', 'changed "Token" of "Ledger"')], 'the same version over itself: a row, since its files were put in place again, and a sensitive setting emptied with it');
+
+    // The owner through the service, in each of them.
+    await set({ on: false, floors: ['alpha'], settings: { site: `3.${PLAIN}`, token: SECRET } }, sign());
+    await set({ on: true }, sign());
+    eq(since(), [op('off', 'turned off "Ledger"', REMOTE), op('floors', 'put "Ledger" on "alpha"', REMOTE), op('set', 'changed "Site" of "Ledger"', REMOTE), op('set', 'changed "Token" of "Ledger"', REMOTE), op('on', 'turned on "Ledger"', REMOTE)], 'the owner from a phone or a remote window: each row says so');
+    const gone = await post('/api/addons/remove', { id: 'ledger' }, sign());
+    eq([gone.status, code(await post('/api/addons/remove', { id: 'ledger' })), since()], [200, [404, 'addon_unknown'], [op('remove', 'removed "Ledger" 1.1.0', REMOTE)]], 'removed, and a second press that finds nothing: one row');
+    await addZip(LEDGER, { floors: [] });
+    const { file } = (await sendZip({ ...LEDGER, version: '1.2.0' }, { again: 'ledger' })).body;
+    await post('/api/addons/add', { host_id: 'studio', file, again: true }, sign());
+    await post('/api/addons/remove', { id: 'ledger' });
+    eq(since(), [op('add', 'added "Ledger" 1.0.0'), op('update', 'updated "Ledger" from 1.0.0 to 1.2.0', REMOTE), op('remove', 'removed "Ledger" 1.2.0')], 'added here, updated from away, removed here');
+    await addZip(LEDGER, { floors: [] });
+    await addZip({ ...LEDGER, name: 'Abacus', version: '0.1.0' }, { floors: [] });
+    await post('/api/addons/remove', { id: 'ledger' });
+    eq(since(), [op('add', 'added "Ledger" 1.0.0'), op('update', 'replaced "Ledger" 1.0.0 with "Abacus" 0.1.0'), op('remove', 'removed "Abacus" 0.1.0')], 'another program put over its id: both are named');
+
+    // A setting the version before kept in the open, and this one doesn't: its new value has one row, when it is kept.
+    const open = MAN().user_config;
+    await addZip({ ...LEDGER, user_config: { ...open, token: { ...open.token, sensitive: undefined } } }, { floors: [], settings: { token: PLAIN } });
+    H.on.secret = () => ({ ok: false, error: 'store' });
+    await addZip({ ...LEDGER, version: '1.1.0' }, { settings: { token: SECRET } }, 'ledger');
+    H.on.secret = own.secret;
+    await post('/api/addons/remove', { id: 'ledger' });
+    eq(since().map((r) => r[0]), ['addon.add', 'addon.update', 'addon.remove'], 'a setting that becomes a sensitive one, its new value not kept: no row says it was changed');
+
+    // Where a value must never be, and who reads the rows.
+    const text = JSON.stringify(acts());
+    const feed = await get('/api/activity?limit=1000');
+    const rows = feed.body.rows.filter((r) => r.kind.startsWith('admin.addon.'));
+    eq([rows.length === acts().length, rows.some((r) => r.kind === 'admin.addon.set' && r.channel === '(server)' && r.actor === REMOTE && r.target === 'ledger' && /"Token"/.test(r.detail))], [true, true], 'the log\'s own answer has every one of them');
+    eq([SECRET, SECRET2, PLAIN, 'NEVER-KEPT'].map((v) => [text.includes(v), feed.text.includes(v)]), [[false, false], [false, false], [false, false], [false, false]], 'and no value is in the table or in that answer, a sensitive one or a plain one');
+    const hq = (await get('/api/floor')).body.buildings?.[0];
+    const guest = await get('/api/activity?limit=1000', sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq?.id] }));
+    eq([guest.status, guest.body.rows.length > 0, guest.body.rows.filter((r) => /addon/.test(r.kind)).length], [200, true, 0], 'a guest reads the log of its floors, with none of these in it');
+    delete H.state.ledger;
   }
 
   console.log('\non, off and floors');
