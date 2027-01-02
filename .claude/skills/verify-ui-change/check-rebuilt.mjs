@@ -37,7 +37,7 @@ let server = null;
 async function startServer(commit) {
   server = spawn(process.execPath, ['src/server.js'], {
     cwd: DIR,
-    env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: 'k', ORCH_BUILD_COMMIT: commit },
+    env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: 'k', ORCH_BUILD_COMMIT: commit },
     stdio: 'ignore',
   });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BOARD}/health`)).ok) return; } catch { /* */ } await sleep(150); }

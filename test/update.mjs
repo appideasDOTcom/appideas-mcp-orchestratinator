@@ -499,6 +499,8 @@ try {
     delete process.env.ORCH_HOST_SUPERVISED;
     let r = await run(C2);
     eq(r.last.slice(0, 2), ['preflight', 'refused'], 'a host not under launchd refuses: nothing would start it again');
+    assert(/not running as its LaunchAgent/.test(r.last[2]), `in words that say so ("${r.last[2]}")`);
+    eq(head(), C1, 'and the clone is not touched');
     eq(me.supervisor, 'launchd', 'the report names launchd as what restarts it');
     eq(me.protocol, HOST_PROTOCOL, 'and the protocol host/package.json carries');
 
@@ -532,6 +534,7 @@ try {
     git(CLONE, 'checkout', '-q', '-b', 'issues/40');
     r = await run(C2);
     assert(r.last[1] === 'refused' && /is on "issues\/40", not main/.test(r.last[2]), `a clone on another branch is refused ("${r.last[2]}")`);
+    eq([head(), git(CLONE, 'rev-parse', '--abbrev-ref', 'HEAD')], [C1, 'issues/40'], 'and is left on its branch and its commit');
 
     reset(); freshClone(C1);
     writeFileSync(join(CLONE, 'local.txt'), 'x');

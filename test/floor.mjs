@@ -5774,9 +5774,13 @@ try {
     eq(u.sweep(t0 + 1500), 2, 'both are swept once it passes');
     eq(u.resolve([a.id]).code, 'upload_gone', 'and a message naming one is told it is gone');
     const c = (await u.stage(fakeReq(Buffer.from('ccc')), { name: 'c.txt' })).file;
-    const tc = Date.now();
+    // Read past the hour the file was staged in and inside the hour the send
+    // gave it. At tc + 900 it was inside its first hour whatever grant() did,
+    // and grant() made inert stayed green (QA's audit of 2026-11-17, B1).
+    await new Promise((done) => setTimeout(done, 700));
+    const tg = Date.now();
     u.grant([c.id], 'h1');
-    eq(u.sweep(tc + 900), 0, 'a send keeps a file another hour from that send');
+    eq([u.sweep(tg + 900), u.sweep(tg + 1500)], [0, 1], 'a send keeps a file another hour from that send, and no longer');
     eq([safeName(''), safeName('...'), safeName('a/b\\c.png'), safeName(`${'x'.repeat(200)}.tar.gz`).length, safeName(`${'x'.repeat(200)}.png`).slice(-4)],
       ['file', 'file', 'c.png', 120, '.png'], 'safeName: never empty, never a directory, never longer than 120, keeping a short extension');
     // 0.19.7, item 2: what Windows cannot store, measured by core-windows

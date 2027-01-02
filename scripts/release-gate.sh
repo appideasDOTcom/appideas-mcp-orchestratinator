@@ -70,6 +70,17 @@ npm test > "$OUT/npm-test.log" 2>&1
 CHAIN=$?
 cat "$OUT/npm-test.log" >> "$LOG"
 echo "### npm test: EXIT=$CHAIN · ✓ $(grep -c '✓' "$OUT/npm-test.log") · ✗ $(grep -c '✗' "$OUT/npm-test.log") · $(( $(date +%s) - T0 )) s · load $(load)" | tee -a "$LOG"
+# The chain is `a && b && c`: it ends at its first red, and the suites after
+# it never start. A summary that did not name them read as "one suite red"
+# when fourteen had not run (0.20.0). npm prints "> name@version <script>"
+# as each one starts, so what is in the chain and not in the log did not run.
+UNRUN="$(node -e '
+  const chain = require("./package.json").scripts.test.split("&&").map((s) => s.trim().replace(/^npm run /, ""));
+  const log = require("fs").readFileSync(process.argv[1], "utf8");
+  const ran = new Set([...log.matchAll(/^> \S+@\S+ (\S+)$/gm)].map((m) => m[1]));
+  console.log(chain.filter((s) => !ran.has(s)).join(" "));
+' "$OUT/npm-test.log")"
+[ -n "$UNRUN" ] && echo "### npm test: NOT RUN (the chain ended at its first red): $UNRUN" | tee -a "$LOG"
 
 # Every release page check, in a copy of the tree.
 echo "### release pages · $(date -u +%FT%TZ)" | tee -a "$LOG"
@@ -80,5 +91,5 @@ echo "### release pages: EXIT=$PAGES · $(grep -E '^### [0-9]+ of [0-9]+ passed'
 
 RC=0
 [ $LOCK -eq 0 ] && [ $CHAIN -eq 0 ] && [ $PAGES -eq 0 ] || RC=1
-echo "EXIT=$RC · packages $LOCK · npm test $CHAIN · pages $PAGES · $(( $(date +%s) - T0 )) s · $(date -u +%FT%TZ) · log $LOG" | tee -a "$LOG"
+echo "EXIT=$RC · packages $LOCK · npm test $CHAIN${UNRUN:+ (not run: $UNRUN)} · pages $PAGES · $(( $(date +%s) - T0 )) s · $(date -u +%FT%TZ) · log $LOG" | tee -a "$LOG"
 exit $RC

@@ -24,6 +24,14 @@
 # first cut picked 26.13.0 the day it appeared beside 24.22.2). It picks
 # rather than refuses because the remedy is known and the same every time; it
 # refuses, in words, only when there is nothing to pick.
+#
+# It does one thing more, for a runner under .claude/skills alone: the boards
+# and hosts that runner starts read no public list of add-ons
+# (ORCH_ADDONS_LIST=off, OR-142; docs/agents/add-ons.md has the rule). Every
+# runner sources this already, so the rule has one home and a new runner has
+# it by being one. A value the caller gave stays. A person's own shell, or a
+# script of theirs, is left alone: internals.md tells people to source this
+# before `npm start`, and their board should have the list.
 _orch_node_floor() {
   _orch_cur=$(command -v node 2>/dev/null)
   _orch_was="no node"
@@ -48,4 +56,13 @@ _orch_node_floor() {
   echo "node-floor: node on PATH is $_orch_was (Node-API $_orch_napi) and nothing under $_orch_root offers Node-API 10. This tree's better-sqlite3 needs Node 22.14 or later; an older one dies loading it with no words (exit 139)." >&2
   return 1
 }
+# Is the script that sources this one of .claude/skills'? By its path, or,
+# when it was started by a bare name from its own folder, by that name.
+_orch_runner() {
+  case "$0" in */.claude/skills/*|.claude/skills/*) return 0 ;; */*.sh|*.sh) ;; *) return 1 ;; esac
+  [ -n "${BASH_SOURCE:-}" ] || return 1
+  _orch_kits="$(dirname "$BASH_SOURCE")/../.claude/skills"
+  [ -d "$_orch_kits" ] && [ -n "$(find "$_orch_kits" -name "${0##*/}" -type f 2>/dev/null | head -1)" ]
+}
+if [ -z "${ORCH_ADDONS_LIST:-}" ] && _orch_runner; then ORCH_ADDONS_LIST=off; export ORCH_ADDONS_LIST; fi
 _orch_node_floor

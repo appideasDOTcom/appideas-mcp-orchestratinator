@@ -1,0 +1,4 @@
+[
+  ["a kept edit made later is not said in the host's log", "host", "host/index.js", "      if (r.ok) { log(`${e.what}: made now that the file can be written (${r.changed} entr${r.changed === 1 ? 'y' : 'ies'})`); continue; }", "      if (r.ok) { continue; }"],
+  ["a kept edit is never made again", "host", "host/index.js", "      const r = M.editEverySpelling(e.dir, e.test, e.to);\n      if (r.ok) { log(`${e.what}: made now", "      const r = { ok: true, changed: 0 };\n      if (r.ok) { log(`${e.what}: made now"]
+]

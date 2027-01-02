@@ -68,7 +68,7 @@
  [
   "B: the room draws the lead notices (page)",
   "src/ui/floor.js",
-  "        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;\n",
-  ""
+  "(t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions')",
+  "(t.tool_name === 'meeting-room' || t.tool_name === 'other-sessions')"
  ]
 ]

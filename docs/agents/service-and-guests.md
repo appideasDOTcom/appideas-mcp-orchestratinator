@@ -212,7 +212,7 @@ and 36).
 - Tested by test:service ("the boards this operator was invited into",
   the set-default rows), test:floor (`windowTitle`), and
   **check-buildings.mjs**, which drives Buildings, the section views and
-  the row. On the real apps: **walk-the-service** (`guest-row.mjs`,
+  the row. On the real apps: **walk-the-service** (`pause-share.mjs`,
   `buildings.mjs`, `tabs-about.mjs`).
 - **A built app (Mac or Windows) defaults to api.orchestratinator.com,
   which does not resolve until the service launches**, so it reads "The

@@ -15,6 +15,7 @@ const PORT = 8971, BOARD = `http://127.0.0.1:${PORT}`, KEY = 'move-probe-key';
 const CLAUDE = join(process.env.USERPROFILE, '.local', 'bin', 'claude.exe');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env0 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
+env0.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const held = [];
 const end = (c) => { if (c.exitCode === null && c.signalCode === null) try { c.kill(); } catch { /* gone */ } };
 async function until(fn, ms) { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => null); if (v) return v; await sleep(250); } return null; }

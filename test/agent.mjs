@@ -311,6 +311,24 @@ try {
     eq(w.waitingNow()?.count, 2, 'a withdrawn ask lets its command count again');
     clearTimeout(w.waitTimer);
   }
+  // OR-168: every ask above names its call. A Claude Code that sends no
+  // tool_use_id has its ask matched to the running command by the tool's name.
+  {
+    const w = new Agent({ cwd: FIX, claude: STAND, env: process.env, commandWaitMs: 0 });
+    w.emit = () => true;
+    w.write = () => true;
+    w.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'fg-n', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } }));
+    w.line(JSON.stringify({ type: 'control_request', request_id: 'cu-o', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt' } } }));
+    eq(w.waitingNow()?.label, 'Run the tests', 'an ask that names no call, for another tool, holds nothing of the command\'s');
+    w.line(JSON.stringify({ type: 'control_request', request_id: 'cu-n', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' } } }));
+    eq(w.waitingNow(), null, 'an ask that names no call is matched to the command by its tool: the desk is asking, not waiting');
+    await new Promise((res) => setTimeout(res, 60));
+    const answeredAt = Date.now();
+    w.allow('cu-n');
+    const after = w.waitingNow();
+    assert(after?.kind === 'command' && Date.parse(after.since) >= answeredAt - 1, `and its wait counts from the answer too (since ${after?.since}, answered ${new Date(answeredAt).toISOString()})`);
+    clearTimeout(w.waitTimer);
+  }
   eq(readRecord({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b', task_type: 'local_bash', description: 'd' }] }),
     { kind: 'background', tasks: [{ id: 'b', type: 'local_bash', label: 'd' }] }, 'background_tasks_changed is the whole list');
   eq(readRecord({ type: 'assistant', parent_tool_use_id: 'tu-parent', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } }] } }), null, 'a subagent\'s command is its own work, not the desk waiting');

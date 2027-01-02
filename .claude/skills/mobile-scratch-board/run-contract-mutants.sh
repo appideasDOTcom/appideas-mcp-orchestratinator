@@ -45,7 +45,7 @@ fi
 LIST="${1:-$REPO/.claude/skills/mobile-scratch-board/mutants-mobile-meetings.contract.json}"
 PORT="${2:-8981}"
 [ -n "${TMPDIR:-}" ] || TMPDIR="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)"; export TMPDIR
-for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "$TMPDIR/orch-contract-mutants")" || exit 2
 echo "copy: $COPY · list: $LIST · board :$PORT"

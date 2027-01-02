@@ -20,7 +20,7 @@
  [
   "the recorded turn draws the path list as words",
   "src/ui/floor.js",
-  "    const att = t.role === 'user' ? splitAttached(t.text) : null;",
+  "    const att = t.role === 'user' ? splitAttached(spokenText(t)) : null;",
   "    const att = null;"
  ],
  [
@@ -32,8 +32,8 @@
  [
   "Send leaves the files out",
   "src/ui/floor.js",
-  "        body: JSON.stringify({ ...ui.open, text, ...(att.ids.length ? { files: att.ids } : {}) }),",
-  "        body: JSON.stringify({ ...ui.open, text }),"
+  "body: JSON.stringify({ ...ui.open, text, ...(att.ids.length ? { files: att.ids } : {}), ...(key ? { key } : {}) }),",
+  "body: JSON.stringify({ ...ui.open, text, ...(key ? { key } : {}) }),"
  ],
  [
   "the paperclip ignores the host's word",

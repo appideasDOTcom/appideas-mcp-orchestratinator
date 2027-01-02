@@ -40,6 +40,7 @@ const hadEntries = new Set(entries()), hadDirs = new Set(projectDirs());
 mkdirSync(join(folder, '.claude'), { recursive: true });
 writeFileSync(join(folder, '.claude', 'settings.json'), JSON.stringify({ model: 'haiku', permissions: { allow: ['Bash', 'PowerShell'] } }) + '\n');
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/.test(k)));
+env.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const fakeRoot = join(ST, 'fakeroot'); mkdirSync(join(fakeRoot, 'System32'), { recursive: true });
 const preload = new URL('./fakeroot-preload.mjs', import.meta.url).href;
 const hostEnv = process.env.Q_FAKEROOT ? { ...env, Q_FAKEROOT_DIR: fakeRoot, NODE_OPTIONS: `--import=${preload}` } : env;

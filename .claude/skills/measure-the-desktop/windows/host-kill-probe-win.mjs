@@ -32,6 +32,7 @@ const TREE = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.u
 const PORT = Number(process.argv[3] ?? 8987);
 if ([8787, 6724].includes(PORT)) { console.log('refusing: live board'); process.exit(2); }
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/.test(k)));
+clean.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const ST = mkdtempSync(join(tmpdir(), 'cw-hkp-'));
 const FOLDERS = join(ST, 'folders');
 const FOLDER = join(FOLDERS, 'alpha');

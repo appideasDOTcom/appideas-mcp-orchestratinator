@@ -194,3 +194,23 @@ the agents after it is the release (Take a desk on each folder), which
 brings their conversations. Tested in `test:auth` ("one floor of a
 backup"), `check-settings.mjs` ("one floor of a backup"), with
 `mutants-floor-restore.suite.json` and `mutants-floor-restore.page.json`.
+
+## Boards an old release left (`test:old-boards`, OR-144)
+
+`openDb` changes a customer's database at every start, and every other suite
+opens a new one. This suite opens three that old releases wrote (0.17.0, 0.19.12
+and 0.20.2, as SQL text in `test/fixtures/boards/`) with today's code, twice each.
+
+- **Every row must read as it did**, but for what `CHANGES` in the suite names:
+  the release that made the change, the table, and what becomes of a row. A
+  statement meant to change rows that are there gets its line; anything else
+  red is harm to somebody's board.
+- **A new table or column needs nothing** unless it arrives filled. The suite
+  compares the columns with a new board's, so a column written in `CREATE TABLE`
+  and not in `addColumn` is red.
+- **Add a board when a release's database changes shape or meaning:**
+  `test/fixtures/boards/make.sh v<version>` (20 s). What that release could leave
+  and its practice board does not goes in `left-<version>.sql` first. A kept file
+  is never edited or made again, so `make.sh` refuses to.
+- The breaks it was proven with are `mutants-old-boards.suite.json`
+  (**mutate-in-a-copy**), 13 of 13 red.

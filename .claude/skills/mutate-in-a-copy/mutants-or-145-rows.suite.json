@@ -1,0 +1,16 @@
+[
+ [
+  "OR-145: a subagent's place is moved as its file is read, before the read is over (host-section.sh \"a dropped read that comes back moves no subagent\")",
+  "host",
+  "host/desk.js",
+  "      read.set(sub.path, s.offset);",
+  "      subOffsets.set(sub.path, s.offset);"
+ ],
+ [
+  "OR-145: a space before the extension hides a name Windows keeps for a device (host-section.sh \"an agent sends only\"; test:floor's safeName row is red on it too)",
+  "host",
+  "src/uploads.js",
+  "(?=\\s*(\\.|$))/i, '$1_');",
+  "(?=(\\.|$))/i, '$1_');"
+ ]
+]

@@ -503,8 +503,21 @@ Windows), and names are judged after that.
 - `ORCH_ADDONS_LIST_EVERY_MS` shortens the day, the look and the wait after a
   failure together, for a suite or a walk.
 - `ORCH_ADDONS_LIST` replaces the address, for the board and the host both, or
-  turns it off (`off`). **Every suite, check and scratch board sets it**, or
-  it asks GitHub.
+  turns it off (`off`). **No board or host a skill's script starts reads the
+  public list** (OR-142). `scripts/node-floor.sh` sets `off` for every runner
+  under `.claude/skills` that sources it, and for nobody else; a value the
+  caller gave stays. Two kinds of script say it themselves: one that starts a
+  board or a host from Node, and one that clears the `ORCH_` settings (keep the
+  name, as the other runners' line does). `real-list-walk.mjs` alone reads the
+  public list, on purpose. Both of these print nothing:
+
+  ```bash
+  cd .claude/skills   # node scripts that start one and don't name it, then shell runners that lose it
+  command grep -rlE "(spawn|fork|start)\(.*(src/server|host/index|'index)\.js" --include='*.mjs' . | xargs grep -L ORCH_ADDONS_LIST | command grep -v seats-win
+  command grep -rlE "^[^#]*node\"? [^#]*(src/server|host/index)\.js" --include='*.sh' . | xargs grep -LE "node-floor\.sh|ORCH_ADDONS_LIST"; command grep -rn "ORCH_\[A-Z_\]+.*unset" --include='*.sh' . | command grep -v ADDONS_LIST
+  ```
+
+  (`seats-win.mjs` rewrites a suite and starts nothing.)
 - `host/addon-tar.js` is the add-ons repository's `tools/tar.mjs`, and the
   manifest's rules are one file in three places. `which-suites.md` says what
   to copy where.

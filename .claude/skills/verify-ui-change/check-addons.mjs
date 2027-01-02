@@ -106,11 +106,13 @@ const stopped = (e) => { total++; fails++; console.log(`  ✗ the check stopped 
 process.on('uncaughtException', stopped);
 process.on('unhandledRejection', stopped);
 
-// What a wait that ran out says: the words of the dialog on top (or the page), and a picture beside the others.
+// What a wait that failed says: that its time ran out, or the page's own throw, which ends a wait at once (an expression
+// reading a node the page has not made yet); then the words of the dialog on top (or the page), and a picture beside the others.
 const until = (page, expr, what, timeout = 10000) => page.waitFor(expr, { timeout })
-  .catch(async () => {
+  .catch(async (e) => {
+    const why = /^waitFor timed out/.test(e.message) ? `not in ${timeout / 1000} s` : e.message.split('\n')[0];
     await page.shot(`${shots}/STOPPED.png`).catch(() => {});
-    throw new Error(`${what} — not in ${timeout / 1000} s; on screen: ${String(await page.evalJs(`([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).innerText.slice(0, 400)`).catch(() => '?')).replace(/\s+/g, ' ')}`);
+    throw new Error(`${what} — ${why}; on screen: ${String(await page.evalJs(`([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).innerText.slice(0, 400)`).catch(() => '?')).replace(/\s+/g, ' ')}`);
   });
 const waitFor = async (fn, what, ms = 10000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`${what} — not in ${ms / 1000} s`); await sleep(60); } };
 const J = (page, expr) => page.evalJs(`JSON.stringify(${expr})`).then((s) => (s === undefined ? undefined : JSON.parse(s)));
@@ -1370,10 +1372,11 @@ ok(!(await has(w, '#vw-cover')), 'with no host it can name: "Can\'t reach its se
 await studio.says('jira', { code: 'checking' });
 await until(w, `!document.querySelector('#vw-line')`, 'checking: at first the bar says nothing');
 await barIs(w, 'Checking…');
-ok(!(await has(w, '#vw-cover')) && !(await w.evalJs(`document.querySelector('#vw-frame').classList.contains('under')`)), 'checking for more than a second: "Checking…" in the bar, and still no cover');
+ok(!(await has(w, '#vw-cover')) && await w.evalJs(`document.querySelector('#vw-frame')?.classList.contains('under') === false`), 'checking for more than a second: "Checking…" in the bar, and still no cover');
 await studio.says('jira', { code: 'ok' });
-await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'put right, the cover lifts by itself');
-ok(true, 'put right, the cover lifts by itself');
+// No cover was up (the row above), so what goes is the bar's line.
+await until(w, `!document.querySelector('#vw-line') && !document.querySelector('#vw-cover') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 'put right, the bar\'s line goes by itself and the view is still shown');
+ok(true, 'put right, the bar\'s line goes by itself and the view is still shown');
 
 console.log('\na view that is not seen opens nothing, and one that is off is not run');
 // The fixture view asks for its named site and for another, every 300 ms, with nobody pressing anything in it.
@@ -1383,6 +1386,7 @@ studio.order({ do: 'open-every', urls: [NAMED, OTHER], ms: 300 });
 await waitFor(() => studio.reported('opening-every', mark).length === 1, 'the view is asking on a timer', 20000);
 for (const [state, said] of [[{ code: 'needs_setting', field: 'token' }, 'Jira needs its API token.'], [{ code: 'refused', field: 'token' }, "Jira's API token was refused."]]) {
   await studio.says('jira', state);
+  await forward(w); // it has read "ok", so its own clock is 30 s now
   await coverIs(w, said);
   // A press in the window, on its bar: for some seconds the browser counts the page as pressed.
   await w.press('#vw-bar');
@@ -1464,7 +1468,7 @@ await w.press('#vw-act');
 await until(a, `document.querySelector('#ao-sw-jira').checked && document.querySelector('#ao-jira').dataset.state !== 'off'`, 'Settings shows it on', 8000);
 took1 = Date.now() - t1;
 ok(took1 < 4000 && await asked(a, '/GET \\.\\/api\\/addons$/') > reads0, `turned on from its window's cover, the open Settings reads the list again and shows it on at once (${(took1 / 1000).toFixed(1)} s; its own clock reads every 10 s)`);
-await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame')?.classList.contains('under')`, 'the view is shown again');
+await until(w, `!document.querySelector('#vw-cover') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 'the view is shown again');
 await closeSettings(a);
 await w.front();
 
@@ -1504,7 +1508,7 @@ await both(w, 'window-view-navigated-itself');
 inits = studio.reported('init').length;
 await w.press('#vw-act');
 await waitFor(() => studio.reported('init').length > inits, 'Reload loads the view again');
-await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame')?.classList.contains('under')`, 'and it is shown');
+await until(w, `!document.querySelector('#vw-cover') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 'and it is shown');
 ok(true, 'and Reload brings the add-on\'s own view back');
 
 /* ---------- floors: several ---------- */
@@ -1575,7 +1579,7 @@ await until(a, `!document.querySelector('#ao-note-jira')`, 'gone at the next pre
 console.log('\nthe window\'s floor picker');
 await w.front();
 await w.goto(`${base}/addon?id=jira`);
-await until(w, `!!document.querySelector('#vw-floor') && !document.querySelector('#vw-frame')?.classList.contains('under')`, 'reloaded, the bar has the floor picker');
+await until(w, `!!document.querySelector('#vw-floor') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 'reloaded, the bar has the floor picker');
 eq(await J(w, `[[...document.querySelectorAll('#vw-floor option')].map((o) => o.textContent), document.querySelector('#vw-floor').value, document.title]`), [['data-pipeline', 'site-rebuild'], 'data-pipeline', 'Jira · data-pipeline'],
   'on two floors the bar has a picker of exactly those two, and the title names the one it is on');
 mark = studio.reports.length;

@@ -40,7 +40,7 @@ async function startServer() {
   build += 1;
   server = spawn(process.execPath, ['src/server.js'], {
     cwd: DIR,
-    env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_RELAY_SECRET: 'begun-secret-of-thirty-two-characters-or-more', ORCH_BUILD_COMMIT: build.toString(16).repeat(40).slice(0, 40) },
+    env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_RELAY_SECRET: 'begun-secret-of-thirty-two-characters-or-more', ORCH_BUILD_COMMIT: build.toString(16).repeat(40).slice(0, 40) },
     stdio: 'ignore',
   });
   for (let i = 0; i < 300; i++) { try { if ((await fetch(`${BOARD}/health`)).ok) return; } catch { /* */ } await sleep(40); }

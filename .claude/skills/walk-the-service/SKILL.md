@@ -81,13 +81,15 @@ and unset every `ORCH_` variable.
 
 1. **Start two hidden scratch apps**, in `orchestratinator-desktop`:
    ```sh
-   npm run scratch -- walkown  --fresh --hidden --claude-from=newop152 --devtools=9361 --service=https://orchestratinator-dev.ngrok.dev
-   npm run scratch -- walkpart --fresh --hidden --claude-from=newop152 --devtools=9362 --service=https://orchestratinator-dev.ngrok.dev
+   npm run scratch -- walkown  --fresh --hidden --claude-from=r17a --devtools=9361 --service=https://orchestratinator-dev.ngrok.dev
+   npm run scratch -- walkpart --fresh --hidden --claude-from=r17a --devtools=9362 --service=https://orchestratinator-dev.ngrok.dev
    ```
-   - **`--claude-from=newop152` is required.** A fresh scratch app's Claude
+   - **`--claude-from=r17a` is required.** A fresh scratch app's Claude
      Code is signed out, and stops on "Sign in to Claude" before any floor
-     exists. That stop is what `no page` from `lib.mjs` means. newop152 is
-     costmo's signed-in scratch app.
+     exists. That stop is what `no page` from `lib.mjs` means. r17a is
+     the scratch app that stays signed in on costmo's Mac (newop152 is gone).
+   - **On another service address** (`http://localhost:8780`), set
+     `WALK_SERVICE` to it for `desks.mjs`, `talk.mjs` and `files.mjs`.
    - Check that a DevTools port is free first: `curl -s
      localhost:<port>/json/version` should fail. 9341/9342 belonged to
      another session's Chrome.
@@ -132,9 +134,9 @@ and unset every `ORCH_` variable.
      second is refused in the host's words ("…is outside your folder…, so it
      was not sent"), and nothing reaches partner-agent.
    - partner-agent sends one back the same way.
-   - Walked by hand in the 0.16.2 staging walk (2026-11-28, coordinator, msg
-     5189): every row held, about 5 minutes. The script is that walk written
-     down, and **has not been run as a script yet** (OR-188). The first run proves it.
+   - **`two-apps.sh files.mjs` does this step from nothing** in 3 minutes
+     (below). PASS, 8 rows, 2027-01-02 (OR-188: desktop 0.20.13's build copy,
+     core 0.20.12).
    - The receiver's Claude Code may open the file as soon as it arrives. With
      the folder in acceptEdits, that Read raised a prompt only the invitee's
      own window could answer (the owner got `desk_not_yours`, which is right).
@@ -166,28 +168,20 @@ the capture, not the page (measured: one tab strip in the DOM).
 - `node buildings.mjs <port> <label>`: Buildings in the Sharing tab, by
   real keys (⊕, Return, ✎ with Escape, ✎ with Return, the checkmark, the
   trash can, the fold).
-- `node guest-row.mjs <owner port> <invitee port> <label>`: the
-  guest-board row on the invitee's floor (green; red after the owner's
-  pause; green again; a click opens the owner's floor; the rename survives
-  a reload).
 - `desks.mjs` takes `OWNER_DIR` and `PARTNER_DIR`. A folder an earlier
   walk bound to another board is refused `other_board`, so use fresh
   folders.
 
-- `node rewalk-f.mjs <owner port> <invitee port> <label>`: the four
-  findings below, walked again:
-  - the pill's name;
-  - pause and share again: the guest host is back on the owner's board and
-    Settings agrees (31 s on the fixed build);
-  - ⚙ in a guest window opens the app's pane;
-  - the Sharing tab's spacing, measured.
-
-- `node here-license.mjs <owner port> <invitee port> <label>`: in a
-  window on the owner's board, its own pill is HERE (a label: a click or
-  right-click does nothing, and the window's title names the board). The
-  invitee, connected with no license, finds Share my buildings disabled,
-  with "Sharing your buildings needs a license." and Add a license, which
-  goes to About. Passed on the session-build code (85cb19c), 2026-11-28.
+- **`two-apps.sh [step.mjs ...]`**: an owner and a guest from nothing, up to
+  step 6, then the steps named (`talk.mjs`, `files.mjs`, `pause-share.mjs`).
+  It runs on the service's local dev address with both people signed in by a
+  Key, so no browser, mail or reCAPTCHA. Ask the service's owner for the
+  address first.
+- `pause-share.mjs <owner port> <guest port>`: the owner pauses sharing and
+  shares again. The guest's header marks the board and says why, the guest's
+  host leaves the owner's board and comes back, and the guest's Settings
+  agrees; then the row opens the owner's floor, whose ⚙ opens the guest app's
+  own Settings. PASS, 11 rows, 2027-01-02 (OR-188).
 
 **Walking code nobody has committed yet.** `npm run scratch` copies the
 build copy's node_modules (`$TMPDIR/orch-desktop-copy`) into the scratch
@@ -236,9 +230,8 @@ Licensing (About ▸ License with a key) is desktop-dev's walk.
 ## Since 0.19.4: what this walk must not expect any more
 
 Read `docs/agents/rounds/0.19.4.md` first; the rules there are costmo's.
-- **Activate takes the seat**, not Share my buildings. The words "Sharing your
-  buildings needs a license" in `here-license.mjs` and the order "connect,
-  then share" are 0.19.3's. The script has not been run on 0.19.4 (OR-188).
+- **Activate takes the seat**, not Share my buildings. The order "connect,
+  then share" is 0.19.3's.
 - A person has two accounts here when they need them: the **subscription**
   (plan key or Connect to appideas.com) and whatever address an **invitation**
   was sent to. Joining a board changes neither the plan nor who is signed in.

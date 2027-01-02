@@ -40,7 +40,7 @@ const ok = (c, m, got) => { if (c) pass++; else fail++; console.log(`${c ? '✓'
 
 let server = null; let seed = null;
 async function startServer(commit) {
-  server = spawn(process.execPath, ['src/server.js'], { cwd: DIR, env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_BUILD_COMMIT: commit }, stdio: 'ignore' });
+  server = spawn(process.execPath, ['src/server.js'], { cwd: DIR, env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_BUILD_COMMIT: commit }, stdio: 'ignore' });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BOARD}/health`)).ok) return; } catch { /* */ } await sleep(150); }
   throw new Error('server did not start');
 }

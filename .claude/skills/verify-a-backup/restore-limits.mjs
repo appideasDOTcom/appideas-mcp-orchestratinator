@@ -54,7 +54,7 @@ const send = (method, path, headers = {}, body = null) => new Promise((done) => 
 });
 async function board(fn) {
   for (const x of ['', '-wal', '-shm']) rmSync(DB + x, { force: true });
-  const p = spawn(process.execPath, [join(TREE, 'src/server.js')], { cwd: DIR, stdio: 'ignore', env: { PATH: process.env.PATH, HOME: DIR, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: 'k'.repeat(24), ORCH_RELAY_SECRET: SECRET } });
+  const p = spawn(process.execPath, [join(TREE, 'src/server.js')], { cwd: DIR, stdio: 'ignore', env: { PATH: process.env.PATH, HOME: DIR, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: 'k'.repeat(24), ORCH_RELAY_SECRET: SECRET } });
   const gone = new Promise((r) => p.once('exit', r));
   try {
     for (let i = 0; ; i++) { if (p.exitCode !== null) throw new Error(`the board did not start (exit ${p.exitCode})`); if ((await send('GET', '/health')).status === 200) break; if (i > 200) throw new Error('the board did not start'); await wait(50); }

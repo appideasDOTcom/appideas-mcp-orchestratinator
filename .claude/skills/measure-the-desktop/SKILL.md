@@ -693,20 +693,21 @@ runs that disagree, where whichever wrote last decides for all of them.
   minutes before and Windows had given out their numbers again. End only a
   ChildProcess still held (exitCode and signalCode null) or a pid whose start
   time matches the one recorded.
-- **check-host sections lifted out of order**: "reading a conversation whole"
-  and "history across every desk" need "the session picker and reopening"
-  first (SESSION_B). With all three: 80 passed and 3 red, the same 3 on both
-  sides ("marked live", "held by the floor", "the desk's current one"). Those
-  three are green in an in-order run, so lifting causes them. `--whole`
-  stops at the file-symlink EPERM before History, so it never reaches it.
-- **Gaps in the Windows tools (OR-188):**
-  - check-host.mjs `--sections` doesn't know a section needs another one. A
-    lifted section dies with a ReferenceError (SESSION_B, runHost) or goes
-    red where an in-order run is green. A short table of "needs" in its
-    header would save the next agent the search.
-  - check-host.mjs `--against` takes only a commit. Checking a patch with and
-    without its fix meant making a second patch with the fix reverted
-    (mut-no-fix.diff). An `--against-patch <file>` would do it in one run.
+- **check-host brings what a section needs** (OR-188, 2027-01-02). Seventeen
+  of the suite's sections died when cut alone, five before a first row. The
+  needs are a table, NEEDS, in `check-host.mjs`; two titles in one block of
+  the suite go together without it; both are named in the output. A new
+  section that stops on a name is told which section makes it: add that pair.
+  Of the seventeen, nine now pass whole and three more end with only Windows'
+  own reds: zsh (the host reads the sign-in, 7), wt.exe (handing over, 1), no
+  SIGTERM (the host log, 1). Five still stop, each on Windows itself:
+  "where the shared secret comes from" at `/bin/sh`; the folder dialog, the git
+  repository and the parent's dialog where a folder in use is deleted
+  (`gone-repo`, EPERM), so the parent's dialog has still not run here; and
+  "releasing a folder" where a path's slash differs, 82 rows in.
+- **`--against-patch <file>`** puts a patch on the other side: a tree with a
+  fix and the same tree with the fix taken out, in one run. `red there only`
+  is what the fix turns green.
 - **The rigs** (in `windows/`):
   move-fail-probe.mjs, init-on-putback.mjs, desk-on-putback.mjs. Run them
   from the repo's root, given a check-host core copy with its
@@ -849,7 +850,8 @@ PC. They end only the pids they were told and remove what they made.
 - `netguard.mjs <copy>` with `escape/netprobe.js`: every way to this computer
   (pipes, addresses, UDP, the list swapped), from the host's copy and a desk's,
   against listeners of its own that count what arrives. `lan` was typed in when
-  it ran; it is read from the computer since, and that line has not been run (OR-188).
+  it ran; it is read from the computer since, and that line ran on
+  2027-01-02, with this PC on Wi-Fi and on WARP: refused from both copies.
 - `confine.mjs <copy> [root]` with `escape/connector.js`: files, programs,
   workers, eval. Give a root with a space and a letter outside ASCII.
 - `inuse.mjs <copy> <update|replace|off|remove> [holdMs]`: each while a call is
@@ -1001,9 +1003,6 @@ A red is run again alone, and its cause read, before it is reported.
 - test:agent runs here: `agent-preload.mjs`, its use in its first lines. 103 rows.
 - A page check red by 15 px, or 5 in the board's three columns, is Windows'
   scrollbar: run it again with `ORCH_CHROME_ARGS=--hide-scrollbars`.
-- check-host cuts: "the host's own folder dialog" and "a folder inside a git
-  repository" go together; "a sign-in the floor opened" needs "Claude Code
-  signed out"; "what the host log says" needs "which board this host serves".
 - **A host left from before the app** can be running from the clone (one ran
   here from 22 December, refused by `localhost:8787` every second, its log at
   192 MB): the scheduled task "Orchestratinator Host". Ending it is the

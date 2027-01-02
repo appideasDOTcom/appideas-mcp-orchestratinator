@@ -44,7 +44,11 @@ before the run, `rmdir` after it, the release gate and version-mixes.sh
 included (both run test:host). Nothing enforces the lock: the suite and
 run-mutants.mjs don't take it, and QA's mutant runs on 2026-12-20 ran in
 its own copies without it. So wait for no other run first, read-only:
-`while pgrep -f 'node test/host.mjs' >/dev/null || ! mkdir "$LOCK"; do sleep 20; done`.
+`while pgrep -f '[n]ode test/host.mjs' >/dev/null || ! mkdir "$LOCK"; do sleep 20; done`.
+The `[n]` matters: without it the pattern matches any shell whose own
+command line holds those words, the loop's own wrapper included, and a
+runner waited four minutes on itself (2027-01-02), as every other waiting
+loop of that shape would have.
 
 **Running suites on the Mac mini** (core-mac-mini, 0.19.8). An M4 with 10
 cores, which takes whole test:host runs and mutant batches off this Mac.
@@ -617,7 +621,7 @@ operator's live floor.
   in its last section with `400 / 503, want 404` and `ECONNRESET`. Seen
   again in 0.20.3 with `smoke` (PORT to PORT+2) on `service`'s PORT+3: 401s.
   `run-suites.sh` (**mutate-in-a-copy**) gives each suite ten ports.
-- `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
+- `host-section.sh` finds a heading written `\n  <words>` or `\n<words>` (since OR-146).
   Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
   test/floor.mjs's "the name a desk already carries" (`folders`). Their

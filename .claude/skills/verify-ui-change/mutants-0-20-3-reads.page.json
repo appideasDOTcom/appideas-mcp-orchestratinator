@@ -110,7 +110,7 @@
   [
     "the board gives the record's times as its database has them",
     "src/addons.js",
-    "start: iso(r.started_at), end: iso(r.ended_at)",
+    "start: isoMs(r.started_at), end: isoMs(r.ended_at)",
     "start: r.started_at, end: r.ended_at"
   ],
   [

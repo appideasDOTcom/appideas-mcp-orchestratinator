@@ -24,6 +24,7 @@
 set -u
 CMD="${1:?up|api|tmux|hosts|down}"; E="$(mkdir -p "${2:?a directory for the rig}" && cd "$2" && pwd)"
 PORT_A="${PORT_A:-8962}"; PORT_B="${PORT_B:-8963}"
+export ORCH_ADDONS_LIST="${ORCH_ADDONS_LIST:-off}"  # the tree named may be older than node-floor.sh's own setting of it
 SOCK="rig$(printf '%s' "$E" | shasum | cut -c1-8)"
 stamp() { perl -MTime::HiRes=time -ne 'BEGIN{$|=1} my $t=time; my @g=gmtime($t); printf "%02d:%02d:%02d.%03d %s",$g[2],$g[1],$g[0],($t-int($t))*1000,$_'; }
 start_hosts() {

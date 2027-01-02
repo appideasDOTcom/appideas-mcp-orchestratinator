@@ -22,7 +22,7 @@
 set -u
 cd "$(dirname "$0")/../../.." || exit 2; R="$PWD"
 . scripts/node-floor.sh || exit 2
-for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 [ "$(uname)" = Darwin ] && export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 PREV="${1:-$(git tag | node -e "
   const n = (v) => v.split('.').map(Number), cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];

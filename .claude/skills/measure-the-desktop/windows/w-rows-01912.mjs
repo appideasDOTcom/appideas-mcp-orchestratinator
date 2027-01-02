@@ -21,6 +21,7 @@ const OTHER = 'http://127.0.0.1:9'; // a second board's origin, for W4's seat ro
 const CLAUDE = join(process.env.USERPROFILE, '.local', 'bin', 'claude.exe');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env0 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
+env0.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const api = async (path, body) => {
   const r = await fetch(`${BOARD}${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };

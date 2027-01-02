@@ -3,8 +3,8 @@
   "a new Claude Code is said nowhere",
   "host",
   "host/index.js",
-  "        for (const d of this.desks.values()) d.told(V.versionWords(this.cfg.name, change));",
-  "        void change;"
+  "      if (change) log(`Claude Code is now ${change.to} on this machine (it was ${change.from})`);\n",
+  ""
  ],
  [
   "a runtime dependency is a caret range again",

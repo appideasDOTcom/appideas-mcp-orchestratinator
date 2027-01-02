@@ -403,7 +403,8 @@ try {
 
     const wrong = await postJson('channel/delete', { channel: CHANNEL, confirm: 'admin-tes' });
     eq(wrong.status, 400, 'a confirmation that does not match exactly → 400');
-    assert((await chan()) !== null, 'and nothing was deleted');
+    const kept = await chan();
+    eq([kept?.messages, kept?.contracts], [before.messages, before.contracts], 'and nothing was deleted');
 
     const { status, json } = await postJson('channel/delete', { channel: CHANNEL, confirm: CHANNEL });
     eq(status, 200, 'an exact confirmation deletes');

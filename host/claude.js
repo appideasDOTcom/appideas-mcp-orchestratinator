@@ -986,23 +986,6 @@ export async function startedAt(pid) {
   return Date.now() - (secs * 1000);
 }
 
-/**
- * The conversation a window with no record is on: the one in its folder
- * somebody last spoke in, when that was after the window started. Anything
- * older is not this window's, and a folder just taken starts a new
- * conversation rather than whichever old one is in it (resumable). Null
- * when nothing was said in it: a new conversation loses nothing.
- */
-export async function spokenSince(where, sinceMs) {
-  if (seatOf(where) || !sinceMs) return null;
-  const newest = await newestConversation(canonical(cwdOf(where)));
-  if (!newest) return null;
-  const at = Date.parse(newest.at);
-  // A second of grace: a turn's stamp is the window's clock at the write,
-  // and the start is `ps`, which counts whole seconds.
-  return Number.isFinite(at) && at >= sinceMs - 1000 ? newest.id : null;
-}
-
 /** The variable a seat's window carries: the path of its binding file. */
 export const SEAT_ENV = 'ORCH_DESK_CONFIG';
 

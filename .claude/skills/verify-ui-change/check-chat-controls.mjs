@@ -40,7 +40,18 @@ const SID = 'sess-' + AG;
 
 const ingest = (body) => fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ channel: CH, agent: AG, session_id: SID, cwd: `/repo/${AG}`, ...body }) }).then((r) => r.json());
 const hostEvents = (events) => fetch(`${base}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: HOSTID, events }) }).then((r) => r.json());
-const box = (text, enter = true) => `(() => { const ta = document.querySelector('#p-text'); ta.value = ${JSON.stringify(text)}; ta.dispatchEvent(new Event('input', { bubbles: true })); ${enter ? "ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));" : ''} return ta.value; })()`;
+// The box's words are set, and Enter is a real key through the browser
+// (page.key), never a made-up KeyboardEvent: a made-up one has no default
+// to prevent, so the page losing its preventDefault() passed (QA's audit of
+// 2026-11-17, finding 8). `text: '\r'` is what Enter types into a textarea
+// when nothing prevents it, and lineBreaks() counts that from the page's
+// own `input` events: the box is emptied once the board answers, so a
+// stray new line is not there to be read afterwards.
+const box = async (text, enter = true) => {
+  await page.evalJs(`(() => { const ta = document.querySelector('#p-text'); ta.focus(); ta.value = ${JSON.stringify(text)}; ta.dispatchEvent(new Event('input', { bubbles: true })); return ta.value; })()`);
+  if (enter) await page.key('Enter', { text: '\r' });
+};
+const lineBreaks = () => page.evalJs('window.__lineBreaks');
 
 // The select facts carry a verdict (✓ / ✗, then PASS or FAIL), so a page
 // mutant can be read off this check; the rest prints what the page drew.
@@ -58,6 +69,7 @@ process.on('unhandledRejection', stopped);
 const page = await open({ base, view: 'floor' });
 await page.resize(1500, 1000);
 await page.evalJs(`window.floorOpenDesk(${JSON.stringify(CH)}, ${JSON.stringify(AG)})`);
+await page.evalJs(`(() => { window.__lineBreaks = 0; document.addEventListener('input', (e) => { if (e.target?.id === 'p-text' && e.inputType === 'insertLineBreak') window.__lineBreaks++; }, true); return 1; })()`);
 await page.waitFor(`document.querySelector('#floor-panel')?.dataset.agent === ${JSON.stringify(AG)}`);
 await page.waitFor(`document.querySelector('#floor-panel [data-act="set-model"]')?.options.length > 0`, { timeout: 8000 });
 const read = async () => JSON.parse(await page.probe(PROBE));
@@ -98,19 +110,19 @@ await ingest({ hook_event_name: 'Stop' });
 ok(await page.waitFor(`!document.querySelector('#floor-panel [data-act="set-model"]').disabled`, { timeout: 8000 }).then(() => true, () => false),
   'and both take a choice again once the prompt is gone');
 
-await page.evalJs(box('/co', false));
+await box('/co', false);
 let r = await read(); console.log('== slash menu on /co:', JSON.stringify({ hidden: r.slashHidden, rows: r.slashRows }));
 await page.evalJs(`(() => { const ta = document.querySelector('#p-text'); ta.focus(); ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); return ta.value; })()`);
 r = await read(); console.log('== after Tab:', JSON.stringify({ textarea: r.textarea }));
-await page.evalJs(box(''));
+await box('');
 
 // /mcp (costmo, 2026-11-19): offered by the menu, and said for what it does
 // from the floor, which is not what it does typed in the window.
-await page.evalJs(box('/mc', false));
+await box('/mc', false);
 const mcRows = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#floor-panel .p-slash-row')].filter((x) => !x.closest('.hidden')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim()))`));
 console.log('== slash menu on /mc:', JSON.stringify(mcRows));
 ok(mcRows.length === 1 && /^\/mcp/.test(mcRows[0]) && /reconnect this desk.s tools to the board/.test(mcRows[0]), '/mcp is in the menu, saying it reconnects the desk\'s tools');
-await page.evalJs(box(''));
+await box('');
 
 // A room's notices and a lead's are the board's words to the agent, not the
 // operator's and not for him (0.19.11, #14333): filed as the agent's turns,
@@ -140,8 +152,9 @@ const stuck = await page.evalJs(`[...document.querySelectorAll('#p-turns .t-pend
 console.log('== a notice reported queued:', JSON.stringify(stuck));
 ok(Array.isArray(stuck) && stuck.length === 0, 'a notice queued behind a working turn draws no bubble from the operator');
 
-await page.evalJs(box('/btw what is 6*7? reply with just the number'));
+await box('/btw what is 6*7? reply with just the number');
 await page.waitFor(`document.querySelectorAll('#p-turns .t-pending').length === 1`);
+ok((await lineBreaks()) === 0, `Enter sends what is in the box and types no new line into it (${await lineBreaks()} typed)`);
 console.log('== /btw pending:', await page.evalJs(`document.querySelector('#p-turns .t-pending .t-when').textContent`));
 await hostEvents([
   { type: 'turn', channel: CH, agent: AG, session_id: SID, role: 'context', text: '/btw what is 6*7? reply with just the number — answered in the window', tool_name: 'host', at: new Date().toISOString() },

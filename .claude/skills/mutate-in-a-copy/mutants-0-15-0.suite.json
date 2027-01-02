@@ -52,7 +52,7 @@
   "the host never says idle at a turn's end",
   "host",
   "host/desk.js",
-  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage } : {}) }, true);\n",
+  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage: { ...usage, turn: randomUUID() } } : {}) }, true);\n",
   ""
  ],
  [
@@ -262,8 +262,8 @@
   "Q2: a version already checked is probed again",
   "host",
   "host/index.js",
-  "if (known) { this.canary = known; return; }",
-  "if (false) { this.canary = known; return; }"
+  "    if (known) {\n      this.canary = known;",
+  "    if (false) {\n      this.canary = known;"
  ],
  [
   "352A: a host's ask always takes the place of the one shown",

@@ -47,6 +47,7 @@ NODE="${NODE:-node}"
 # A window started from inside a Claude Code session is a nested one unless
 # these are gone (SKILL.md, "The probe inherits your environment").
 for v in $(env | grep -oE '^CLAUDE[^=]*'); do unset "$v"; done
+export ORCH_ADDONS_LIST="${ORCH_ADDONS_LIST:-off}"  # this one doesn't source node-floor.sh, which sets it
 T() { tmux -L "$SOCK" "$@"; }
 post() { curl -s -X POST -H "x-orchestratinator-key: $KEY" -H 'content-type: application/json' "$BASE$1" -d "$2"; }
 desks() {

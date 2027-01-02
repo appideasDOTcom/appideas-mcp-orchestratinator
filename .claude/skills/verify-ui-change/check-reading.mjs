@@ -36,7 +36,7 @@ const ok = (c, m, got) => { if (c) pass++; else fail++; console.log(`${c ? '✓'
 
 let server = null;
 async function startServer() {
-  server = spawn(process.execPath, ['src/server.js'], { cwd: DIR, env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: 'k' }, stdio: 'ignore' });
+  server = spawn(process.execPath, ['src/server.js'], { cwd: DIR, env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: 'k' }, stdio: 'ignore' });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BOARD}/health`)).ok) return; } catch { /* */ } await sleep(150); }
   throw new Error('server did not start');
 }

@@ -60,7 +60,7 @@ let server = null;
 async function startServer(commit) {
   server = spawn(process.execPath, ['src/server.js'], {
     cwd: DIR,
-    env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: KEY,
+    env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(PORT), DB_PATH: join(TMP, 'b.db'), ORCH_AUTH_TOKEN: KEY,
       ORCH_GITHUB_API: `http://localhost:${GH}`, ORCH_GITHUB_RAW: `http://localhost:${GH}`, ORCH_UPDATE_REPO: REPO,
       ORCH_BUILD_COMMIT: commit, ORCH_BOARD_CONTAINER: CONTAINER, ORCH_UPDATE_MIN_GAP_MS: '0', ORCH_UPDATE_TICK_MS: '500' },
     stdio: 'ignore',

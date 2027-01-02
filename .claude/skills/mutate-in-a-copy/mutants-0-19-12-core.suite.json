@@ -59,8 +59,8 @@
   "Leave of the folder's own desk takes the tools rule from a seated second session",
   "seats",
   "host/index.js",
-  "S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } :",
-  "false ? { ok: true, removed: false } :"
+  "const unallowed = S.listSeats().some((s) => oneFolder(s.cwd, desk.cwd)) ? { ok: true, removed: false } : M.unallow",
+  "const unallowed = M.unallow"
  ],
  [
   "push: an item's team title is dropped",

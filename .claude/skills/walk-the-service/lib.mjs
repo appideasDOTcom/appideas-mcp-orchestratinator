@@ -12,6 +12,9 @@ export const DIR = process.env.WALK_DIR ?? `${TMP}walk-the-service/`;
 export const SHOTS = `${DIR}shots/`;
 mkdirSync(SHOTS, { recursive: true });
 export const text = async (p) => (await p.locator('body').innerText()).replace(/\s+/g, ' ');
+/** Is this a window on the other person's board? WALK_SERVICE is the service both apps were started with. */
+const AT = new URL(process.env.WALK_SERVICE ?? 'https://orchestratinator-dev.ngrok.dev').host;
+export const theirs = (u) => URL.canParse(u) && new URL(u).host.endsWith(`.${AT}`);
 /** What a hidden scratch app would have opened in the person's browser (start-scratch's --open-urls-to). */
 export function urls(name) {
   const file = `${TMP}orch-desktop-scratch/${name}/opened-urls.txt`;

@@ -21,7 +21,9 @@ node - "$WORDS" "$LIST" <<'JS'
 const fs = require('node:fs'); const { spawnSync } = require('node:child_process');
 const [words, list] = process.argv.slice(2);
 const t = fs.readFileSync('test/host.mjs', 'utf8');
-const from = t.indexOf(`  console.log('\\n  ${words}`);
+// A heading is written with two spaces before its words or with none.
+const said = words.replaceAll("'", "\\'");
+const from = [`  console.log('\\n  ${said}`, `\n  console.log('\\n${said}`].map((h) => t.indexOf(h)).find((i) => i >= 0) ?? -1;
 if (from < 0) { console.error(`no section prints "${words}"`); process.exit(2); }
 const rest = t.slice(from + 10);
 const next = rest.search(/\n  console\.log\('\\n/);

@@ -32,6 +32,7 @@ const hadEntries = new Set(entries()), hadDirs = new Set(projectDirs());
 mkdirSync(join(folder, '.claude'), { recursive: true });
 writeFileSync(join(folder, '.claude', 'settings.json'), '{"model":"haiku"}\n');
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/.test(k)));
+env.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const KEY = randomBytes(16).toString('hex'), LOG = join(ST, 'host.log');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const j = async (p, b) => { const r = await fetch(B + p, { method: b === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: b === undefined ? undefined : JSON.stringify(b) }); const x = await r.json().catch(() => ({})); return Array.isArray(x) ? x : { status: r.status, ...x }; };

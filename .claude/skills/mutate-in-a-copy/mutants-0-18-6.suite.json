@@ -206,8 +206,8 @@
   "handed: a desk is stuck on the handed conversation for good",
   "host",
   "host/desk.js",
-  "        if (pick) await this.followOther(pick.heard);\n      } else {",
-  "      } else {"
+  "        if (pick && !look.dropped) await this.followOther(pick.heard);\n      } else {\n",
+  "      } else {\n"
  ],
  [
   "handed: the other tab's Claude still writing takes the desk",

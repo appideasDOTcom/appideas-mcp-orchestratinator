@@ -1,0 +1,37 @@
+[
+ [
+  "OR-145: a refused delete takes the floor's messages and contracts with it",
+  "admin",
+  "src/web.js",
+  "    if (confirm !== channel) return bad(res, 'confirm must",
+  "    if (confirm !== channel) store.purgeChannel(channel, 'operator');\n    if (confirm !== channel) return bad(res, 'confirm must"
+ ],
+ [
+  "OR-145: a host not under launchd refuses without saying why",
+  "update",
+  "host/update.js",
+  "'this host is not running as its LaunchAgent, so nothing would start it again after the update'",
+  "'no'"
+ ],
+ [
+  "OR-145: a refused update has already moved the clone",
+  "update",
+  "host/update.js",
+  "  if (supervisor() !== 'launchd') return",
+  "  if (supervisor() !== 'launchd') await sh(GIT, ['-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '--allow-empty', '-m', 'x']);\n  if (supervisor() !== 'launchd') return"
+ ],
+ [
+  "OR-145: a clone on another branch is switched, then refused",
+  "update",
+  "host/update.js",
+  "  if (clone.branch !== branch) return",
+  "  if (clone.branch !== branch) await sh(GIT, ['checkout', '-q', branch]);\n  if (clone.branch !== branch) return"
+ ],
+ [
+  "OR-145: a folder outside the roots comes without what is in it",
+  "host",
+  "host/index.js",
+  "self: mark(r.self), entries: r.entries.map(mark),",
+  "self: mark(r.self), entries: asked === homedir() ? [] : r.entries.map(mark),"
+ ]
+]

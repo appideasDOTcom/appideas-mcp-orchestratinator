@@ -157,8 +157,8 @@
   "a program that ignores the stop is waited for to its end",
   "claude",
   "host/exec.js",
-  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');",
-  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');\n      return;"
+  "      if (answerExited()) return;\n      child.kill('SIGTERM');\n",
+  "      if (answerExited()) return;\n      child.kill('SIGTERM');\n      return;\n"
  ],
  [
   "a program is killed at its limit with no time to tidy up",

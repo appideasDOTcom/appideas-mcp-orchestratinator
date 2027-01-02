@@ -531,6 +531,17 @@ async function connect(target) {
     /* Closes this tab's socket, not the browser: leaving Chrome up is what makes
        the next check start in a second rather than three. endBrowser(port),
        or the runner's end_chrome (own-pids.sh), when you are done with it. */
-    close: async () => { stopCov(); await takeCov(); await cmd('Target.closeTarget', { targetId: target.id }); ws.close(); },
+    close: async () => {
+      stopCov();
+      await takeCov();
+      // The page this asks to close is the one that carries the answer, and it
+      // can go first. Its socket closing is then the answer.
+      const answer = cmd('Target.closeTarget', { targetId: target.id });
+      const mine = id;
+      const gone = () => { waiting.get(mine)?.({}); waiting.delete(mine); };
+      if (ws.readyState > 1) gone(); else ws.addEventListener('close', gone);
+      await answer;
+      ws.close();
+    },
   };
 }

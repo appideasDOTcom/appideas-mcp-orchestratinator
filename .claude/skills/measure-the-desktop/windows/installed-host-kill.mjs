@@ -36,6 +36,7 @@ const PORT = Number(process.argv[3] ?? 8989);
 if ([8787, 6724].includes(PORT)) { console.log('refusing: live board'); process.exit(2); }
 const TASK = 'orch-probe-installed-host-kill';
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/.test(k)));
+clean.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const ST = mkdtempSync(join(tmpdir(), 'orch-ihk-'));
 const FOLDERS = join(ST, 'folders'); const FOLDER = join(FOLDERS, 'alpha');
 mkdirSync(join(FOLDER, '.claude'), { recursive: true });
@@ -57,7 +58,7 @@ const HERELINE = 'const HERE = dirname(fileURLToPath(import.meta.url));';
 if (!sup.includes(DIRLINE) || !sup.includes(HERELINE)) { console.log('supervise.mjs no longer has the DIR and HERE lines this copies; stopping'); process.exit(2); }
 const supCopy = join(ST, 'supervise-copy.mjs');
 writeFileSync(supCopy, sup.replace(DIRLINE, 'const DIR = process.env.ORCH_PROBE_DIR;').replace(HERELINE, `const HERE = ${JSON.stringify(join(TREE, 'host'))};`));
-const env = { ORCH_PROBE_DIR: join(ST, 'orch'), ORCH_URL: BOARD, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ID: HOST, ORCH_HOST_NAME: HOST, ORCH_HOST_ROOTS: FOLDERS, ORCH_HOST_CONFIG: join(ST, 'orch', 'host.json'), ORCH_CANARY: 'off', ORCH_TMUX: 'C:/nonexistent/tmux', ORCH_SUPERVISE_RESTART_MS: '3000', ORCH_SUPERVISE_LOCK: '\\\\.\\pipe\\orch-probe-installed-host-kill', ORCH_SUPERVISE_STOP_FILE: join(ST, 'orch', 'host.stop') };
+const env = { ORCH_PROBE_DIR: join(ST, 'orch'), ORCH_ADDONS_LIST: clean.ORCH_ADDONS_LIST, ORCH_URL: BOARD, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ID: HOST, ORCH_HOST_NAME: HOST, ORCH_HOST_ROOTS: FOLDERS, ORCH_HOST_CONFIG: join(ST, 'orch', 'host.json'), ORCH_CANARY: 'off', ORCH_TMUX: 'C:/nonexistent/tmux', ORCH_SUPERVISE_RESTART_MS: '3000', ORCH_SUPERVISE_LOCK: '\\\\.\\pipe\\orch-probe-installed-host-kill', ORCH_SUPERVISE_STOP_FILE: join(ST, 'orch', 'host.stop') };
 const wrapper = join(ST, 'wrapper.mjs');
 writeFileSync(wrapper, `for (const k of Object.keys(process.env)) if (/^(ORCH_|CLAUDE)/.test(k)) delete process.env[k];\nObject.assign(process.env, ${JSON.stringify(env)});\nawait import(${JSON.stringify('file:///' + supCopy.replace(/\\/g, '/'))});\n`);
 const LOGF = join(ST, 'orch', 'log', 'host.log');

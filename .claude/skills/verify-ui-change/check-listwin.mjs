@@ -22,6 +22,8 @@
  * 4. Meetings opens a window: the open meetings with their faces, words,
  *    chips and a nudge bell; a press on one opens its room; the meeting's
  *    bell nudges it.
+ * 5. Needs you pressed in a second tab while that window holds the list:
+ *    the blank window the press opened is closed, and the holder asked over.
  */
 import { open, attach, targets } from './drive.mjs';
 
@@ -223,6 +225,36 @@ const live = await resumeOf(1);
 ok(live[0] === 'open:about:blank' && live.length > 1 && live.slice(1).every((x) => !/resume=1/.test(x)) && live.slice(1).some((x) => /meeting=1$|^close$/.test(x)), 'Resume pressed for a meeting that is running (a stale row) raises or opens it, never with resume=1, the window opened first', JSON.stringify(live));
 const ended = await resumeOf(987);
 ok(ended[0] === 'open:about:blank' && /^href:\/\?meeting=987&resume=1$/.test(ended[1] ?? ''), 'and for a meeting that is not running, it resumes it', JSON.stringify(ended));
+
+// OR-168 (QA's J8): a press in a tab that did not open the list. The window
+// opens blank before the lock is read (Safari, above); the lock says the
+// list is held, by the Needs you window the first tab opened, so the blank
+// one is closed and the holder asked over. A real press, so a real window.
+console.log('\nthe list held by another window');
+await nw.evalJs(`(() => {
+  window.__lwAsked = [];
+  window.__lwFocus = 0;
+  window.__lwBc = new BroadcastChannel('orch.popouts');
+  window.__lwBc.onmessage = (e) => { if (e.data?.t === 'list-raise') window.__lwAsked.push(e.data.kind); };
+  const focus = window.focus.bind(window);
+  window.focus = () => { window.__lwFocus++; return focus(); };
+  return 1;
+})()`);
+const floor2 = await open({ base: `${hop}/?floor=web-team`, view: 'floor' });
+await floor2.resize(1300, 800);
+await until(floor2, `!document.getElementById('needs-btn').classList.contains('grey')`, 'the second tab\'s head drawn');
+const before = await targets();
+await floor2.press('#needs-btn');
+let asked = { asked: [], focus: 0 };
+for (let i = 0; i < 40 && !asked.asked.length; i++) { await sleep(100); asked = JSON.parse(await nw.evalJs(`JSON.stringify({ asked: window.__lwAsked, focus: window.__lwFocus })`)); }
+await sleep(800);
+const now = await targets();
+const blanks = (list) => list.filter((u) => /^about:blank/.test(u)).length;
+ok(now.length === before.length && blanks(now) === blanks(before) && now.filter(isList('needs')).length === 1,
+  'Needs you pressed in a second tab while a window holds the list: no blank window is left open, and no second list', `${before.length} windows, ${blanks(before)} blank → ${now.length}, ${blanks(now)} blank`);
+ok(asked.asked.length === 1 && asked.asked[0] === 'needs' && asked.focus === 1, 'and the window that holds it is asked over, once', JSON.stringify(asked));
+await nw.evalJs(`(() => { window.__lwBc.close(); return 1; })()`);
+await floor2.close();
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

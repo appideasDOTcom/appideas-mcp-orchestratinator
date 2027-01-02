@@ -794,14 +794,21 @@ node .claude/skills/mutate-in-a-copy/section-mutants.mjs "a meeting reopened by 
   .claude/skills/mutate-in-a-copy/mutants-0-19-2-qa.suite.json [--only "<text in the entry's name>"]
 ```
 
-The first argument is words of the section's own heading line. `does not stand
-alone` means the section leans on rows before it: use `run-mutants.mjs`. Use it
-while a fix is being shaped; the whole suite still runs once at the end.
+The first argument is words of the section's own heading line, and more than
+one heading may be given, run in that order. `does not stand alone` means the
+section leans on rows before it: name the section it leans on first, or use
+`run-mutants.mjs`. Use it while a fix is being shaped; the whole suite still
+runs once at the end.
 
-`test/floor.mjs`'s meeting-lead block does not stand alone (its section
-uses helpers from earlier ones). In 0.20.0 its four mutants were run from a
-cut-down copy of the suite holding the set-up and that block (116 rows,
-about 70 s); `run-mutants.mjs` on the whole suite is the other way.
+`test/floor.mjs`'s meeting-lead block stands alone: "a meeting's lead", 117
+rows, 77 s (2027-01-02). It could not be found before OR-146, because its
+heading is inside a block. The one after it, which restarts the board, leans on
+"a room's notice rides":
+
+```bash
+node .claude/skills/mutate-in-a-copy/section-mutants.mjs "a room's notice rides" "a meeting's lead: this meeting's mail" \
+  .claude/skills/mutate-in-a-copy/mutants-0-17-15-lead.suite.json
+```
 
 `mutants-or-162-by.suite.json` (OR-162, `by`: who wrote a turn) is one list
 for two suites. Its `floor` entries are all held by one section that stands
@@ -876,9 +883,10 @@ this way had a red of its own first; read that.
 
 `mutants-0-18-6.suite.json` (35): 34 were caught, across 2026-12-12's runs.
 The last, "an old conversation resumed and left alone counts as spoken in",
-is caught since 0.19.3's row (run 2026-12-27). `host-section.sh` cannot find
-that section, because its heading has no two spaces: use `host-cut.mjs pick
-"steps aside for VS Code"`, where one row is red without any mutant.
+is caught since 0.19.3's row (run 2026-12-27). That section, "a desk nobody has
+spoken to steps aside", is red by one row alone (102 of 103, 2027-01-02), so
+`host-section.sh` runs no mutant on it: use `host-cut.mjs pick
+"steps aside for VS Code"`, where the same is so and the count is yours to read.
 
 ## A suite repeated
 

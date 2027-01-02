@@ -58,7 +58,7 @@ await sleep(1500);
 sql(`UPDATE agent_sessions SET awaiting_until='${reset}' WHERE channel='${CH}' AND agent='${AGENT}' AND ended_at IS NULL`);
 log(`the reset put back as the ended board would have held it; ${kept()}`);
 const out = openSync(st.log, 'a');
-const b = spawn(process.execPath, ['src/server.js'], { cwd: st.repo, detached: true, stdio: ['ignore', out, out], env: { ...process.env, PORT: String(st.port), DB_PATH: st.db, ORCH_AUTH_TOKEN: st.key, ORCH_WAKE_SPACING_MS: '0' } });
+const b = spawn(process.execPath, ['src/server.js'], { cwd: st.repo, detached: true, stdio: ['ignore', out, out], env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(st.port), DB_PATH: st.db, ORCH_AUTH_TOKEN: st.key, ORCH_WAKE_SPACING_MS: '0' } });
 b.unref(); writeFileSync(st.pidfile, String(b.pid));
 log('board started again', !!(await until(async () => (await fetch(`${BOARD}/health`)).ok, 30_000)), `; ${kept()}`);
 log('host back', !!(await until(async () => (await desk())?.hosted?.live, 60_000)));

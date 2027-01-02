@@ -517,17 +517,23 @@ try {
   for (const a of ['ava', 'ben', 'cal', 'dot', 'eve']) await readAll(a);
   await drain();
   await auto({ channel: CH, agents: ['ava', 'cal'], on: true, period: 60 });
-  const a0 = count('ava');
-  const k0 = count('cal');
+  // Who and when are the board's own: `last_ms` is the moment it judged the
+  // spacing by, and a trigger keeps each one, since the next nudge writes over
+  // it. Timed by this loop's looks, a first nudge seen late read as 1,775 ms at
+  // a load of 90 (OR-146).
+  const { default: Database } = await import('better-sqlite3');
+  const book = new Database(DB_PATH);
+  book.exec(`CREATE TABLE test_nudges (agent TEXT, at INTEGER);
+    CREATE TRIGGER test_nudged AFTER UPDATE OF sent ON desk_autopilot WHEN NEW.sent > OLD.sent
+    BEGIN INSERT INTO test_nudges VALUES (NEW.agent, NEW.last_ms); END`);
   await mail('ava', 'spaced'); await mail('cal', 'spaced');
-  const times = [];
-  for (const end = Date.now() + 9000; Date.now() < end && times.length < 2; await sleep(40)) {
-    await drain();
-    const got = [count('ava') - a0, count('cal') - k0];
-    while (times.length < got[0] + got[1]) times.push({ at: Date.now(), got: [...got] });
-  }
-  eq(times.length >= 2 && times[1].got, [1, 1], 'the first two auto-nudges on one host go one to each agent due, not both to the first in the table');
-  assert(times.length >= 2 && times[1].at - times[0].at >= 1800, `and the second waits out the host's spacing (${times.length >= 2 ? times[1].at - times[0].at : '?'} ms apart, 2000 set)`);
+  const nudges = () => book.prepare('SELECT agent, at FROM test_nudges ORDER BY rowid LIMIT 2').all();
+  await until(() => nudges().length === 2, 20000);
+  const [first, second] = nudges();
+  eq([first?.agent, second?.agent].sort(), ['ava', 'cal'], 'the first two auto-nudges on one host go one to each agent due, not both to the first in the table');
+  assert(second?.at - first?.at >= 2000, `and the second waits out the host's spacing (${second?.at - first?.at} ms apart, 2000 set)`);
+  book.exec('DROP TRIGGER test_nudged; DROP TABLE test_nudges');
+  book.close();
 
   console.log('\na usage limit: nothing sent until it resets, then the agent is restarted (0.20.0)');
   {

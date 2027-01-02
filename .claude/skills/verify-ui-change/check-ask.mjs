@@ -164,8 +164,11 @@ console.log('\nan ask standing with no needs-you mark, approved (F14, costmo\'s 
 // The ask is put on a conversation other than the one the desk shows, so its
 // mark is not the one the panel reads.
 // A panel opened fresh, as costmo's was: the slot has drawn nothing yet.
-await floor.evalJs(`location.reload()`);
-await floor.waitFor(`!!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="bo"]')`, { timeout: 15000 });
+// The page being left still answers for a moment, its desks with it, so the
+// wait asks for a page without the mark (Jira OR-35: the press then landed on
+// the new page before its desks were drawn, once under load).
+await floor.evalJs(`window.__left = true; location.reload()`);
+await floor.waitFor(`!window.__left && !!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="bo"] .deskHit')`, { timeout: 15000 });
 await floor.click('svg.room[data-channel="lab"] .desk[data-agent="bo"] .deskHit');
 await floor.waitFor(`document.getElementById('floor-panel')?.dataset.agent === 'bo'`, { timeout: 8000 });
 await say({ type: 'ask', request_id: 'cu-8', kind: 'permission', tool: 'WebSearch', tool_input: { query: 'Tokyo weather today' }, summary: 'WebSearch: Tokyo weather today November 23 2026', options: ROWS, session_id: 'sess-bo-other' });

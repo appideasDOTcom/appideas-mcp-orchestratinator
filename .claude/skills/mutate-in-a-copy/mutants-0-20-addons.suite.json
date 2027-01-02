@@ -1767,8 +1767,8 @@
   "0.20 one screen: file-names-may-hold-two-dots",
   "addon-host",
   "host/addons.js",
-  ".test(v) && !v.includes('..');",
-  ".test(v);"
+  ".test(v) && !v.includes('..') && (held ||",
+  ".test(v) && (held ||"
  ],
  [
   "0.20 one screen: file-name-twice",
@@ -1900,8 +1900,8 @@
   "0.20 sign in, host: remote-taken-anywhere",
   "addon-host",
   "host/addons.js",
-  "{ local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1' }",
-  "{ local: true }"
+  "{ local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1', held }",
+  "{ local: true, held }"
  ],
  [
   "0.20 sign in, host: remote-startable-signed-out",
@@ -2355,15 +2355,15 @@
   "0.20 add-ons: everyday: a-files-tools-spoken-for",
   "addon-host",
   "host/addons.js",
-  "if (!id || !this.isListed(id)) return {};",
-  "if (!id) return {};"
+  "    if (!this.isListed(id)) return {};\n",
+  ""
  ],
  [
   "0.20 add-ons: everyday: everyday-while-off-or-unticked",
   "addon-host",
   "host/addons.js",
-  "const unasked = this.isOn(this.rows.get(id), desk) && runsUnasked",
-  "const unasked = runsUnasked"
+  "const unasked = on && runsUnasked(",
+  "const unasked = runsUnasked("
  ],
  [
   "0.20 add-ons: everyday: a-calls-arguments-not-looked-at",

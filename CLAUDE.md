@@ -64,7 +64,7 @@ what a session here cost.
 | the page's Update, backups and restore | `update-and-backup.md` |
 | the live board or its clone | `live-instance.md`, and "Three boards" below |
 | **any code, before running a suite** | `which-suites.md` |
-| a red, a flaky row, a killed run, a new test | `testing.md` |
+| a red, a flaky row, a killed run, a new test | `testing.md`; a row that can't fail, an absence, a hung page check `rounds/0.20.13.md` |
 | README, public docs, plans and seats | `public-docs.md`, `rounds/seat-packs.md` |
 | a release | the **lead-a-round** skill, "Conventions" below, `rounds/0.19.2.md` ("Released as") |
 

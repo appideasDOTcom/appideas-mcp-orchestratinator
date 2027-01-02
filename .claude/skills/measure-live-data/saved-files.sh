@@ -12,7 +12,7 @@
 set -u
 cd "$(dirname "$0")/../../.." || exit 2; R="$PWD"
 . scripts/node-floor.sh || exit 2
-for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 [ "$(uname)" = Darwin ] && export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 WHAT="${1:-tree}"; P="${2:-9611}"; W="$(mktemp -d "${TMPDIR:-/tmp}/saved-files.XXXXXX")"; mkdir -p "$W/c/data"
 curl -s -m 1 -o /dev/null "localhost:$P/health"; [ $? -ne 7 ] && { echo "refusing: port $P answers"; exit 2; }

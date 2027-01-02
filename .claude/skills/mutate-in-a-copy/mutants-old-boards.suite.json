@@ -1,0 +1,93 @@
+[
+ [
+  "the error state of an ended Claude Code is kept",
+  "old-boards",
+  "src/db.js",
+  "WHERE awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);",
+  "WHERE 0 AND awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);"
+ ],
+ [
+  "an end somebody asked for stays in the conversation",
+  "old-boards",
+  "src/db.js",
+  "db.exec(`DELETE FROM turns WHERE role = 'error'\n",
+  "db.exec(`DELETE FROM turns WHERE 0 AND role = 'error'\n"
+ ],
+ [
+  "any other end stays an error",
+  "old-boards",
+  "src/db.js",
+  "WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);",
+  "WHERE 0 AND role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);"
+ ],
+ [
+  "an error its desk went on from still stands",
+  "old-boards",
+  "src/db.js",
+  "WHERE awaiting_kind = 'error' AND awaiting_since IS NOT NULL\n",
+  "WHERE 0 AND awaiting_kind = 'error' AND awaiting_since IS NOT NULL\n"
+ ],
+ [
+  "the wizard's m and f stay",
+  "old-boards",
+  "src/db.js",
+  "END WHERE gender IN ('m', 'f')\").run();",
+  "END WHERE 0 AND gender IN ('m', 'f')\").run();"
+ ],
+ [
+  "the clean-up takes an agent's own words that quote an end",
+  "old-boards",
+  "src/db.js",
+  "db.exec(`DELETE FROM turns WHERE role = 'error'\n              AND (",
+  "db.exec(`DELETE FROM turns WHERE role IN ('error', 'assistant')\n              AND ("
+ ],
+ [
+  "the clean-up takes every error",
+  "old-boards",
+  "src/db.js",
+  "(text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')",
+  "(1 OR text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')"
+ ],
+ [
+  "every standing error is dropped, the live one too",
+  "old-boards",
+  "src/db.js",
+  "AND t.role IN ('user', 'assistant') AND t.created_at > agent_sessions.awaiting_since)`);",
+  "AND t.role IN ('user', 'assistant') AND t.created_at > agent_sessions.awaiting_since) OR awaiting_kind = 'error'`);"
+ ],
+ [
+  "every gender is rewritten",
+  "old-boards",
+  "src/db.js",
+  "END WHERE gender IN ('m', 'f')\").run();",
+  "END WHERE gender IS NOT NULL\").run();"
+ ],
+ [
+  "a refused take's desk stays",
+  "old-boards",
+  "src/db.js",
+  "for (const t of ['personas', 'desk_flags', 'desk_autopilot']) db.prepare(`DELETE FROM ${t} WHERE channel = ? AND agent = ?`).run(channel, agent);",
+  ""
+ ],
+ [
+  "a column a new board has is not added to one that is there",
+  "old-boards",
+  "src/db.js",
+  "  addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');\n",
+  "  if (!db.prepare('SELECT 1 FROM messages').get()) addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');\n"
+ ],
+ [
+  "a start writes each time",
+  "old-boards",
+  "src/db.js",
+  "  spellGenders(db);\n\n  return db;",
+  "  spellGenders(db);\n  db.prepare(\"UPDATE saved_prompts SET content = content || '.'\").run();\n\n  return db;"
+ ],
+ [
+  "an update empties the messages",
+  "old-boards",
+  "src/db.js",
+  "  spellGenders(db);\n\n  return db;",
+  "  spellGenders(db);\n  db.exec('DELETE FROM messages');\n\n  return db;"
+ ]
+]

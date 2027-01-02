@@ -4,14 +4,14 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 const CDP = 9391; process.env.ORCH_CDP_PORT = String(CDP);
 const { open, endBrowser } = await import('../drive.mjs');
 const W = process.env.UPDATE_WALK; if (!W) { console.error('set UPDATE_WALK to the walk\'s scratch folder (README.md)'); process.exit(2); }
-const BOARD = 'http://localhost:8787'; const S = `${W}/fix/shots`; const LOG = `${W}/fix/page.log`; mkdirSync(S, { recursive: true });
+const BOARD = `http://localhost:${process.env.UPDATE_WALK_PORT || 8787}`; const S = `${W}/fix/shots`; const LOG = `${W}/fix/page.log`; mkdirSync(S, { recursive: true });
 const TARGET = process.argv[2]; // the short sha expected
 if (!TARGET) { console.error('usage: page.mjs <short sha the board should end on>'); process.exit(2); }
 const say = (m) => { const l = `${new Date().toTimeString().slice(0, 8)} ${m}`; console.log(l); appendFileSync(LOG, l + '\n'); };
 const health = async () => { try { return await (await fetch(`${BOARD}/health`)).json(); } catch { return null; } };
-// Never press Update on a board that is not the walk's: 8787 is a person's own on some computers.
+// Never press Update on a board that is not the walk's: a wrong port is a person's own board on some computers.
 const hosts = await fetch(`${BOARD}/api/floor/folders`).then((r) => r.json()).then((j) => j.hosts ?? [], () => []);
-if (!hosts.some((h) => h.host_id === 'update-walk')) { say('refusing: the board on 8787 has no host "update-walk"'); process.exit(2); }
+if (!hosts.some((h) => h.host_id === 'update-walk')) { say(`refusing: the board on ${BOARD} has no host "update-walk"`); process.exit(2); }
 const page = await open({ base: BOARD, view: 'floor', port: CDP });
 const ev = (js) => page.evalJs(js);
 await page.resize(1500, 1000);

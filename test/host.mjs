@@ -1387,7 +1387,14 @@ try {
   // Not "not sent — …": a meeting room puts "not delivered — " before a
   // desk's error, and the two read as one stutter (QA, PR #58 Info 6).
   assert(!/^not (sent|delivered)\b/.test(failText), 'in words that read whole under a meeting room\'s own "not delivered — "');
-  await sleep(500);
+  // An absence has nothing to wait on, and after a fixed 500 ms words that
+  // went in later passed (QA's audit of 2026-11-17, finding 8). The host
+  // takes a desk's work in order, so a message is sent behind the blocked
+  // one and the log is read once Claude Code has that one and has answered.
+  const afterBlocked = await lastId();
+  await chat('free', 'after the blocked one');
+  const behindBlocked = await until(() => (stdinRecords().slice(before31b).some((r) => r.type === 'user' && r.text === 'after the blocked one') ? true : null), 15000);
+  assert(!!behindBlocked && !!(await replyAfter(afterBlocked, /^ECHO:after the blocked one$/)), 'the fixture: a message sent behind it reaches Claude Code and is answered');
   assert(!stdinRecords().slice(before31b).some((r) => (r.text ?? '').includes('about the blocked one')), 'and none of its words reach Claude Code');
   console.log('\nreading the conversation back');
   // What Claude Code writes is what the floor shows — including a turn nobody
@@ -1442,8 +1449,17 @@ try {
   eq(deskOf(await floor(), 'free')?.session?.model, 'claude-test-9', 'and the model that wrote the latest reply is the session\'s model on the floor');
 
   appendTurn({ type: 'assistant', uuid: 'a-3', isSidechain: true, message: { content: [{ type: 'text', text: 'subagent chatter' }] } });
-  await sleep(600);
-  assert(!((await turns('free')).rows ?? []).some((r) => r.text === 'subagent chatter'),
+  // An absence has nothing to wait on, and after a fixed 600 ms a line filed
+  // later passed (QA's audit of 2026-11-17, finding 8). The transcript is
+  // read in order, so the agent says something after the chatter and the
+  // floor is read once that is filed: the host is past the chatter by then.
+  appendTurn({ type: 'assistant', uuid: 'a-3b', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'said after the subagent chatter' }] } });
+  const pastChatter = await until(async () => {
+    const rows = (await turns('free')).rows ?? [];
+    return rows.some((r) => r.text === 'said after the subagent chatter') ? rows : null;
+  });
+  assert(!!pastChatter, 'the fixture: what the agent says after it is filed');
+  assert(!(pastChatter ?? (await turns('free')).rows ?? []).some((r) => r.text === 'subagent chatter'),
     "a subagent's own conversation stays inside the tool call that owns it");
 
   /* A subagent's own file, though, is read — labeled. Claude Code writes each
@@ -2504,7 +2520,14 @@ try {
   assert(await until(async () => (((await turns('free')).rows ?? []).some((r) => (r.text ?? '').includes('B-LIVE-TURN')) ? true : null), 8000),
     'and what it says next reaches the floor');
   appendTurn({ type: 'assistant', uuid: 'a-old', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'A-AFTER-LEAVING' }] } });
-  await sleep(WATCH_SETTLE_MS);
+  // An absence has nothing to wait on, and a fixed sleep says nothing about
+  // whether the host has looked since (QA's audit of 2026-11-17, finding 8).
+  // So the conversation the desk is on says something after that, and the
+  // floor is read once it is filed: the desk's watch has read since the
+  // old conversation was written to.
+  appendFileSync(transcriptB, `${JSON.stringify({ type: 'assistant', uuid: 'b-a3', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'B-SAID-AFTER-A-WAS-WRITTEN' }] } })}\n`);
+  assert(await until(async () => (((await turns('free')).rows ?? []).some((r) => (r.text ?? '').includes('B-SAID-AFTER-A-WAS-WRITTEN')) ? true : null), 8000),
+    'the fixture: what the conversation it is on says after that reaches the floor');
   assert(!((await turns('free')).rows ?? []).some((r) => (r.text ?? '').includes('A-AFTER-LEAVING')), 'while the conversation it left is no longer followed');
   eq((await until(async () => { const g = await sessionsGet(); return g.rows?.some((r) => r.id === SESSION_B && r.known) ? g : null; }, 4000)) !== null, true,
     'the list now says the board knows that conversation');
@@ -2623,9 +2646,11 @@ try {
   eq((await json('/api/floor/browse', { host_id: 'host-test-1', path: `${FIX}/repo-a` })).status, 200, 'and to open a folder inside it');
   const inner = await until(async () => { const g = await browsed(`${FIX}/repo-a`); return g.at ? g : null; }, 15000);
   eq([inner?.parent, inner?.self?.bound?.channel, (inner?.entries ?? []).map((f) => f.name)], [FIX, CH, ['src']], 'which says where it is, what it is bound as, and what is inside');
+  mkdirSync(`${HOME}/papers`, { recursive: true });
   await json('/api/floor/browse', { host_id: 'host-test-1', path: HOME });
   const outside = await until(async () => { const g = await browsed(HOME); return g.at ? g : null; }, 15000);
-  assert(!outside?.error && (outside?.entries ?? []).length >= 0 && outside?.parent === FIX, 'a folder outside the roots lists like any other — the roots are where the host looks on its own, not a fence');
+  rmSync(`${HOME}/papers`, { recursive: true, force: true });
+  assert(!outside?.error && (outside?.entries ?? []).some((f) => f.name === 'papers') && outside?.parent === FIX, 'a folder outside the roots lists like any other — the roots are where the host looks on its own, not a fence');
   await json('/api/floor/browse', { host_id: 'host-test-1', path: `${FIX}/no-such-folder` });
   const nowhere = await until(async () => { const g = await browsed(`${FIX}/no-such-folder`); return g.at ? g : null; }, 15000);
   assert(/no such folder/.test(nowhere?.error ?? ''), `a folder that does not exist says so — ${nowhere?.error}`);
@@ -4750,8 +4775,11 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
         eq([!!held, at(other).orchestratinator], [true, as('spell-b')], 'the fixture: renamed while the settings file is held, the other spelling\'s write refused and kept for later', sh.log.slice(markR).slice(-600));
         await sleep(2000);
       } finally { free(); }
-      const afterHold = await until(() => (at(other).orchestratinator === as('spell-c') ? true : null), 15000);
-      assert(!!afterHold && /the folder's other spelling, renamed from .*made now that the file can be written/.test(sh.log.slice(markR)), 'a rename whose other spelling a held settings file refused is made at the next look once the file is free, and said so', sh.log.slice(markR).slice(-600));
+      // The file first, then the line: the host logs after it writes, and the
+      // line comes here through a pipe, so both are waited for (OR-260).
+      const saidSo = () => /the folder's other spelling, renamed from .*made now that the file can be written/.test(sh.log.slice(markR));
+      const afterHold = await until(() => (at(other).orchestratinator === as('spell-c') && saidSo() ? true : null), 15000);
+      assert(!!afterHold, 'a rename whose other spelling a held settings file refused is made at the next look once the file is free, and said so', sh.log.slice(markR).slice(-600));
       const renamed = await until(() => (at(dir).orchestratinator === as('spell-c') && at(other).orchestratinator === as('spell-c') ? true : null), 15000);
       eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { elsewhere: theirs, orchestratinator: as('spell-c') }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
       // A second session of this board seated in the folder under its other
@@ -5320,6 +5348,35 @@ process.exit(1);
     assert(await until(async () => ((await filed(a, 'HUNG-AFTER')) === 1 ? true : null), 8000), 'the fixture: the desk goes on after it');
     eq([await filed(a, 'HUNG-OWN'), await filed(a, 'HUNG-AFTER')], [1, 1], 'a dropped read that comes back after all files nothing a second time');
     await h1.stop();
+  }
+
+  /* The same of a subagent's file (OR-145, from QA's review of 0.20.5): how
+   * far each is read is moved with the desk's own place, once the read is
+   * over. Moved as each file is read, a read that was dropped and comes back
+   * takes a subagent's line past every later read and files nothing itself.
+   * In seconds from the agent's line: read 1 is held to 8 and dropped at 1,
+   * read 2 to 10 and dropped at 2, read 3 from 2 is waited for (two dropped
+   * reads stand, and the log says so at 3), so the first read to reach the
+   * subagent's line, written then, is read 1 coming back at 8. Read 4 begins
+   * once it is back. */
+  console.log('\n  a dropped read that comes back moves no subagent\'s place');
+  {
+    const h5 = await hungDesks('subs', { ORCH_LOOK_WAIT_MS: '400', ORCH_LOOK_STUCK_MS: '1000', ORCH_HOST_READ_GAP_MS: '8000', ORCH_HOST_READ_GAP_FOR: `${FIX}/gap-for-subs` });
+    const { h, a, say, sub, filed } = h5;
+    const again = () => (h.log.match(new RegExp(`${a}: reading its transcript has not come back after \\d+ s; reading it again`, 'g')) ?? []).length;
+    sub(a, 'SUBS-BEFORE');
+    assert(await until(async () => ((await filed(a, 'SUBS-BEFORE')) === 1 ? true : null), 8000), 'the fixture: a subagent\'s line is filed, and its file has a place', h.log.slice(-600));
+    writeFileSync(`${FIX}/gap-for-subs`, a);
+    say(a, 'SUBS-OWN');
+    const waited = await until(() => (new RegExp(`${a}: reading its transcript has not come back after \\d+ s; 2 other reads have not come back either, so this one is waited for`).test(h.log) ? true : null), 6000);
+    eq([!!waited, again(), await filed(a, 'SUBS-OWN')], [true, 2, 0], 'the fixture: two reads of the desk are dropped, a third is waited for, and none has filed its line', h.log.slice(-900));
+    rmSync(`${FIX}/gap-for-subs`);
+    sub(a, 'SUBS-DURING');
+    assert(await until(async () => ((await filed(a, 'SUBS-OWN')) === 1 ? true : null), 10000), 'the fixture: the desk\'s line is filed once the first read is back', h.log.slice(-900));
+    await sleep(5000);   // reads 2 and 3 are back too
+    eq([await filed(a, 'SUBS-BEFORE'), await filed(a, 'SUBS-OWN'), await filed(a, 'SUBS-DURING')], [1, 1, 1],
+      'what a subagent wrote while the reads were held is on the floor, once: a dropped read that comes back moves no subagent\'s place', h.log.slice(-900));
+    await h5.stop();
   }
 
   console.log('\n  with every file worker of the host held, the floor still hears its desks');
@@ -6099,6 +6156,14 @@ process.stdout.write(JSON.stringify(r));
       eq([r3?.sent, r3?.name], [true, 'for-a.txt'], 'the desk it was sent to sends it on');
       const r4 = await tool('sf-a-2', { to: 'sf-b', path: forSeat });
       eq([r4?.sent, r4?.name], [true, 'for-seat.txt'], 'and the second session its own');
+      // The name a file is saved under is the board's (safeName), and a host
+      // writes what it is given: test:floor has the rule alone, this is the
+      // other end of it, the name on a host's disk (OR-145).
+      const dev = await fetch(`${HOST}/api/floor/upload?name=${encodeURIComponent('con .csv')}&type=text%2Fcsv`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: 'a,b\n' }).then((r) => r.json());
+      eq((await json('/api/floor/chat', { channel: CH, agent: 'sf-b', text: 'a sheet', files: [dev.id] })).status, 200, 'the fixture: a desk is sent a file named "con .csv"');
+      const devTyped = await until(() => stdinRecords().find((r) => r.type === 'user' && (r.text ?? '').includes(`/uploads/${dev.id}/`))?.text ?? null, 30000);
+      eq([dev.name, devTyped?.split('\n').at(-1), existsSync(`${FIX}/uploads/${dev.id}`) && readdirSync(`${FIX}/uploads/${dev.id}`).filter((n) => !n.startsWith('.'))], ['con_ .csv', `- ${FIX}/uploads/${dev.id}/con_ .csv`, ['con_ .csv']],
+        'a file named "con .csv" is staged, written to the host\'s disk and named to Claude Code as "con_ .csv": a space before the extension does not hide a name Windows keeps for a device');
     } finally {
       h.kill('SIGTERM');
       await new Promise((res) => h.once('exit', res));

@@ -22,7 +22,7 @@ A="floor"
 B="host addon-host"
 C="addons addons@Europe/Berlin addons@UTC"
 # Two at a time, in this order.
-D="smoke admin auth board-log autopilot traffic rename markdown plugin update seats addon-signin addon-both agent claude service"
+D="smoke admin auth board-log old-boards autopilot traffic rename markdown plugin update seats addon-signin addon-both agent claude service"
 HAVE="$(echo "$A $B $C $D" | tr ' ' '\n' | sed 's/@.*//' | sort -u)"
 WANT="$(node -e '
   const s = require(process.argv[1]).scripts;

@@ -591,8 +591,8 @@
   "board key: a desk bound to another board is given this board's key (QA v4, row b)",
   "host",
   "host/index.js",
-  "if (!entry || !sameBoard(entry.board, cfg.url) || /\\$\\{/.test(entry.key ?? '')) return false;",
-  "if (!entry || /\\$\\{/.test(entry.key ?? '')) return false;"
+  "(x) => x.name === d.server && sameBoard(x.url, cfg.url) && x.key !== cfg.token",
+  "(x) => x.name === d.server && x.key !== cfg.token"
  ],
  [
   "board key: any value of ORCH_TOKEN_WINS counts (QA v4)",
@@ -626,8 +626,8 @@
   "board key: a key written as a variable is overwritten (QA v4)",
   "host",
   "host/index.js",
-  "if (!entry || !sameBoard(entry.board, cfg.url) || /\\$\\{/.test(entry.key ?? '')) return false;",
-  "if (!entry || !sameBoard(entry.board, cfg.url)) return false;"
+  "x.key !== cfg.token && !/\\$\\{/.test(x.key ?? ''), { key: cfg.token });",
+  "x.key !== cfg.token, { key: cfg.token });"
  ],
  [
   "board key: at a start no desk is given the board's key (QA v4, row d)",

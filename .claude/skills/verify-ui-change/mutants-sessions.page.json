@@ -32,8 +32,8 @@
  [
   "Bring back takes the agent out of this room only",
   "src/ui/floor.js",
-  "        if (!meetBoxOf(ch, a)) continue;\n        say({ t: 'back', channel: ch, agent: a });",
-  "        if (!meetBoxOf(ch, a)) continue;"
+  "        if (!meetBoxOf(ch, a)) continue;\n        left(outKey(ch, a));\n        say({ t: 'back', channel: ch, agent: a });",
+  "        if (!meetBoxOf(ch, a)) continue;\n        left(outKey(ch, a));"
  ],
  [
   "Resume leaves a second session out",

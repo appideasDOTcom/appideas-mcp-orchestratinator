@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 2
 . scripts/node-floor.sh >/dev/null || exit 2
 # This session's own Claude Code variables would mark the desks' conversations as nested.
-for v in $(env | command grep -o -E '^(ORCH_[A-Z_]+|CLAUDE_CODE_[A-Z_]+|CLAUDECODE|AI_AGENT|CLAUDE_PID|CLAUDE_EFFORT)'); do unset "$v"; done
+for v in $(env | command grep -o -E '^(ORCH_[A-Z_]+|CLAUDE_CODE_[A-Z_]+|CLAUDECODE|AI_AGENT|CLAUDE_PID|CLAUDE_EFFORT)' | command grep -v -x 'ORCH_ADDONS_LIST'); do unset "$v"; done
 P="${1:-8861}"; curl -s -m 1 -o /dev/null "localhost:$P/health"; [ $? -ne 7 ] && { echo "refusing: $P answers"; exit 2; }
 T="$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp/)files-e2e.XXXXXX")"; mkdir -p "$T/board" "$T/host" "$T/folders"
 trap 'kill $(jobs -p) 2>/dev/null' EXIT; trap 'exit 130' INT TERM HUP  # also when it is stopped halfway

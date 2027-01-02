@@ -4,12 +4,6 @@
 # (host/install.sh). A change here is a change in all three places.
 FROM node:24-bookworm-slim
 
-# better-sqlite3 ships prebuilt binaries for common platforms; the toolchain
-# below is only a fallback for when a prebuild isn't available for this arch.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 make g++ ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 
 # The lockfile is what the suites ran on, so the image installs exactly it:
@@ -18,7 +12,14 @@ WORKDIR /app
 # Before this, `npm install` resolved the caret ranges fresh at every deploy,
 # and the board shipped an SDK and a better-sqlite3 no suite had run.
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+#
+# No package's install script runs, so the image needs no compiler. Only
+# better-sqlite3 has one (`node-gyp rebuild`, which wants Python even where it
+# builds nothing): it brings a binary for x64 and arm64, and the line after
+# opens it, so a version without one stops the build here and not a board at
+# its start (OR-188).
+RUN npm ci --omit=dev --ignore-scripts \
+    && node -e "new (require('better-sqlite3'))(':memory:').exec('select 1')"
 
 COPY src ./src
 

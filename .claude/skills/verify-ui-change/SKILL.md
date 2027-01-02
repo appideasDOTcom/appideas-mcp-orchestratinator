@@ -931,7 +931,9 @@ chat-controls, pop-foot, popout, hide), card-move 27 ✓ 1 ✗ on the stale
 row above. check-hide asserts nothing of its own and is PASS when it runs
 to its last step. Since 0.20.5 `run-release-pages-three.sh [names…]` runs them in
 three lists side by side, 55 checks in about half an hour (`--offset` is what
-gives each list its ports). In check-meeting, two presses on a ✕ stand 0.7 s
+gives each list its ports). A check still going after `ORCH_PAGE_LIMIT`
+seconds (1800) is ended and reads `exit 124`, and the run goes on (OR-145).
+In check-meeting, two presses on a ✕ stand 0.7 s
 apart: the product takes none for 0.6 s after a box has left.
 **Measured once on real windows, from a real browser, in one run**: one
 agent in two meeting rooms (`two-rooms.mjs` in **measure-a-real-window**,
@@ -2791,11 +2793,12 @@ in this order:
 
 1. **The picture and the database the stopped run left**, before its words.
    Every `run-check-*.sh` prints its fixture folder: `shots/STOPPED.png`,
-   `r.db` (copy it with its `-wal` and read the copy), `server.log`. In
-   check-addons, `until` words *any* failure of a wait as "not in N s",
-   a TypeError in the page included: a row that read "the cover lifts — not
-   in 20 s" had a picture of the view drawn. An expression that reads a
-   node the page makes a moment later needs `?.`.
+   `r.db` (copy it with its `-wal` and read the copy), `server.log`.
+   check-addons' `until` says "page threw: …" for an expression that threw
+   and "not in N s" for one whose time ran out. The other checks with
+   this helper say "not in N s" for both. An expression that reads
+   a node the page makes a moment later needs `?.`, and ends in `=== false`:
+   `!document.querySelector(…)?.classList.contains(…)` is true with no node.
 2. **The mechanism from the code**, then a row that forces the timing. The
    fault was a read of the floor landing in the moment after a press. The
    row wraps `window.fetch` in the page and presses from inside it as the
@@ -2809,6 +2812,11 @@ in this order:
 4. Beside the forced row, the rows that must not change (the same press
    with no read on its way, the act undone at once, the other path to the
    same state), so the fix is shown to move one thing.
+5. **A wait after `location.reload()` can be answered by the page being
+   left** (check-ask, OR-35): its desks are still there, the wait passes, and
+   the press lands on the new page before any desk is drawn, "no element
+   for …". Mark the old page and wait for one without the mark:
+   `window.__left = true; location.reload()`, then `!window.__left && …`.
 
 A row's check may be in a long part (S1's row is in check-addons' `board`,
 four minutes in): `STOP_AT_RED=1 PARTS=board NO_SHOTS=1` ends at it. And in

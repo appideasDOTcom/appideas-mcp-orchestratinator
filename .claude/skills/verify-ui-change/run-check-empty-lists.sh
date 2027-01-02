@@ -13,7 +13,7 @@ taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 if taken "$PORT" health; then echo "refusing: PORT $PORT is taken"; exit 2; fi
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
 cd "$C" || exit 2
-for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 export ORCH_CDP_PIDFILE="$S/chrome.pids" # after the unset, which would take it
 echo "### $C · floor.js $(shasum -a 256 src/ui/floor.js | cut -c1-8) · $(date -u +%FT%TZ)"
 PORT=$PORT DB_PATH="$S/r.db" node src/server.js > "$S/server.log" 2>&1 & SRV=$!

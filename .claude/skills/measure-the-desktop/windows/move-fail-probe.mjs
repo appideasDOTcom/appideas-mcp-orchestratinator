@@ -19,6 +19,7 @@ const PORT = 8971, BOARD = `http://127.0.0.1:${PORT}`, KEY = 'move-probe-key', C
 const CLAUDE = join(process.env.USERPROFILE, '.local', 'bin', 'claude.exe');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env0 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
+env0.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const api = (path, body) => fetch(`${BOARD}${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: body ? JSON.stringify(body) : undefined });
 async function until(fn, ms) { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => null); if (v) return v; await sleep(250); } return null; }
 const mine = [];

@@ -130,8 +130,18 @@ await new Promise((r) => setTimeout(r, 400));
 ok((await chips()).length === 2, 'a paste of words with a picture beside them attaches nothing');
 
 // 7. Send: words and files. Read what the host is handed, at the host's door.
-await page.evalJs(`(() => { const ta = document.querySelector('#p-text'); ta.value = 'look at these'; ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return 1; })()`);
+// Enter is a real key through the browser (page.key), never a made-up
+// KeyboardEvent: a made-up one has no default to prevent, so the page
+// losing its preventDefault() passed (QA's audit of 2026-11-17, finding 8).
+// `text: '\r'` is what Enter types into a textarea when nothing prevents it,
+// counted from the page's own `input` events: the box is emptied once the
+// board answers, so a stray new line is not there to be read afterwards.
+await page.evalJs(`(() => { window.__lineBreaks = 0; document.addEventListener('input', (e) => { if (e.target?.id === 'p-text' && e.inputType === 'insertLineBreak') window.__lineBreaks++; }, true);
+  const ta = document.querySelector('#p-text'); ta.focus(); ta.value = 'look at these'; ta.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+await page.key('Enter', { text: '\r' });
 await page.waitFor(`document.querySelectorAll('#p-turns .t-pending').length === 1`, { timeout: 8000 }).catch(() => {});
+const typedBreaks = await page.evalJs('window.__lineBreaks');
+ok(typedBreaks === 0, 'Enter sends what is in the box and types no new line into it', typedBreaks);
 const w = await work();
 const pay = w.find((x) => x.kind === 'chat')?.payload;
 console.log('== the host is handed:', JSON.stringify(pay));

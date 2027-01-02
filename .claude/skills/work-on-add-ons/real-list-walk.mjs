@@ -1,7 +1,7 @@
 // One add-on from the REAL public list, on this tree's real board, host and page, by real presses, up to the service's
 // own sign-in page. Nothing on the screen (ORCH_OPEN_URL is a file, the browser is headless) and nobody is signed in.
 //   node real-list-walk.mjs <new folder> [<add-on id>, jira]     from the repository's root, Node 24, about 40 seconds
-// It is the one kit here that asks GitHub, and the service a first sign-in step: run it for a reason, not in a loop.
+// It is the one kit here that asks GitHub (so it sets no ORCH_ADDONS_LIST), and the service a first sign-in step: run it for a reason, not in a loop.
 // The board is up before the host starts, or the host's first try fails and it waits longer than this does.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

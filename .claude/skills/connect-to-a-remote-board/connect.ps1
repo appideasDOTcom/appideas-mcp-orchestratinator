@@ -101,12 +101,17 @@ $cj = "$env:USERPROFILE\.claude.json"
 $fold = ($Folder -replace '\\', '/').TrimEnd('/')
 $local = $null
 if (Test-Path $cj) {
-  $j = Get-Content $cj -Raw -Encoding UTF8 | ConvertFrom-Json
-  foreach ($pr in $j.projects.PSObject.Properties) {
-    if ($pr.Name.TrimEnd('/') -ieq $fold -and $pr.Value.mcpServers.orchestratinator) { $local = $pr.Value.mcpServers.orchestratinator }
+  # Not ConvertFrom-Json: it refuses the whole file when two folders differ only
+  # by case ("c:/…" and "C:/…", which Claude Code writes), and this then said "none".
+  Add-Type -AssemblyName System.Web.Extensions
+  $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue; $ser.RecursionLimit = 1000
+  $projects = $ser.DeserializeObject([IO.File]::ReadAllText($cj))['projects']
+  foreach ($name in @($projects.Keys)) {
+    $servers = $projects[$name]['mcpServers']
+    if ($name.TrimEnd('/') -ieq $fold -and $servers -and $servers['orchestratinator']) { $local = $servers['orchestratinator'] }
   }
 }
-"local-scope entry for this folder: " + $(if ($local) { "$($local.url) as $($local.headers.'X-Channel')/$($local.headers.'X-Agent') (it wins over .mcp.json)" } else { 'none' })
+"local-scope entry for this folder: " + $(if ($local) { "$($local['url']) as $($local['headers']['X-Channel'])/$($local['headers']['X-Agent']) (it wins over .mcp.json)" } else { 'none' })
 "folder .mcp.json: " + $(if (Test-Path (Join-Path $Folder '.mcp.json')) { 'present' } else { 'none' })
 
 "`n== still to do"

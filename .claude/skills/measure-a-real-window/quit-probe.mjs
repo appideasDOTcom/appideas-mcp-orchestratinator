@@ -24,6 +24,7 @@ const dir = join(ST, 'folders', A);
 mkdirSync(join(dir, '.claude'), { recursive: true });
 writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ model: 'haiku', permissions: { allow: ['Bash', 'PowerShell'] } }));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/.test(k)));
+env.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off'; // never the public list
 const KEY = randomBytes(16).toString('hex'), LOG = join(ST, 'host.log');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const j = async (p, b) => { const r = await fetch(B + p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); const x = await r.json().catch(() => ({})); return { status: r.status, ...x }; };

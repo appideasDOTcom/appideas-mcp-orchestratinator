@@ -117,7 +117,7 @@ process.kill(Number(readFileSync(`${ST}/board.pid`, 'utf8')), 'SIGTERM');
 await sleep(1500);
 // Detached, so it outlives this script; its pid goes where the runner's
 // teardown reads it, or it would stay up after the run (it did once).
-const board = spawn(process.execPath, ['src/server.js'], { cwd: REPO, env: { ...process.env, PORT, DB_PATH: `${ST}/board.db`, ORCH_AUTH_TOKEN: KEY, ORCH_WAKE_SPACING_MS: '0' }, stdio: 'ignore', detached: true });
+const board = spawn(process.execPath, ['src/server.js'], { cwd: REPO, env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT, DB_PATH: `${ST}/board.db`, ORCH_AUTH_TOKEN: KEY, ORCH_WAKE_SPACING_MS: '0' }, stdio: 'ignore', detached: true });
 board.unref();
 writeFileSync(`${ST}/board.pid`, String(board.pid));
 log('board restarted', board.pid);

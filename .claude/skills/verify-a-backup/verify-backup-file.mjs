@@ -35,6 +35,7 @@ const server = spawn(process.execPath, ['src/server.js'], {
   cwd: REPO,
   env: {
     ...process.env,
+    ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', // never the public list
     PORT: String(PORT),
     DB_PATH: join(SCRATCH, 'verify.db'),
     ORCH_AUTH_TOKEN: 'verify-secret',
@@ -77,6 +78,10 @@ try {
     if (r.ignored_columns?.length) console.log(`  note: ${t} columns set aside: ${r.ignored_columns.join(', ')}`);
   }
 
+  // Before the reads below: GET /api/floor seats the desks it draws, which
+  // writes to personas and agent_profile, and that is no loss.
+  const back = await (await fetch(`${HOST}/api/admin/backup`)).json();
+
   console.log('\nthe board reads back');
   const state = await (await fetch(`${HOST}/api/state`)).json();
   const shelved = new Set((doc.tables.channel_flags ?? []).filter((f) => f.archived_at).map((f) => f.channel));
@@ -96,7 +101,6 @@ try {
   }
 
   console.log('\nre-export matches the file');
-  const back = await (await fetch(`${HOST}/api/admin/backup`)).json();
   for (const [t, rows] of Object.entries(doc.tables)) {
     if (!(t in (out.tables ?? {})) || out.tables[t].skipped) continue;   // e.g. a legacy users table
     const got = back.tables[t] ?? [];

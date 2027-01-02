@@ -37,7 +37,7 @@ const check = (ok, what) => { console.log(`  ${ok ? '✓' : '✗'} ${what}`); if
 
 let board = null;
 const startBoard = async () => {
-  board = spawn(process.execPath, [join(repo, 'src/server.js')], { cwd: repo, env: { ...process.env, PORT: '8951', HOST: '127.0.0.1', DB_PATH: join(out, 'board.db'), ORCH_AUTH_TOKEN: 'k' }, stdio: 'ignore' });
+  board = spawn(process.execPath, [join(repo, 'src/server.js')], { cwd: repo, env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: '8951', HOST: '127.0.0.1', DB_PATH: join(out, 'board.db'), ORCH_AUTH_TOKEN: 'k' }, stdio: 'ignore' });
   for (let i = 0; i < 40; i++) { try { if ((await fetch('http://127.0.0.1:8951/health')).ok) return; } catch { /* not yet */ } await sleep(250); }
   throw new Error('the board on 8951 did not come up');
 };

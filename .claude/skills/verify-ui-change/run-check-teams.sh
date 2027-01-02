@@ -15,7 +15,7 @@ for p in "$PORT" "$((PORT + 1))"; do if taken "$p" health; then echo "refusing: 
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
 cd "$C" || exit 2
 echo "### $C · teams.js $(shasum -a 256 src/ui/teams.js | cut -c1-8) · floor.js $(shasum -a 256 src/ui/floor.js | cut -c1-8) · $(date -u +%FT%TZ)"
-for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 export ORCH_CDP_PIDFILE="$S/chrome.pids" # after the unset, which would take it
 export MOBILE_SCRATCH_DIR="$S/board"
 B=".claude/skills/mobile-scratch-board/board.sh"

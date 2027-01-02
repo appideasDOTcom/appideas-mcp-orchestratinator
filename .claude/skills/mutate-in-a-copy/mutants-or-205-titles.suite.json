@@ -164,8 +164,8 @@
   "OR-219: a bare \"continue\" is asked a title for",
   "host",
   "host/desk.js",
-  "this.titleWords ??= W.realWords(text);",
-  "this.titleWords ??= text;"
+  "    const owed = this.titleWords;\n    this.titleWords ??= W.realWords(text);\n",
+  "    const owed = this.titleWords;\n    this.titleWords ??= text;\n"
  ],
  [
   "OR-219: a conversation is asked about at every message",

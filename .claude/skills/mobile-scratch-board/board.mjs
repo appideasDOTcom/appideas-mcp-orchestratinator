@@ -154,6 +154,8 @@ function start(script, args, env, log) {
   // the shell this runs in (CLAUDE.md, Tests: a suite's hosts once took the
   // app's key from an agent's environment).
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCH_')));
+  // The add-ons list is the one kept: off, or what the caller gave, never the public one.
+  base.ORCH_ADDONS_LIST = process.env.ORCH_ADDONS_LIST || 'off';
   const p = spawn(process.execPath, [script, ...args], { cwd: REPO, env: { ...base, ...env }, stdio: ['ignore', out, out], detached: true });
   p.unref();
   return p.pid;

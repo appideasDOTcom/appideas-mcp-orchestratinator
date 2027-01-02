@@ -4,7 +4,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
 const W = process.env.UPDATE_WALK; if (!W) { console.error('set UPDATE_WALK to the walk\'s scratch folder (README.md)'); process.exit(2); }
-const BASE = 'http://127.0.0.1:8787'; const HOST_ID = 'update-walk'; const ROOT = join(W, 'fix', 'repos');
+const BASE = `http://127.0.0.1:${process.env.UPDATE_WALK_PORT || 8787}`; const HOST_ID = 'update-walk'; const ROOT = join(W, 'fix', 'repos');
 const H = { 'content-type': 'application/json' };
 const get = (p) => fetch(BASE + p, { headers: H }).then((r) => r.json());
 const post = (p, body) => fetch(BASE + p, { method: 'POST', headers: H, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));

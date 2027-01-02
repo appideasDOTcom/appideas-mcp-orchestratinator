@@ -30,8 +30,10 @@ file through `POST /api/admin/backup/restore`, and then:
   which are acceptable;
 - checks the board reads back: every channel present, every agent known, a
   derived name on every desk (the defaults-fallback actually deriving);
-- re-exports and compares **value for value**, skipping only columns the
-  restore itself reported ignoring.
+- compares a re-export **value for value**, skipping only columns the
+  restore itself reported ignoring. The export is taken straight after the
+  restore, before the reads above: `GET /api/floor` seats the desks it draws,
+  which writes to `personas` and `agent_profile`.
 
 PASS means no loss. Notes still deserve reading — a legacy `users` table or
 per-desk names being adopted show up there, not as failures.
@@ -107,7 +109,3 @@ tables came back. The scripts are `old-and-new-0203/`, kept as they ran:
 the old board, `a2` restores on the new, `a3` reads what a new backup carries;
 `b1`, `b2-six` and `b2-diff` validate and add the six listed add-ons on old
 and new and compare the rows.
-
-**`verify-backup-file.mjs` reads two reds on every version** (personas and
-agent_profile): its own `GET /api/floor` seats rows before the re-export.
-Read the two as the script's until it re-exports before it reads the floor.

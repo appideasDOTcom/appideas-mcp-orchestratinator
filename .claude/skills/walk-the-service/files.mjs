@@ -1,5 +1,5 @@
 // owner-agent and partner-agent send each other files with send_file, each driven from its own operator's window.
-// Run after desks.mjs (and talk.mjs, if you like): node files.mjs 9361 9362
+// Run after desks.mjs (and talk.mjs, if you like): node files.mjs 9361 9362. Or the whole of it from nothing: two-apps.sh files.mjs
 // What a pass means (first walked by hand in the 0.16.2 staging walk, 2026-11-28):
 //   - a file from the desk's own folder crosses both ways, and the receiver's copy hashes the same;
 //   - it arrives as an attachment named for the sending agent, saved on the receiver's computer;
@@ -7,11 +7,11 @@
 // Both apps run on this one Mac, so the receiver's copy can be read off the disk here.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { app, SHOTS } from './lib.mjs';
+import { app, theirs, DIR, SHOTS } from './lib.mjs';
 const [oport, pport] = process.argv.slice(2).map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const o = await (await app(oport)).find((u) => /127\.0\.0\.1:\d+\/\?floor=/.test(u));
-const g = await (await app(pport)).find((u) => /orchestratinator-dev\.ngrok\.dev/.test(u));
+const g = await (await app(pport)).find(theirs);
 const api = (page, path, body) => page.evaluate(async ([path, body]) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json().catch(() => ({})); }, [path, body]);
 const CH = 'walk';
 const OWNER_DIR = process.env.OWNER_DIR ?? '/private/tmp/cw-owner-agent';
@@ -38,7 +38,7 @@ const arrived = (page, agent, from, name) => until(async () => {
 });
 
 const stamp = Date.now();
-const ownName = `owner-file-${stamp}.txt`, partName = `partner-file-${stamp}.txt`, outside = `/private/tmp/cw-outside-${stamp}.txt`;
+const ownName = `owner-file-${stamp}.txt`, partName = `partner-file-${stamp}.txt`, outside = `${DIR}cw-outside-${stamp}.txt`;
 writeFileSync(`${OWNER_DIR}/${ownName}`, `OWNER ${stamp}\n`.repeat(200));
 writeFileSync(`${PARTNER_DIR}/${partName}`, `PARTNER ${stamp}\n`.repeat(150));
 writeFileSync(outside, 'NOT TO BE SENT\n');

@@ -127,6 +127,11 @@ const arrival = async (list, n, ms = 5000) => {
   const until = Date.now() + ms;
   while (list.length < n && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
 };
+/** The same for anything else that arrives late: `seen` is asked until it says so, bounded. */
+const arrived = async (seen, ms = 5000) => {
+  const until = Date.now() + ms;
+  while (!seen() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+};
 const memoPath = `${FIX}/.orchestratinator/sessions.json`;
 const readMemo = () => (existsSync(memoPath) ? JSON.parse(readFileSync(memoPath, 'utf8')) : null);
 
@@ -853,12 +858,19 @@ async function main() {
 
     received.length = 0;
     const wrappedEmpty = await runWrapper('');
-    eq(wrappedEmpty.code, 0, 'empty stdin exits 0 without spawning anything');
+    eq(wrappedEmpty.code, 0, 'empty stdin exits 0');
     const wrappedBroken = await runWrapper(JSON.stringify({ session_id: 'wrapper-session', cwd: `${FIX}/repo` }), { CLAUDE_PLUGIN_ROOT: `${FIX}/nowhere` });
     eq(wrappedBroken.code, 0, 'a plugin root that does not exist still exits 0');
     eq(wrappedBroken.stdout + wrappedBroken.stderr, '', 'in silence — node’s own crash goes to /dev/null with everything else');
+    // An absence has nothing to wait on, and what either case would send
+    // comes from a process the line detached: read after a fixed settle, a
+    // report that landed later passed (QA's audit of 2026-11-17, finding 8).
+    // So an event is sent down the same line after the two, and the board is
+    // read once that one has arrived: it is there alone.
+    await runWrapper(JSON.stringify({ session_id: 'wrapper-session', hook_event_name: 'UserPromptSubmit', cwd: `${FIX}/repo`, message: 'after the two' }));
+    await arrived(() => received.some((r) => r.body?.message === 'after the two'));
     await settle();
-    eq(received.length, 0, 'and neither case reached the board');
+    eq(received.map((r) => r.body?.message ?? null), ['after the two'], 'and neither case reached the board: the event sent after them is there alone');
 
     // Which node runs it. A Mac whose only Claude Code is Anthropic's native
     // install has no node on PATH, and the line used to die there in silence
@@ -888,14 +900,27 @@ async function main() {
     eq([viaFallback.code, viaFallback.stdout + viaFallback.stderr], [0, ''], 'with no node on PATH and the app\'s link in place, it exits 0 in silence');
     await arrival(received, 1);
     eq(received.map((r) => r.body?.message), ['through the app\'s node'], 'and the report arrives, run by the linked node');
-    // A fallback that is not node, to see which one ran.
+    // A fallback that is not node, to see which one ran. It writes down
+    // what it was handed, one line a run, so a run can be counted.
     rmSync(join(binDir, 'node'));
-    writeFileSync(join(binDir, 'node'), `#!/bin/sh\ntouch "${FIX}/fallback-ran"\n`, { mode: 0o755 });
+    writeFileSync(join(binDir, 'node'), `#!/bin/sh\np=$(cat)\nprintf 'ran:%s\\n' "$p" >> "${FIX}/fallback-ran"\n`, { mode: 0o755 });
+    const ran = () => (existsSync(join(FIX, 'fallback-ran')) ? readFileSync(join(FIX, 'fallback-ran'), 'utf8').split('\n').slice(0, -1) : []);
     received.length = 0;
     await runWrapper(event('the link first'));
     for (let i = 0; i < 100 && !existsSync(join(FIX, 'fallback-ran')); i++) await new Promise((r) => setTimeout(r, 50));
     await settle();
     eq([existsSync(join(FIX, 'fallback-ran')), received.length], [true, 0], 'the app\'s link outranks a node on PATH: the link ran, and PATH\'s node did not');
+    // Empty stdin starts nothing. The line's exit code cannot say so: what
+    // it starts is detached and the line exits 0 either way (QA's audit of
+    // 2026-11-17, finding 8). With the stand-in above in node's place a run
+    // is a line in its file, so an event is sent after the empty one and the
+    // file is read once that one's run is in it: it is the only new line.
+    const ranBefore = ran().length;
+    eq((await runWrapper('')).code, 0, 'empty stdin exits 0 here too');
+    await runWrapper(event('after the empty one'));
+    await arrived(() => ran().slice(ranBefore).some((l) => l.includes('after the empty one')));
+    await settle();
+    eq(ran().slice(ranBefore), [`ran:${event('after the empty one')}`], 'without starting anything: the only run since is the event sent after it');
     // A link whose target is gone (the app was deleted): PATH's node runs.
     rmSync(join(binDir, 'node'));
     symlinkSync(join(FIX, 'no-such-node'), join(binDir, 'node'));

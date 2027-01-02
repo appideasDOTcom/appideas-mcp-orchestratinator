@@ -1,9 +1,9 @@
 // owner-agent and partner-agent talk through the board, each driven from its own operator's window.
-import { app, SHOTS } from './lib.mjs';
+import { app, theirs, SHOTS } from './lib.mjs';
 const [oport, pport] = process.argv.slice(2).map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const o = await (await app(oport)).find((u) => /127\.0\.0\.1:\d+\/\?floor=/.test(u));
-const g = await (await app(pport)).find((u) => /orchestratinator-dev\.ngrok\.dev/.test(u));
+const g = await (await app(pport)).find(theirs);
 const api = (page, path, body) => page.evaluate(async ([path, body]) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json().catch(() => ({})); }, [path, body]);
 const CH = 'walk';
 const rows = async (page, agent) => (await api(page, `./api/floor/turns?channel=${CH}&agent=${agent}&limit=500`)).rows ?? [];

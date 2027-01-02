@@ -111,6 +111,33 @@ cdp_taken() { curl -s -m 1 -o /dev/null "localhost:$1/json/version"; [ $? -ne 7 
 # 8961 and 8962 cost the 0.18.3 and 0.19.2 gates a check each ("refusing:
 # PORT 8962 is taken", no verdict). 200 up.
 port_taken() { local p; for p in "$1" $(($1 + 20)) $(($1 + 30)) $(($1 + 40)); do curl -s -m 1 -o /dev/null "localhost:$p/health"; [ $? -ne 7 ] && return 0; done; return 1; }
+# One check may take ORCH_PAGE_LIMIT seconds (half an hour; the longest,
+# addons, takes about eight minutes, more under load). Past it the check is
+# ended and reads "exit 124 · stopped at its time limit", and the run goes on
+# to the next: before this, one check that hung held the whole release run
+# with no verdict (Jira OR-145). The wait is a loop in this shell, not a
+# `sleep` left behind, so nothing outlives the check.
+LIMIT="${ORCH_PAGE_LIMIT:-1800}"
+# A runner is a shell, and a shell told to end waits for the program it is
+# running before it listens, so the program under it is ended as well; the
+# runner's own clean-up then runs. Ten seconds later what is left is killed.
+kids_of() { local k; for k in $(pgrep -P "$1"); do echo "$k"; kids_of "$k"; done; }
+limited() {
+  "$@" & local p=$! t=0 timed=0 rc own k
+  while kill -0 "$p" 2>/dev/null; do
+    sleep 1; t=$((t + 1))
+    [ "$t" -ge "$LIMIT" ] && { timed=1; break; }
+  done
+  if [ $timed -eq 1 ]; then
+    own="$(kids_of "$p")"
+    kill -TERM "$p" $own 2>/dev/null
+    for k in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 1; done
+    for k in $p $own; do kill -KILL "$k" 2>/dev/null; done
+  fi
+  wait "$p" 2>/dev/null; rc=$?
+  [ $timed -eq 1 ] && return 124
+  return $rc
+}
 n=0; red=0
 for c in $LIST; do
   n=$((n + 1)); PORT=$((8940 + OFF + n)); CDP=$((9310 + OFF + n)); LOG="$OUT/$c.log"
@@ -127,24 +154,24 @@ for c in $LIST; do
       if [ "$c" = card-move ]; then
         node .claude/skills/verify-ui-change/seed-move.mjs "http://localhost:$PORT" "$W/r.db" > "$W/work.jsonl" 2> "$W/seed.err" & SEED=$!
         sleep 3
-        ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-card-move.mjs "http://localhost:$PORT" "$W/shots" "$W/work.jsonl" > "$LOG" 2>&1; rc=$?
+        ORCH_CDP_PORT=$CDP limited node --experimental-websocket .claude/skills/verify-ui-change/check-card-move.mjs "http://localhost:$PORT" "$W/shots" "$W/work.jsonl" > "$LOG" 2>&1; rc=$?
       else
         node .claude/skills/verify-ui-change/seed-hide.mjs "http://localhost:$PORT" "$W/r.db" > "$W/seed.log" 2>&1 & SEED=$!
         sleep 3
-        ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-hide.mjs "http://localhost:$PORT" "$W/shots" "$W/r.db" > "$LOG" 2>&1; rc=$?
+        ORCH_CDP_PORT=$CDP limited node --experimental-websocket .claude/skills/verify-ui-change/check-hide.mjs "http://localhost:$PORT" "$W/shots" "$W/r.db" > "$LOG" 2>&1; rc=$?
         grep -q '^shots in ' "$LOG" || rc=3
       fi
       kill $SEED $SRV 2>/dev/null; wait $SEED $SRV 2>/dev/null
       end_chrome "$ORCH_CDP_PIDFILE" ;;
     update)
-      node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" $PORT $((PORT + 20)) $CDP "$OUT/shots-update" > "$LOG" 2>&1; rc=$?
+      limited node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" $PORT $((PORT + 20)) $CDP "$OUT/shots-update" > "$LOG" 2>&1; rc=$?
       end_chrome "$ORCH_CDP_PIDFILE" ;;
     reading|rebuilt|rebuilt-windows|rebuilt-app|rebuilt-begun)
       APP=0; F="$c"; [ "$c" = rebuilt-app ] && { APP=1; F=rebuilt-windows; }
-      ORCH_AS_APP=$APP node --experimental-websocket ".claude/skills/verify-ui-change/check-$F.mjs" "$PWD" $PORT $CDP "$OUT/shots-$c" > "$LOG" 2>&1; rc=$?
+      ORCH_AS_APP=$APP limited node --experimental-websocket ".claude/skills/verify-ui-change/check-$F.mjs" "$PWD" $PORT $CDP "$OUT/shots-$c" > "$LOG" 2>&1; rc=$?
       end_chrome "$ORCH_CDP_PIDFILE" ;;
     *)
-      PORT=$PORT CDP=$CDP .claude/skills/verify-ui-change/run-check-$c.sh "$COPY" > "$LOG" 2>&1; rc=$? ;;
+      PORT=$PORT CDP=$CDP limited .claude/skills/verify-ui-change/run-check-$c.sh "$COPY" > "$LOG" 2>&1; rc=$? ;;
   esac
   # Whatever still listens on this check's CDP port was started by it: the
   # port was read free above (cdp_taken), so this ends only its own Chrome,
@@ -153,6 +180,7 @@ for c in $LIST; do
   # $TMPDIR, and one made the next run's check-popout move its port.
   for p in $(lsof -nP -t -iTCP:"$CDP" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
   verdict="$(grep -E '^(PASS|FAIL)|PASS ·|FAIL ·|✗ · FAIL' "$LOG" | tail -1 | cut -c1-80)"
+  [ $rc -eq 124 ] && verdict="stopped at its time limit ($LIMIT s)"
   [ "$c" = hide ] && [ $rc -eq 0 ] && verdict="PASS · ran to its last step (it asserts nothing; read its steps in the log)"
   reds="$(grep -c '✗' "$LOG")"
   [ $rc -eq 0 ] && [ "$reds" -eq 0 ] || red=$((red + 1))

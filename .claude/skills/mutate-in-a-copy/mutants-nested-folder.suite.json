@@ -17,8 +17,8 @@
   "bind: an add filed under the repository root is not noticed",
   "host",
   "host/index.js",
-  "      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;",
-  "      const elsewhere = null;"
+  "      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).map((k) => keyAbove(dir, k)).find(Boolean) ?? null : null;\n",
+  "      const elsewhere = null;\n"
  ],
  [
   "bindOwn: the entry filed under the root is left there",

@@ -3,8 +3,8 @@
   "a folder a repository appeared above starts with no binding file (0.18.4's fault)",
   "host",
   "host/index.js",
-  "    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) return null;",
-  "    return null;"
+  "    if (!elsewhere && !unread) {\n",
+  "    if (true) {\n"
  ],
  [
   "Leave removes through the CLI, which reaches the repository root's entry",

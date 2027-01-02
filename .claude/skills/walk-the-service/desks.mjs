@@ -1,9 +1,9 @@
 // a desk on each side of the owner's floor: the owner's own (its host), and the invitee's (its host, through the relay).
-import { app, SHOTS } from './lib.mjs';
+import { app, theirs, SHOTS } from './lib.mjs';
 const [oport, pport] = process.argv.slice(2).map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const o = await (await app(oport)).find((u) => /127\.0\.0\.1:\d+\/\?floor=/.test(u));
-const g = await (await app(pport)).find((u) => /orchestratinator-dev\.ngrok\.dev/.test(u));
+const g = await (await app(pport)).find(theirs);
 const api = (page, path, body) => page.evaluate(async ([path, body]) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, body: await r.json().catch(() => null) }; }, [path, body]);
 const hostsOf = async (page) => ((await api(page, './api/floor')).body?.hosts ?? []).map((h) => ({ id: h.id ?? h.host_id, name: h.name ?? h.label, live: h.live, operator: h.operator }));
 console.log('owner sees hosts', JSON.stringify(await hostsOf(o)));

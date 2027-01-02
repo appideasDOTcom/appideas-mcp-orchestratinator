@@ -68,7 +68,7 @@ async function measure(ref, port) {
   const said = [`\n${ref}`];
   const proc = spawn(process.execPath, ['src/server.js'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DB_PATH: './data/p.db', ORCH_AUTH_TOKEN: KEY, ORCH_AUTH_MODE: 'enforce', ORCH_RELAY_SECRET: SECRET },
+    env: { ...process.env, ORCH_ADDONS_LIST: process.env.ORCH_ADDONS_LIST || 'off', PORT: String(port), HOST: '127.0.0.1', DB_PATH: './data/p.db', ORCH_AUTH_TOKEN: KEY, ORCH_AUTH_MODE: 'enforce', ORCH_RELAY_SECRET: SECRET },
   });
   let log = '';
   proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
