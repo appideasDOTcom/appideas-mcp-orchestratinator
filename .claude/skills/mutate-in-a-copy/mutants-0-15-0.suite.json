@@ -108,15 +108,15 @@
   "idle overrides a question the host's Claude Code is asking",
   "floor",
   "src/floor.js",
-  "        if (live.pending.get(key)?.host_ask) break;\n",
+  "        if (live.pending.get(key)?.host_ask) { store.noteUsage?.(channel, agent, ev.usage ?? null); break; }\n",
   ""
  ],
  [
   "idle leaves a desk compacting",
   "floor",
   "src/floor.js",
-  "host_ask) break;\n        if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });\n",
-  "host_ask) break;\n"
+  "        if (live.pending.get(key)?.host_ask) { store.noteUsage?.(channel, agent, ev.usage ?? null); break; }\n        if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });\n",
+  "        if (live.pending.get(key)?.host_ask) { store.noteUsage?.(channel, agent, ev.usage ?? null); break; }\n"
  ],
  [
   "the hook does not forward agent_id",

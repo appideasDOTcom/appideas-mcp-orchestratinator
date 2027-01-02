@@ -94,8 +94,8 @@
   "another operator's agent is never due (nudges one way)",
   "floor",
   "src/floor.js",
-  "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
-  "const can = waiting > 0 && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;"
+  "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived && !errored;",
+  "const can = waiting > 0 && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived && !errored;"
  ],
  [
   "another operator's agent has no nudge row",

@@ -80,8 +80,8 @@
   "attribution: never added",
   "service",
   "src/floor.js",
-  "  return { text: `From ${name}:\\n\\n${text}` };",
-  "  return { text };"
+  "  return { text: `From ${name}:\\n\\n${text}`, by: name };",
+  "  return { text, by: name };"
  ],
  [
   "attribution: on the operator's own messages too",

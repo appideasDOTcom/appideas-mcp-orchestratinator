@@ -10,22 +10,22 @@
     "task 416: due without the board's verdict",
     "floor",
     "src/floor.js",
-    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
-    "      const can = waiting > 0 && !d.hidden && !c.archived;"
+    "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived && !errored;",
+    "const can = waiting > 0 && !d.hidden && !c.archived && !errored;"
   ],
   [
     "task 416: a hidden agent is due",
     "floor",
     "src/floor.js",
-    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
-    "      const can = waiting > 0 && !!d.nudge?.ok && !c.archived;"
+    "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived && !errored;",
+    "const can = waiting > 0 && !!d.nudge?.ok && !c.archived && !errored;"
   ],
   [
     "task 416: an archived floor's agents are due",
     "floor",
     "src/floor.js",
-    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
-    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden;"
+    "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived && !errored;",
+    "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !errored;"
   ],
   [
     "task 416: no quiet after a nudge",
@@ -136,8 +136,8 @@
     "composer 2026-12-01: an attributed message loses its files",
     "floor",
     "src/floor.js",
-    "if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}) }; }",
-    "if (m) return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}) };"
+    "if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}), ...(sentByAgent(m[1], m[2], ctx) ?? {}) }; }",
+    "if (m) return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(sentByAgent(m[1], m[2], ctx) ?? {}) };"
   ],
   [
     "composer 2026-12-01: a copy with files is matched by its whole text",

@@ -462,20 +462,24 @@ try {
     try { const r = db.prepare('SELECT channel, agent FROM agent_sessions WHERE session_id = ?').get(sid); return r ? `${r.channel}/${r.agent}` : null; } finally { db.close(); }
   };
   const quiet = (sid) => ({ session_id: sid, hook_event_name: 'Notification', notification_type: 'idle_prompt', notification_message: 'Claude is waiting for your input' });
-  const filedBy = async (env, sid, want) => { await hook(env, quiet(sid)); return (await until(() => (whose(sid) === want ? want : null), 6000)) ?? whose(sid); };
-  eq(await filedBy({}, sidB, `${SA}/quinn`), `${SA}/quinn`, 'the fixture: the folder\'s process files the conversation under the folder\'s desk');
-  eq(await filedBy(s1.env, sidB, `${SB}/quinn`), `${SB}/quinn`, 'an event raised in the seat\'s process is the seat\'s: the hook reads the process\'s own binding, not the folder\'s');
+  // Read once, as the hook ends (it ends when the board has answered it): the
+  // host files the same conversation under its seat again within a second or
+  // so, and a row that waited for that was green with the hook not reading the
+  // binding file at all (OR-143).
+  const filedBy = async (env, sid) => { await hook(env, quiet(sid)); return whose(sid); };
+  eq(await filedBy({}, sidB), `${SA}/quinn`, 'the fixture: the folder\'s process files the conversation under the folder\'s desk');
+  eq(await filedBy(s1.env, sidB), `${SB}/quinn`, 'an event raised in the seat\'s process is the seat\'s: the hook reads the process\'s own binding, not the folder\'s');
   // The file alone: without the two names beside it, only reading the
   // process's own binding file can say it is the seat (the mutant that
   // skips the file survived the rows above, which carry the names too).
   const fileOnly = { ORCH_DESK_CONFIG: s1.env.ORCH_DESK_CONFIG, ORCH_DESK_ROOT: s1.env.ORCH_DESK_ROOT };
-  eq(await filedBy({}, sidB, `${SA}/quinn`), `${SA}/quinn`, 'the fixture: under the folder\'s desk again');
-  eq([!!fileOnly.ORCH_DESK_CONFIG, await filedBy(fileOnly, sidB, `${SB}/quinn`)], [true, `${SB}/quinn`], 'the process\'s binding file alone says it is the seat');
-  eq(await filedBy(s1.env, sidA, `${SB}/quinn`), `${SB}/quinn`, 'the fixture: the seat\'s process files the conversation under the seat');
-  eq(await filedBy({}, sidA, `${SA}/quinn`), `${SA}/quinn`, 'and one raised in the folder\'s own process is the folder\'s desk\'s, as it always was');
+  eq(await filedBy({}, sidB), `${SA}/quinn`, 'the fixture: under the folder\'s desk again');
+  eq([!!fileOnly.ORCH_DESK_CONFIG, await filedBy(fileOnly, sidB)], [true, `${SB}/quinn`], 'the process\'s binding file alone says it is the seat');
+  eq(await filedBy(s1.env, sidA), `${SB}/quinn`, 'the fixture: the seat\'s process files the conversation under the seat');
+  eq(await filedBy({}, sidA), `${SA}/quinn`, 'and one raised in the folder\'s own process is the folder\'s desk\'s, as it always was');
   const goneEnv = { ORCH_DESK_CONFIG: `${SEATS}/gone.json`, ORCH_CHANNEL: SB, ORCH_AGENT: 'quinn' };
-  eq(await filedBy({}, sidB, `${SA}/quinn`), `${SA}/quinn`, 'the fixture: under the folder\'s desk again');
-  eq(await filedBy(goneEnv, sidB, `${SB}/quinn`), `${SB}/quinn`, 'with its file gone, the two names the process was given still say which desk it is');
+  eq(await filedBy({}, sidB), `${SA}/quinn`, 'the fixture: under the folder\'s desk again');
+  eq(await filedBy(goneEnv, sidB), `${SB}/quinn`, 'with its file gone, the two names the process was given still say which desk it is');
   // And a hook's permission prompt on a desk the host runs raises nothing:
   // what the seat's process asks arrives from the host, below.
   await hook(s1.env, { session_id: sidB, hook_event_name: 'Notification', notification_type: 'permission_prompt', notification_message: 'Claude needs your permission' });
@@ -688,7 +692,7 @@ try {
   eq((await desk(SB, 'quinn'))?.hosted?.live, true, 'the seat is still a desk, in a folder that now names no desk of its own');
   a = await ask(SB, 'quinn', 'on your own now?');
   assert(ON(SB, 'quinn').test(a.answer ?? ''), 'and still answers as itself', a);
-  eq(await filedBy(s1.env, sidB, `${SB}/quinn`), `${SB}/quinn`, 'its hook still reports, from the process\'s own file, though the folder binds nothing');
+  eq(await filedBy(s1.env, sidB), `${SB}/quinn`, 'its hook still reports, from the process\'s own file, though the folder binds nothing');
   {
     // 0.19.12: the board's tools rule is the one rule every session in the
     // folder runs on, so it stays while a second session is seated there.

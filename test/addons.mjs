@@ -2831,6 +2831,15 @@ try {
         eq(spans(`channel = 'alpha' AND id >= ${its}`).map((r) => [r.kind, r.cut, r.tokens_in, r.ended_at === null]), [['working', 1, null, false], ['working', 0, 31, false]], 'a restore in the middle of a turn: the work goes on in a span of its own, with the turn\'s figures');
         await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
       }
+      // The same from a file with no record in it: the open span is this board's own, and ends there.
+      {
+        await state('alpha', 'working');
+        const its = spans("channel = 'alpha'").at(-1).id;
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: old });
+        await state('alpha', 'idle', { usage: { ...USAGE, tokens_in: 32 } });
+        eq(spans(`channel = 'alpha' AND id >= ${its}`).map((r) => [r.kind, r.cut, r.tokens_in, r.ended_at === null]), [['working', 1, null, false], ['working', 0, 32, false]], 'a backup from 0.20.2 restored in the middle of a turn: the same, the span that was open ends as cut');
+        await post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+      }
       // A file with no reader in it: the record stops.
       const none = JSON.parse(JSON.stringify(doc));
       none.tables.addons = none.tables.addons.filter((a) => a.id !== 'clock');

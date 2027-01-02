@@ -953,7 +953,15 @@ PC. They end only the pids they were told and remove what they made.
 - test:seats here: `node addons/seats-win.mjs <copy>` writes
   `test/seats-win.mjs` in the copy, then `run-host-suite.mjs <copy>
   test/seats-win.mjs <log>`; two reds are the system's (mode 600, a path
-  spelled with /). test:update runs as written under the same runner.
+  spelled with /). test:update runs as written under the same runner. It
+  listens on three ports, 8906 to 8908, and test:addons on 8907: side by side,
+  addons read update's stand-in and was red in 50 rows (2027-01-02). Give one
+  its own (`ADDONS_TEST_PORT`).
+- All of test:host here is `--whole`, which stops in "taking a desk from the
+  floor", and then the sections after that one in groups of five or six, a
+  port each (`HOST_TEST_PORT`, 20 apart), five at a time: about 7 minutes. A
+  red is this PC's own when the same group is red by the same row on the
+  commit without the patch: run that before calling it known.
 - `check-host.mjs --sections "when the desk's Claude Code ends"` takes in the
   seven sections it needs. "when the host is gone" goes before any section
   with a host of its own.

@@ -101,7 +101,7 @@
   "F bell: another operator's bell reaches the agent as From X: nudge",
   "service",
   "src/floor.js",
-  "  if (bell) return { text: bellFromText(name) };\n",
+  "  if (bell) return { text: bellFromText(name), by: name };\n",
   ""
  ],
  [

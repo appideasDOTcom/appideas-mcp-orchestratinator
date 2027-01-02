@@ -10,8 +10,8 @@
   "a runtime dependency is a caret range again",
   "smoke",
   "package.json",
-  "    \"express\": \"4.22.2\",",
-  "    \"express\": \"^4.22.2\","
+  "    \"express\": \"4.22.3\",",
+  "    \"express\": \"^4.22.3\","
  ],
  [
   "a cut is by UTF-16 unit, splitting a surrogate pair",

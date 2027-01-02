@@ -165,11 +165,13 @@ entries in seven lists no longer applied (the sign-in round added a field
 beside five of them, the room notices moved `stillWatched` into
 `roomStillWatched` and `roomHolds`, develop's poll kept its own cursor
 line). Each was pointed at the line as it stands now, keeping its name and
-its fault, and all the lists validate. None of the thirteen was run
-then, so run one before its red is quoted: in
-`mutants-attention`, `mutants-mcp-rooms` (3), `mutants-milestone`,
-`mutants-pr57` (4), `mutants-sessions` (2), and the page lists
-`mutants-floor-windows` and `mutants-settings` (1 each).
+its fault, and all the lists validate. They were run on 2027-01-02 (OR-143),
+the thirteen still in their lists: twelve red, each beside a green control,
+and one survived. That one, "the hook does not read a window's own binding"
+(`mutants-sessions`), had been caught once and then lost its row without
+anybody seeing: the row waited up to 6 s for the right answer, and the host
+writes the same answer within a second or so. **A row that waits for a value
+something else also writes is green for the other writer.** It reads once now.
 
 **Lines of the seats work that no row reads, and why they are left**
 (QA's inversions on PR #57, Info 7; each stayed green there). Two were

@@ -528,15 +528,15 @@ How a release reaches the live clone, and why it is two folders, is
   for it, and release it. The coordinator ran page checks three minutes
   into desktop-dev's timed walk that day by starting them first and
   never saying so.
-- **Between tasks, the owed list is the work.** costmo, 2026-11-30:
-  "Everyone keeping as busy and as far forward as you can be?" An agent
-  that has closed its tasks and only answers nudges is idle. What is owed
-  in its own lane is written down (a "not measured" in a contract, a
-  review's leftovers, an unexplained red), and it is picked up unasked,
-  said in one line, and taken to the same proof as asked-for work. That
-  hour produced the cause of a red that had been "unexplained" three
-  times, the 0.16.3 hold fix, and two wording faults a new page check
-  found.
+- **Nothing assigned means idle.** costmo, 2027-01-02: "if we let every agent
+  work on anything "in its lane" whenever it felt like going off and doing
+  so, every agent would be working 24/7. Who thinks that trying to figure
+  out what to work on next without instruction from the operator was the
+  correct answer?" An agent whose tasks are closed sets its status to idle
+  and waits. Something it sees owed is said once, to whoever leads, or is a
+  card; it is not started. An auto-nudge means read the mail and the tasks,
+  not find work. (This file said the opposite until that day, from a remark
+  of 2026-11-30.)
 - **The board keeps each agent's cursor, and another machine's board
   keeps its own.** `agents.poll_cursor` (one row per channel and agent)
   is the last message delivered to that agent. That row, against

@@ -31,15 +31,15 @@
   "0.20.4 OR-140: a tab's hook after a sleep closes the row as of now",
   "addons",
   "src/db.js",
-  "    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return; }\n",
+  "    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return null; }\n",
   ""
  ],
  [
   "0.20.4 OR-140: a turn said again with a prompt up opens no wait",
   "addons",
   "src/floor.js",
-  "(desk.state === s || live.pending.get(key))) store.noteWork",
-  "desk.state === s) store.noteWork"
+  "      if (open ? open.host_ask || s === 'working' : desk.state === s) store.noteWork?.(channel, agent);\n",
+  "      if (!open && desk.state === s) store.noteWork?.(channel, agent);\n"
  ],
  [
   "0.20.4 OR-140: any gap at all cuts",

@@ -2292,15 +2292,15 @@
   "0.20 add-ons: held-reads-the-list",
   "addons",
   "src/addons.js",
-  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();",
-  "const r = await list.get();"
+  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get({ fresh: req.query?.fresh === '1' });",
+  "const r = await list.get({ fresh: req.query?.fresh === '1' });"
  ],
  [
   "0.20 add-ons: held-only-while-fresh",
   "addons",
   "src/addons.js",
-  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();",
-  "const h = list.held();\n    const r = req.query?.held === '1' ? (h && Date.now() - h.at < 600_000 ? h : { code: 'not_read' }) : await list.get();"
+  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get({ fresh: req.query?.fresh === '1' });",
+  "const h = list.held();\n    const r = req.query?.held === '1' ? (h && Date.now() - h.at < 600_000 ? h : { code: 'not_read' }) : await list.get({ fresh: req.query?.fresh === '1' });"
  ],
  [
   "0.20 add-ons: one-file-too-big-not-named",

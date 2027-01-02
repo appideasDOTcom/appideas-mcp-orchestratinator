@@ -55,6 +55,7 @@ const NEEDS = [
   ['a desk nobody has spoken to', [FLOOR]],
   ['the dialog the parent process shows', ['reading a conversation whole', DIALOG]],
   ['work in hand when the host stops', ['reading a conversation whole']], // the conversation its two searches find
+  ['hearing the desk while', ['reading the conversation back', 'when the host is gone']], [OUT, [FLOOR]], ['an old "Not logged in"', [OUT]],
   ['when the host is gone', [FLOOR]], ['the host reads the sign-in', [FLOOR, OUT]], ['a sign-in the floor opened', [FLOOR, OUT]],
   ['where the shared secret comes from', ['which board this host serves']], ['what the host log says', ['which board this host serves']]];
 const HERE = dirname(fileURLToPath(import.meta.url)), PORT = process.env.HOST_TEST_PORT ?? '8996';
