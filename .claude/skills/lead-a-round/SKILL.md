@@ -1085,6 +1085,12 @@ developer. About two hours from his message to "published".
 costmo addressed the review to QA in a room coordinator-2 led. QA ran the
 review; the Lead's part was three things.
 
+**This is not the normal procedure** (costmo, 2027-01-02, after 0.20.12 went
+the same way: "I failed to change the meeting lead to the QA agent ... That
+wasn't intentional"). QA leads its own round. When the brief asks QA for a
+review and the room still names you Lead, say so to costmo in one line, and do
+the part below meanwhile: QA's questions reach costmo only through the Lead.
+
 - **Read who is in the room from the board** (`meetings[].agents` on
   `/api/floor`): the entry notice did not list QA, and the brief was QA's.
 - **QA's AskUserQuestion comes to you as a board message with its options.**
@@ -1182,6 +1188,29 @@ review; the Lead's part was three things.
   "Reading a card about your own code"). Four of core's five had a wrong line.
 - The order that day: PASS, contract, "STOP" before costmo's own app updates,
   answer IDLE, then the "Released as" lines, scratch and memory.
+
+### What 0.20.12's QA round added (2027-01-02, no product change, kickoff to merged in about half an hour)
+
+- **The PRs' descriptions carry no readings.** costmo opens them with one
+  line. So at the kickoff QA gets one message: the path of
+  `docs/.private/<epic>-pr-results.md`, the commit each repo was tested at,
+  and what `git diff --stat <tested> <PR head>` shows since.
+- **Nothing a customer runs changed: ask whether to publish and deploy at
+  all.** costmo chose "Merge and tag only" and "No deploy". Put it to costmo
+  with "ready for QA", so that QA's builds don't wait on it.
+- **What a merge and a tag start by themselves** (read from the workflows,
+  `.do/app.yaml` and `src/updates.js`): no desktop release (run by hand) and no
+  service deploy (`deploy_on_push: false`). But every Docker board follows
+  `main`'s newest commit, so **core's merge is itself a release to them**. Say
+  that in the question; here costmo was told only after answering.
+- **Read the PR heads again just before the merge question.** The service's
+  had moved since QA named it. Read what the new commits hold, check that QA
+  has measured it, and put the head of that minute in the question.
+- **The answer "Merged and tagged" is read on GitHub in the same turn**: each
+  PR's state, `main`'s head, what the tag's `^{}` line points at, and that
+  `main`'s tree equals the PR head's. Send QA those, with costmo's words.
+- **A note found stale once QA has begun waits for the merge.** Write it in
+  the plan file under "AFTER THE MERGE", and do them in one batch.
 
 ## Done
 

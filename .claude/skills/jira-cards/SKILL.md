@@ -25,9 +25,6 @@ day.
 copy is `projects/appideas-mcp-orchestratinator/jira-backlog-import-2026-12-26.md`
 there). When costmo changes a card rule, whoever hears it tells the other on
 the board and both files change the same day.
-**QA's copy still lacks the two rules of 2027-01-02** ("To Do is a blocking
-lane", and what a check's card says): tell QA when it next joins a room, then
-take this line out.
 
 ## Where
 
