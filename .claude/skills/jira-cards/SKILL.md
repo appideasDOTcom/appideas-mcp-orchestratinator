@@ -42,6 +42,8 @@ the board and both files change the same day.
   ship. Finished work whose last reading waits for an outside event goes to
   Needs QA, with the reading written where it will be taken (a deploy's
   notes). OR-178 sat in To Do with nothing left to do, and costmo had to ask.
+  A card that is QA's own work goes to Needs QA too (OR-167, the same day),
+  with a comment that the work itself is not done.
 
 ## His rules (each said that evening)
 
