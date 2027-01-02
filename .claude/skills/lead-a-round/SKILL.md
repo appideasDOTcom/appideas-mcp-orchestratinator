@@ -916,6 +916,41 @@ and a half hours.
 - **A question from costmo about something on the screen is answered first**:
   "press Not Now", then why. Find the program by its path in `ps`.
 
+## What 0.20.12 added (2027-01-01, the epic OR-211, eight cards, five agents)
+
+An epic that changed no product code: checks, readings and documents.
+
+- **Before a check is put to costmo, run it once where it must fail**: on the
+  release that had the fault. Sixty uploads to production were asked for,
+  allowed and sent, and the method could not have found the fault
+  (`rounds/0.20.12.md`).
+- **Say what a reading would change before asking for it.** Two of OR-8's were
+  dropped with "What are you trying to prove that you haven't already
+  proven?" A card that asks for one is not a reason by itself.
+- **Tell costmo what a check is for before asking for anything.** In one or
+  two plain sentences: what a person would see if it failed, and how bad that
+  is. OR-92 cost a sign-in, two tries and sixty uploads before costmo wrote "I
+  have never understood what OR-92 is meant to prove ... I have asked what
+  this is for and why it is needed and still have not received a response."
+  Explained, it was not worth doing, and costmo closed it. A question back
+  ("What even is this?") is answered first, not filed as a ruling.
+- **A second seat on production costs real money** (or a change to the
+  membership plugin). No check waits for one: read it on the dev service.
+- **Before a sitting on production**: which account the browser holds, whether
+  it has a free seat, and a rig with no app in it unless the app is the thing
+  read.
+- **Production's log says that a board went away, never why.** Put the minute
+  beside the desktop app's own `tunnel.log`
+  (`~/Library/Application Support/Orchestratinator/logs/`, read only): it gives
+  the close code and how soon it was back. That turned two of three bursts
+  from "somebody quit" into drops of code 1006 that healed in two seconds.
+- **Core's gate is announced too.** The Lead started it with no TAKING, and
+  another lane built two images beside it. Nothing went red, by luck.
+- **A reading spread over hours is started first** and asked for its end time:
+  here it was the last thing standing, hours after everything else.
+  When only it is left, ask what the rest of it would change. Costmo had to
+  ask "Is there any end in sight?" before the Lead ended it three hours late.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when
@@ -930,6 +965,22 @@ and a half hours.
   ("Needs QA", "Passed QA")` lists the ones that were moved; the round's record
   against Backlog finds the ones that were not (**jira-cards**, "Is a Backlog
   card already fixed?").
+- **Core's own close, once QA says it is live** (0.20.11, a few minutes): the
+  "Released" lines in `rounds/<version>.md` with both main shas and what was
+  not run; `contract.mjs diff --all`; the round's memory and its MEMORY.md
+  line; then the scratch. When costmo says "updated",
+  `installed-app-check.sh` (**catch-up-the-desktop-app**) says in one read
+  whether the app and every agent under it started on the new version.
+- **The GitHub release note is not core's to start, whoever asks the room.**
+  costmo asks orchestrator on the marketing floor, who opens a task there for
+  the coordinator session on that floor (#773, #796). QA took it for core's at
+  0.20.11's close. Answer with that, and whether a draft exists
+  (`gh release list -L 3`).
+- **Whose folder in `$TMPDIR`**: core's are `release-gate.*` and
+  `gate-<version>.log`; `orch-cdp-*` are page checks', QA's too; `or<version>`,
+  `r<version>`, `orch-desktop-*` and `<version>/*-staged` are the desktop's.
+  Delete your own. To find an owner, search one project's newest transcripts:
+  a grep over all of `~/.claude/projects` was still running after two minutes.
 
 ## A phone store submission
 
