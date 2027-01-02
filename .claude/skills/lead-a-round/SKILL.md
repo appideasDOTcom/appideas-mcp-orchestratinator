@@ -927,9 +927,23 @@ An epic that changed no product code: checks, readings and documents.
 - **Say what a reading would change before asking for it.** Two of OR-8's were
   dropped with "What are you trying to prove that you haven't already
   proven?" A card that asks for one is not a reason by itself.
+- **Tell costmo what a check is for before asking for anything.** In one or
+  two plain sentences: what a person would see if it failed, and how bad that
+  is. OR-92 cost a sign-in, two tries and sixty uploads before costmo wrote "I
+  have never understood what OR-92 is meant to prove ... I have asked what
+  this is for and why it is needed and still have not received a response."
+  Explained, it was not worth doing, and costmo closed it. A question back
+  ("What even is this?") is answered first, not filed as a ruling.
+- **A second seat on production costs real money** (or a change to the
+  membership plugin). No check waits for one: read it on the dev service.
 - **Before a sitting on production**: which account the browser holds, whether
   it has a free seat, and a rig with no app in it unless the app is the thing
   read.
+- **Production's log says that a board went away, never why.** Put the minute
+  beside the desktop app's own `tunnel.log`
+  (`~/Library/Application Support/Orchestratinator/logs/`, read only): it gives
+  the close code and how soon it was back. That turned two of three bursts
+  from "somebody quit" into drops of code 1006 that healed in two seconds.
 - **Core's gate is announced too.** The Lead started it with no TAKING, and
   another lane built two images beside it. Nothing went red, by luck.
 - **A reading spread over hours is started first** and asked for its end time:

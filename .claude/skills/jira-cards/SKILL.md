@@ -25,6 +25,9 @@ day.
 copy is `projects/appideas-mcp-orchestratinator/jira-backlog-import-2026-12-26.md`
 there). When costmo changes a card rule, whoever hears it tells the other on
 the board and both files change the same day.
+**QA's copy still lacks the two rules of 2027-01-02** ("To Do is a blocking
+lane", and what a check's card says): tell QA when it next joins a room, then
+take this line out.
 
 ## Where
 
@@ -150,6 +153,10 @@ Headings, cut to what the item really has. A one-line fix gets Goal, Seen,
 Work, Done when and no more.
 
 - **Goal**: one or two sentences, the end state.
+  **A card for a check also says what a person would see if it failed, and how
+  bad that is**, in words costmo knows (2027-01-02, OR-92). If that is small,
+  or the check needs a second seat on production (real money), it is not
+  carded.
 - **Seen**: what was measured or read, with its date and where (file,
   board message, PR finding). "Read from the code, not reproduced" is said.
 - **Rulings it rests on**: his words, quoted exactly, with the date and the
