@@ -934,6 +934,8 @@ An epic that changed no product code: checks, readings and documents.
   another lane built two images beside it. Nothing went red, by luck.
 - **A reading spread over hours is started first** and asked for its end time:
   here it was the last thing standing, hours after everything else.
+  When only it is left, ask what the rest of it would change. Costmo had to
+  ask "Is there any end in sight?" before the Lead ended it three hours late.
 
 ## The day it ships
 

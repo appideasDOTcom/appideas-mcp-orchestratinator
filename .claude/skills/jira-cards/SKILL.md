@@ -37,6 +37,11 @@ the board and both files change the same day.
   (costmo added the two QA ones on 2026-12-28). Both count as in progress
   to Jira, so `statusCategory != Done` still finds them. The move into
   Needs QA is a transition named "QA": go by the status it leads to.
+- **To Do is a blocking lane** (costmo, 2027-01-02: "Those words aren't
+  arbitrary"). A card there says work is still to be done before the epic can
+  ship. Finished work whose last reading waits for an outside event goes to
+  Needs QA, with the reading written where it will be taken (a deploy's
+  notes). OR-178 sat in To Do with nothing left to do, and costmo had to ask.
 
 ## His rules (each said that evening)
 
@@ -282,8 +287,9 @@ comment, written by the Lead the minute it is true:
 5. **A figure that was wrong** is corrected in a new comment that names the
    old one. The old comment stays.
 
-An item that cannot be finished gets a comment with the reason and its card
-goes back to To Do. A new finding is a Backlog card under the epic it belongs
+An item whose **work** cannot be finished gets a comment with the reason and
+its card goes back to To Do; one that only waits for a reading does not
+("Where", To Do). A new finding is a Backlog card under the epic it belongs
 to, with the reason it was not fixed in the round.
 
 ## The read-back
