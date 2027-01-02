@@ -916,6 +916,25 @@ and a half hours.
 - **A question from costmo about something on the screen is answered first**:
   "press Not Now", then why. Find the program by its path in `ps`.
 
+## What 0.20.12 added (2027-01-01, the epic OR-211, eight cards, five agents)
+
+An epic that changed no product code: checks, readings and documents.
+
+- **Before a check is put to costmo, run it once where it must fail**: on the
+  release that had the fault. Sixty uploads to production were asked for,
+  allowed and sent, and the method could not have found the fault
+  (`rounds/0.20.12.md`).
+- **Say what a reading would change before asking for it.** Two of OR-8's were
+  dropped with "What are you trying to prove that you haven't already
+  proven?" A card that asks for one is not a reason by itself.
+- **Before a sitting on production**: which account the browser holds, whether
+  it has a free seat, and a rig with no app in it unless the app is the thing
+  read.
+- **Core's gate is announced too.** The Lead started it with no TAKING, and
+  another lane built two images beside it. Nothing went red, by luck.
+- **A reading spread over hours is started first** and asked for its end time:
+  here it was the last thing standing, hours after everything else.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

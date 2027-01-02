@@ -39,6 +39,7 @@ what a session here cost.
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md`; a settings folder kept elsewhere `rounds/0.20.7.md` |
 | `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md`; what a kept result is named by, and the lock, `rounds/0.19.11.md` |
 | Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md`; a desk's Job object (`host/deskjob.js`), a Claude Code command or npm's `claude.cmd` (`host/plan.js`) `rounds/0.19.9.md` |
+| anything tried against the production service, from a board or by hand | `rounds/0.20.12.md` ("What the round taught") |
 | a plan key, a seat, an account, an invitation, which phone reaches which computer | `rounds/0.19.4.md` |
 | attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md`; a refused upload's connection `rounds/0.20.8.md` |
 | `src/relay.js`, guests, buildings, who may do what | `service-and-guests.md`; `rounds/0.17.5.md` (answering), `rounds/0.17.3.md` (paths), `rounds/0.19.2.md` ("A guest is cut in two ways") |
